@@ -1,0 +1,220 @@
+@page "/academy/{AcademyId:guid}/schedules"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@inject AcademyStore Store
+
+<PageTitle>Franjas semanales</PageTitle>
+<ViewHeading Title="Franjas semanales" BackHref="@($"/academy/{AcademyId}/groups")" BackText="Volver a grupos y aulas" />
+<p role="status">@message</p>
+@if (overview is { } view)
+{
+    <RecordsTable TItem="ScheduleRow" Label="Franjas semanales" Columns="@(new[] { "Grupo", "Horario", "Profesor y aula", "Vigencia", "Acciones" })"
+                  Items="view.Schedules" EmptyText="Todavía no hay franjas semanales." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")">
+        <Row Context="slot">
+            <td><strong>@slot.Group</strong></td>
+            <td>@DayName(slot.Day) @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</td>
+            <td>@slot.Teacher<div>@(slot.Room ?? "Sin aula") · @slot.Capacity plazas</div></td>
+            <td>@slot.From.ToString("dd/MM/yyyy") – @(slot.To?.ToString("dd/MM/yyyy") ?? "sin fecha de fin")</td>
+            <td>@if (slot.To == null || slot.To > view.Today)
+                            {
+                                <button disabled="@busy" aria-label="@($"Cambiar franja de {slot.Group}, {DayName(slot.Day)} a las {slot.Start.ToString("HH:mm")}")"
+                                        @onclick="() => Edit(slot, view.Today)">Cambiar franja</button>
+                            }</td>
+        </Row>
+    </RecordsTable>
+    @if (view.Groups.Count == 0 || view.Teachers.Count == 0)
+    {
+        <p>Para crear una franja necesitas un grupo y un profesor activos.</p>
+    }
+    else
+    {
+        <fieldset disabled="@busy">
+            <legend>@(editing == null ? "Nueva franja semanal" : "Cambiar franja semanal")</legend>
+            <div class="validated-field">
+                <label>Grupo
+                <select aria-label="Grupo" disabled="@(editing != null)" @attributes="fieldErrors.Attributes(nameof(group))" @bind="group" @bind:after="() => fieldErrors.Clear(nameof(group))">
+                    <option value="">Selecciona un grupo</option>
+                    @foreach (var item in view.Groups) { <option value="@item.Id">@item.Name</option> }
+                </select>
+            </label>
+                <FieldError Errors="fieldErrors" Field="@nameof(group)" />
+            </div>
+            <div class="validated-field">
+                <label>Profesor
+                <select aria-label="Profesor" @attributes="fieldErrors.Attributes(nameof(teacher))" @bind="teacher" @bind:after="() => fieldErrors.Clear(nameof(teacher))">
+                    <option value="">Selecciona un profesor</option>
+                    @foreach (var item in view.Teachers) { <option value="@item.Id">@item.Name</option> }
+                </select>
+            </label>
+                <FieldError Errors="fieldErrors" Field="@nameof(teacher)" />
+            </div>
+            <div class="validated-field">
+                <label>Aula (opcional)
+                <select @attributes="fieldErrors.Attributes(nameof(room))" @bind="room" @bind:after="() => fieldErrors.Clear(nameof(room))">
+                    <option value="">Sin aula</option>
+                    @foreach (var item in view.Rooms) { <option value="@item.Id">@item.Name (@item.Capacity plazas)</option> }
+                </select>
+            </label>
+                <FieldError Errors="fieldErrors" Field="@nameof(room)" />
+            </div>
+            <label>Día de la semana
+                <select @bind="day">
+                    @foreach (var value in Days) { <option value="@value">@DayName(value)</option> }
+                </select>
+            </label>
+            <div class="validated-field">
+                <label>Hora de inicio<input type="time" @attributes="fieldErrors.Attributes(nameof(start))" @bind="start" @bind:after="() => fieldErrors.Clear(nameof(start))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(start)" />
+            </div>
+            <div class="validated-field">
+                <label>Hora de fin<input type="time" @attributes="fieldErrors.Attributes(nameof(end))" @bind="end" @bind:after="() => fieldErrors.Clear(nameof(end))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(end)" />
+            </div>
+            <div class="validated-field">
+                <label>Plazas de la franja<input type="number" min="1" @attributes="fieldErrors.Attributes(nameof(capacity))" @bind="capacity" @bind:after="() => fieldErrors.Clear(nameof(capacity))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(capacity)" />
+            </div>
+            @if (editing is { } original)
+            {
+                <div class="validated-field">
+                    <label>Fecha efectiva del cambio<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                </div>
+                <p>La franja original conserva las clases anteriores a esta fecha. El nuevo tramo mantiene la fecha de fin original.</p>
+                <button @onclick="ClearEdit">Cancelar cambio</button>
+                <button class="primary-action" @onclick="Save">Guardar cambio</button>
+            }
+            else
+            {
+                <div class="validated-field">
+                    <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                </div>
+                <div class="validated-field">
+                    <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+                </div>
+                <button class="primary-action" @onclick="Save">Crear franja</button>
+            }
+        </fieldset>
+    }
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando franjas…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly DayOfWeek[] Days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday,
+        DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private SchedulesView? overview;
+    private string actor = "", message = "";
+    private Guid? group, teacher, room;
+    private DayOfWeek day = DayOfWeek.Monday;
+    private TimeOnly? start, end;
+    private DateOnly? from, to;
+    private int? capacity;
+    private bool busy;
+    private ScheduleRow? editing;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        ClearEdit();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Load);
+    }
+
+    private async Task Load() => overview = await Store.SchedulesAsync(actor, AcademyId, default);
+
+    private void Edit(ScheduleRow row, DateOnly today)
+    {
+        editing = row;
+        group = row.GroupId;
+        teacher = row.TeacherId;
+        room = row.RoomId;
+        day = row.Day;
+        start = row.Start;
+        end = row.End;
+        capacity = row.Capacity;
+        from = row.From > today ? row.From : null;
+        to = row.To;
+        message = "";
+    }
+
+    private void ClearEdit()
+    {
+        editing = null;
+        group = teacher = room = null;
+        day = DayOfWeek.Monday;
+        start = end = null;
+        from = to = null;
+        capacity = null;
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (group is null) fieldErrors.Add(nameof(group), "Selecciona un grupo.");
+        if (teacher is null) fieldErrors.Add(nameof(teacher), "Selecciona un profesor.");
+        if (capacity is null or <= 0) fieldErrors.Add(nameof(capacity), "Indica al menos una plaza.");
+        if (start is null) fieldErrors.Add(nameof(start), "Indica la hora de inicio.");
+        if (end is null || end <= start) fieldErrors.Add(nameof(end), "Indica una hora de fin posterior al inicio.");
+        if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio o de cambio.");
+        if (editing is null && to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (fieldErrors.Any || group is not Guid groupId || teacher is not Guid teacherId || capacity is not int places ||
+            start is not TimeOnly starts || end is not TimeOnly ends || from is not DateOnly firstDay) return;
+
+        var input = new ScheduleInput(groupId, teacherId, room, day, starts, ends, places, firstDay, to);
+        if (editing is { } row)
+        {
+            await Store.ChangeScheduleAsync(actor, AcademyId, row.Id, row.Version, input, default);
+            ClearEdit();
+            message = "Cambio de franja guardado.";
+        }
+        else
+        {
+            await Store.AddScheduleAsync(actor, AcademyId, input, default);
+            message = "Franja creada.";
+        }
+        await Load();
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        message = "";
+        try { await action(); }
+        catch (FinancialPeriodClosedException ex) { message = ex.Message; }
+        catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (ScheduleConflictException conflict)
+        {
+            if (conflict.TeacherConflict) fieldErrors.Add(nameof(teacher), "El profesor ya tiene otra franja en ese horario.");
+            else fieldErrors.Add(nameof(room), "El aula ya está ocupada en ese horario.");
+        }
+        catch (EnrollmentValidationException ex) { message = ex.Message; }
+        catch (ScheduleEffectiveDateException) { fieldErrors.Add(nameof(from), "Elige una fecha efectiva dentro de la vigencia de la franja. Las clases que ya han empezado se conservan."); }
+        catch (RecoveryBookingException ex) { message = ex.Message; }
+        catch (ArgumentException) { message = "Revisa las fechas, las horas y que las plazas no superen la capacidad del aula."; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        {
+            ClearEdit();
+            await Load();
+            message = "Otro cambio se guardó al mismo tiempo. Revisa las franjas e inténtalo de nuevo.";
+        }
+        finally { busy = false; }
+    }
+
+    private static string DayName(DayOfWeek value) => Spanish.DateTimeFormat.GetDayName(value);
+}

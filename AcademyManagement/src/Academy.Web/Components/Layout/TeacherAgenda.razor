@@ -1,0 +1,114 @@
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+@if (view is { Teacher: null })
+{
+    <h1>@(AcademyName ?? Title)</h1>
+    <p>Tu cuenta debe estar vinculada a una ficha activa de profesor para consultar la agenda. Contacta con el propietario.</p>
+}
+else
+{
+    <ViewHeading Title="@Title" />
+    @if (view is { Teacher: not null } agenda)
+    {
+        <div class="teacher-agenda-period">
+            <div>
+                <p class="teacher-period-date">@DateLabel(agenda.From)@(Weekly ? $" – {DateLabel(agenda.From.AddDays(6))}" : "")</p>
+                <p>@agenda.Teacher</p>
+            </div>
+            <div class="teacher-period-actions">
+                <button disabled="@busy" @onclick="() => Move(-1)">@(Weekly ? "Semana anterior" : "Día anterior")</button>
+                <button disabled="@busy" @onclick="() => Load(null)">@(Weekly ? "Esta semana" : "Hoy")</button>
+                <button disabled="@busy" @onclick="() => Move(1)">@(Weekly ? "Semana siguiente" : "Día siguiente")</button>
+            </div>
+        </div>
+
+        @if (Weekly)
+        {
+            var byDate = agenda.Sessions.ToLookup(session => DateOnly.FromDateTime(session.Start));
+            <div class="teacher-week">
+                @foreach (var day in Enumerable.Range(0, 7).Select(agenda.From.AddDays))
+                {
+                    <section class="teacher-week-day">
+                        <h2>@day.ToString("ddd dd/MM", Spanish)</h2>
+                        @if (!byDate.Contains(day)) { <p>Sin sesiones</p> }
+                        @foreach (var session in byDate[day])
+                        {
+                            <TeacherSessionCard AcademyId="AcademyId" Session="session" @key="session.Id" />
+                        }
+                    </section>
+                }
+            </div>
+        }
+        else
+        {
+            var scheduled = agenda.Sessions.Where(x => x.Status == ClassSessionStatus.Scheduled).ToList();
+            var minutes = scheduled.Sum(x => x.Minutes);
+            <div class="metric-strip">
+                <MetricCard Label="Clases previstas">@scheduled.Count</MetricCard>
+                <MetricCard Label="Duración prevista">@Duration(minutes)</MetricCard>
+            </div>
+            @if (agenda.Sessions.Count == 0) { <p>No tienes sesiones programadas para este día.</p> }
+            else
+            {
+                <section class="teacher-day">
+                    <h2>Sesiones del día</h2>
+                    @foreach (var session in agenda.Sessions)
+                    {
+                        <TeacherSessionCard AcademyId="AcademyId" Session="session" @key="session.Id" />
+                    }
+                </section>
+            }
+        }
+    }
+}
+
+@if (busy) { <p role="status">Cargando agenda…</p> }
+@if (error is not null)
+{
+    <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+    @if (canRetry) { <button @onclick="() => Load(requested)">Reintentar</button> }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public bool Weekly { get; set; }
+    [Parameter] public string? AcademyName { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private TeacherAgendaView? view;
+    private DateOnly? requested;
+    private string? error;
+    private bool busy, canRetry;
+    private string Title => Weekly ? "Mi horario" : "Mi jornada";
+
+    protected override Task OnParametersSetAsync() => Load(null);
+
+    private Task Move(int direction) => view is { } agenda
+        ? Load(agenda.From.AddDays(direction * (Weekly ? 7 : 1)))
+        : Task.CompletedTask;
+
+    private async Task Load(DateOnly? date)
+    {
+        if (busy) return;
+        busy = true;
+        requested = date;
+        error = null;
+        canRetry = false;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            view = await Store.TeacherAgendaAsync(actor, AcademyId, date, Weekly, default);
+        }
+        catch (UnauthorizedAccessException) { view = null; error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { view = null; error = "No se ha podido cargar la agenda."; canRetry = true; }
+        finally { busy = false; }
+    }
+
+    private static string DateLabel(DateOnly date) => date.ToString("dddd d 'de' MMMM", Spanish);
+    private static string Duration(int minutes) => minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60} min";
+}

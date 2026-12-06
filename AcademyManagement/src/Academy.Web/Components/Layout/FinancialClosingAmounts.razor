@@ -1,0 +1,47 @@
+@using Academy.Infrastructure.Persistence
+@using System.Globalization
+
+@if (Snapshot.Amounts.Count == 0)
+{
+    <p>Sin movimientos económicos en este periodo.</p>
+}
+@foreach (var row in Snapshot.Amounts)
+{
+    var total = row.Totals;
+    <section @key="row.Currency" aria-label="@($"Importes en {row.Currency}")">
+        <p><strong>@row.Currency</strong></p>
+        <div class="form-pair">
+            <div>
+                <p><strong>Devengo</strong></p>
+                <dl>
+                    <dt>Cuotas emitidas</dt><dd>@Money(total.IssuedCharges)</dd>
+                    <dt>Gastos generales</dt><dd>@Money(total.GeneralExpenses)</dd>
+                    <dt>Coste docente aprobado</dt><dd>@Money(total.ApprovedTeacherCost)</dd>
+                    <dt>Resultado operativo registrado</dt><dd>@Money(total.RecordedOperatingResult)</dd>
+                </dl>
+            </div>
+            <div>
+                <p><strong>Caja del periodo</strong></p>
+                <dl>
+                    <dt>Cobros de alumnos</dt><dd>@Money(total.Receipts)</dd>
+                    <dt>Pagos de gastos</dt><dd>@Money(total.GeneralPayments)</dd>
+                    <dt>Pagos al profesorado</dt><dd>@Money(total.TeacherPayments)</dd>
+                    <dt>Flujo neto</dt><dd>@Money(total.CashFlow)</dd>
+                </dl>
+            </div>
+        </div>
+        <p><strong>Saldos pendientes de obligaciones del periodo</strong></p>
+        <dl>
+            <dt>Cuotas de alumnos</dt><dd>@Money(total.Outstanding)</dd>
+            <dt>Gastos generales</dt><dd>@Money(row.UnpaidGeneralExpenses)</dd>
+            <dt>Liquidaciones docentes</dt><dd>@Money(row.UnpaidTeacherSettlements)</dd>
+        </dl>
+    </section>
+}
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter, EditorRequired] public FinancialClosingSnapshot Snapshot { get; set; } = default!;
+
+    private static string Money(decimal amount) => amount.ToString("N2", Spanish);
+}

@@ -1,0 +1,9 @@
+@using MudBlazor
+<MudPaper Outlined="true" Elevation="0" Class="metric-card">
+    <div class="metric-label">@Label</div>
+    <strong>@ChildContent</strong>
+</MudPaper>
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public RenderFragment ChildContent { get; set; } = null!;
+}

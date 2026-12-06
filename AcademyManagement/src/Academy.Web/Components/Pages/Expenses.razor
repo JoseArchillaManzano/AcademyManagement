@@ -1,0 +1,381 @@
+@page "/academy/{AcademyId:guid}/expenses"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Billing
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Gastos</PageTitle>
+<ViewHeading Title="Gastos">
+    <MudButton Href="@($"/academy/{AcademyId}/expenses/recurring")">Reglas recurrentes</MudButton>
+</ViewHeading>
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando gastos" /> }
+@if (view is { } period)
+{
+    <fieldset disabled="@busy">
+        <legend>Periodo</legend>
+        <label>Desde<input type="date" @bind="from" /></label>
+        <label>Hasta (incluido)<input type="date" @bind="through" /></label>
+        <label>Fecha de los movimientos
+            <select @bind="basis">
+                <option value="@ExpenseDateBasis.Accrual">Devengo</option>
+                <option value="@ExpenseDateBasis.Payment">Pago efectivo</option>
+            </select>
+        </label>
+        <label>Filtrar por categoría
+            <select @bind="filter">
+                <option value="">Todas</option>
+                @foreach (var category in categories)
+                {
+                    <option value="@category.Id">@category.Name</option>
+                }
+            </select>
+        </label>
+        <button type="button" @onclick="() => Run(ReadPeriod)">Mostrar gastos</button>
+    </fieldset>
+
+    <div class="metric-strip">
+        @foreach (var total in period.Totals)
+        {
+            <MetricCard Label="Devengado">@Money(total.Accrued, total.Currency)</MetricCard>
+            <MetricCard Label="Pagos efectivos">@Money(total.Paid, total.Currency)</MetricCard>
+        }
+    </div>
+
+    <div class="form-pair">
+        <section>
+            <h2>Movimientos</h2>
+            <RecordsTable TItem="ExpenseRow" Label="Gastos del periodo" Columns="@Columns" Items="period.Rows"
+                          SearchText="row => row.Description" EmptyText="No hay gastos para esta selección.">
+                <Row Context="row">
+                    <td>@row.Description <div>@row.Category</div>@if (row.Recurring) { <span class="status-chip">Recurrente</span> }</td>
+                    <td>@row.AccrualDate.ToString("dd/MM/yyyy")</td>
+                    <td>@Money(row.Amount, row.Currency)</td>
+                    <td>
+                        <span class="status-chip">@(row.IsVoided ? "Gasto anulado" : row.IsPaid ? "Pagado" : "Pendiente")</span>
+                        @if (!row.IsPaid && !row.IsVoided)
+                        {
+                            <button disabled="@busy" @onclick="() => StartPayment(row)">Registrar pago completo</button>
+                            <button disabled="@busy" @onclick="() => StartChange(row, false)">Corregir gasto</button>
+                            <button disabled="@busy" @onclick="() => StartChange(row, true)">Anular gasto</button>
+                        }
+                        @if (row.Changes.Count > 0)
+                        {
+                            <details>
+                                <summary>Historial del gasto (@row.Changes.Count)</summary>
+                                <ul>
+                                    @foreach (var change in row.Changes)
+                                    {
+                                        <li>
+                                            <strong>@(change.After is null ? "Anulación del gasto" : "Corrección del gasto")</strong>
+                                            <div>@change.OccurredAt.ToString("g", Spanish) · @change.Actor</div>
+                                            <div>@change.Reason</div>
+                                            <div>Antes · @Describe(change.Before, row.Currency)</div>
+                                            @if (change.After is { } updated)
+                                            {
+                                                <div>Después · @Describe(updated, row.Currency)</div>
+                                            }
+                                        </li>
+                                    }
+                                </ul>
+                            </details>
+                        }
+                        @foreach (var payment in row.Payments)
+                        {
+                            <div>
+                                @payment.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(payment.Method)
+                                @if (payment.Status == PaymentStatus.Posted)
+                                {
+                                    <button disabled="@busy" @onclick="() => StartReversal(row, payment.Id)">Anular pago erróneo</button>
+                                }
+                                else
+                                {
+                                    <span class="status-chip">Anulado</span>
+                                    <p>@payment.ReversalReason</p>
+                                }
+                            </div>
+                        }
+                    </td>
+                </Row>
+            </RecordsTable>
+        </section>
+
+        <section>
+            @if (selectedExpense is { } expense)
+            {
+                <fieldset disabled="@busy">
+                    <legend>@(selectedPayment is null ? "Registrar pago completo" : "Anular pago erróneo")</legend>
+                    <p>@expense.Description · @Money(expense.Amount, expense.Currency)</p>
+                    @if (selectedPayment is null)
+                    {
+                        <label>Fecha efectiva del pago<input type="date" @bind="paymentDate" max="@period.Today.ToString("yyyy-MM-dd")" /></label>
+                        <label>Método de pago
+                            <select @bind="method">
+                                @foreach (var entry in Enum.GetValues<PaymentMethod>())
+                                {
+                                    <option value="@entry">@PaymentMethodText.Label(entry)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                    else
+                    {
+                        <label>Motivo de anulación<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
+                    }
+                    <button class="primary-action" disabled="@(selectedPayment is null ? paymentDate is null : string.IsNullOrWhiteSpace(reason))"
+                            @onclick="ConfirmPayment">Confirmar</button>
+                    <button @onclick="() => selectedExpense = null">Cancelar</button>
+                </fieldset>
+            }
+            @if (changingExpense is { } changed)
+            {
+                <fieldset disabled="@busy">
+                    <legend>@(voidingExpense ? "Anular gasto" : "Corregir gasto")</legend>
+                    <p>@changed.Description · @Money(changed.Amount, changed.Currency)</p>
+                    @if (voidingExpense)
+                    {
+                        <p>El gasto quedará en el historial y dejará de computar en el devengo y en los saldos.</p>
+                    }
+                    else
+                    {
+                        <label>Categoría corregida
+                            <select @bind="changeCategory">
+                                @foreach (var category in categories.Where(c => c.IsActive || c.Id == changed.CategoryId))
+                                {
+                                    <option value="@category.Id">@category.Name</option>
+                                }
+                            </select>
+                        </label>
+                        <label>Concepto corregido<input @bind="changeDescription" maxlength="240" /></label>
+                        <label>Importe corregido<input type="number" step="0.01" min="0.01" @bind="changeAmount" /></label>
+                        <label>Fecha de devengo corregida<input type="date" @bind="changeAccrual" /></label>
+                        @if (changed.Recurring)
+                        {
+                            <p>La fecha debe quedar dentro del mes de origen de esta ocurrencia recurrente.</p>
+                        }
+                    }
+                    <label>Motivo del cambio<textarea required maxlength="500" @bind="changeReason" @bind:event="oninput"></textarea></label>
+                    <button class="primary-action" disabled="@(string.IsNullOrWhiteSpace(changeReason) || (!voidingExpense &&
+                        (changeAccrual is null || changeAmount is null || changeAmount <= 0 || string.IsNullOrWhiteSpace(changeDescription))))"
+                        @onclick="ConfirmChange">@(voidingExpense ? "Confirmar anulación del gasto" : "Guardar corrección")</button>
+                    <button @onclick="() => changingExpense = null">Cancelar</button>
+                </fieldset>
+            }
+            <fieldset disabled="@busy">
+                <legend>Nuevo gasto puntual</legend>
+                <p>Registra los pagos de liquidaciones docentes en Liquidaciones.</p>
+                <label>Categoría del gasto
+                    <select @bind="categoryId">
+                        <option value="">Selecciona una categoría</option>
+                        @foreach (var category in categories.Where(c => c.IsActive))
+                        {
+                            <option value="@category.Id">@category.Name</option>
+                        }
+                    </select>
+                </label>
+                <label>Concepto del gasto<input @bind="description" maxlength="240" /></label>
+                <label>Importe del gasto<input type="number" step="0.01" min="0.01" @bind="amount" /></label>
+                <label>Fecha de devengo<input type="date" @bind="accrual" /></label>
+                <button class="primary-action" @onclick="SaveExpense">Guardar gasto</button>
+            </fieldset>
+
+            <fieldset disabled="@busy">
+                <legend>Categorías</legend>
+                <ul>
+                    @foreach (var category in categories)
+                    {
+                        <li>@category.Name · @(category.IsActive ? "Activa" : "Inactiva")
+                            <button @onclick="() => EditCategory(category)">Editar</button>
+                        </li>
+                    }
+                </ul>
+                <label>Nombre de la categoría<input @bind="categoryName" maxlength="120" /></label>
+                @if (editingCategory is not null)
+                {
+                    <label><input type="checkbox" @bind="categoryActive" /> Categoría activa</label>
+                    <button @onclick="() => EditCategory(null)">Cancelar edición</button>
+                }
+                <button @onclick="SaveCategory">@(editingCategory is null ? "Añadir categoría" : "Guardar categoría")</button>
+            </fieldset>
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly string[] Columns = ["Concepto", "Devengo", "Importe", "Estado y pagos"];
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private ExpensePeriod? view;
+    private List<ExpenseCategory> categories = [];
+    private ExpenseCategory? editingCategory;
+    private ExpenseRow? selectedExpense, changingExpense;
+    private bool voidingExpense;
+    private Guid changeOperation, changeCategory;
+    private decimal? changeAmount;
+    private DateOnly? changeAccrual;
+    private string changeReason = "", changeDescription = "";
+    private Guid? filter, categoryId, selectedPayment;
+    private Guid creationOperation, paymentOperation;
+    private DateOnly? from, through, accrual, paymentDate;
+    private ExpenseDateBasis basis;
+    private PaymentMethod method;
+    private decimal? amount;
+    private string actor = "", description = "", categoryName = "", reason = "";
+    private string? message, error;
+    private bool busy, categoryActive = true;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        filter = null;
+        from = DateOnly.TryParseExact(FromQuery, "yyyy-MM-dd", out var first) ? first : null;
+        through = DateOnly.TryParseExact(ThroughQuery, "yyyy-MM-dd", out var last) ? last : null;
+        selectedExpense = changingExpense = null;
+        creationOperation = Guid.NewGuid();
+        EditCategory(null);
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(async () =>
+        {
+            categories = await Store.ExpenseCategoriesAsync(actor, AcademyId, default);
+            await ReadPeriod();
+            accrual = view?.Today;
+        });
+    }
+
+    private async Task ReadPeriod()
+    {
+        view = await Store.ExpensesAsync(actor, AcademyId, from, through, filter, basis, default);
+        from = view.From;
+        through = view.Through;
+    }
+
+    private void EditCategory(ExpenseCategory? category)
+    {
+        editingCategory = category;
+        categoryName = category?.Name ?? "";
+        categoryActive = category?.IsActive ?? true;
+    }
+
+    private Task SaveCategory() => Run(async () =>
+    {
+        var id = await Store.SaveExpenseCategoryAsync(actor, AcademyId, editingCategory?.Id, editingCategory?.Version,
+            categoryName, categoryActive, default);
+        categories = await Store.ExpenseCategoriesAsync(actor, AcademyId, default);
+        if (categoryId is null && categoryActive) categoryId = id;
+        EditCategory(null);
+        message = "Categoría guardada.";
+    });
+
+    private Task SaveExpense() => Run(async () =>
+    {
+        if (categoryId is not Guid category || amount is not decimal value || accrual is not DateOnly date)
+        {
+            error = "Indica la categoría, el importe y la fecha de devengo.";
+            return;
+        }
+        await Store.AddExpenseAsync(actor, AcademyId, creationOperation, category, description, value, date, default);
+        creationOperation = Guid.NewGuid();
+        description = "";
+        amount = null;
+        await ReadPeriod();
+        message = "Gasto guardado.";
+    });
+
+    private void StartPayment(ExpenseRow row)
+    {
+        changingExpense = null;
+        selectedExpense = row;
+        selectedPayment = null;
+        paymentDate = view?.Today;
+        paymentOperation = Guid.NewGuid();
+        method = PaymentMethod.BankTransfer;
+    }
+
+    private void StartReversal(ExpenseRow row, Guid payment)
+    {
+        changingExpense = null;
+        selectedExpense = row;
+        selectedPayment = payment;
+        paymentOperation = Guid.NewGuid();
+        reason = "";
+    }
+
+    private Task ConfirmPayment() => Run(async () =>
+    {
+        if (selectedExpense is not { } expense) return;
+        if (selectedPayment is Guid payment)
+        {
+            await Store.VoidExpensePaymentAsync(actor, AcademyId, expense.Id, payment, paymentOperation, reason, default);
+            message = "Registro de pago anulado.";
+        }
+        else if (paymentDate is DateOnly date)
+        {
+            await Store.RegisterExpensePaymentAsync(actor, AcademyId, expense.Id, paymentOperation,
+                expense.Amount, date, method, default, expense.Revision);
+            message = "Pago registrado.";
+        }
+        selectedExpense = null;
+        await ReadPeriod();
+    });
+
+    private void StartChange(ExpenseRow row, bool voiding)
+    {
+        selectedExpense = null;
+        changingExpense = row;
+        voidingExpense = voiding;
+        changeOperation = Guid.NewGuid();
+        changeCategory = row.CategoryId;
+        changeAmount = row.Amount;
+        changeAccrual = row.AccrualDate;
+        changeDescription = row.Description;
+        changeReason = "";
+    }
+
+    private Task ConfirmChange() => Run(async () =>
+    {
+        if (changingExpense is not { } expense) return;
+        if (voidingExpense)
+        {
+            await Store.VoidExpenseAsync(actor, AcademyId, expense.Id, expense.Revision, changeOperation, changeReason, default);
+            message = "Gasto anulado.";
+        }
+        else
+        {
+            if (changeAccrual is not DateOnly date || changeAmount is not decimal value) return;
+            await Store.CorrectExpenseAsync(actor, AcademyId, expense.Id, expense.Revision, changeOperation,
+                new ExpenseCorrection(changeCategory, changeDescription, value, date), changeReason, default);
+            message = "Corrección del gasto guardada.";
+        }
+        changingExpense = null;
+        await ReadPeriod();
+    });
+
+    private static string Describe(ExpenseValues values, string currency) =>
+        $"{values.Description} · {values.Category} · {Money(values.Amount, currency)} · {values.AccrualDate:dd/MM/yyyy}";
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Gastos no disponibles."; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (ExpenseValidationException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { error = "Los datos han cambiado. Vuelve a cargar los gastos."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static string Money(decimal amount, string currency) => amount.ToString("N2", Spanish) + " " + currency;
+}

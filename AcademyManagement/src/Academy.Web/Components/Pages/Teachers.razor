@@ -1,0 +1,65 @@
+@page "/academy/{AcademyId:guid}/teachers"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Profesores</PageTitle>
+<ViewHeading Title="Profesores" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
+    @if (teachers is not null)
+    {
+        <a class="action-link" href="@($"/academy/{AcademyId}/teachers/new")" data-enhance-nav="false">Nuevo profesor</a>
+    }
+</ViewHeading>
+@if (teachers is not null)
+{
+    <div class="directory-tools">
+        <label>Buscar por nombre<input type="search" @bind="search" /></label>
+        <button disabled="@loading" @onclick="Search">Buscar</button>
+    </div>
+    <RecordsTable TItem="TeacherRow" Label="Profesores" Columns="@(new[] { "Profesor", "Contacto", "Estado", "Cuenta" })"
+                  Items="teachers" EmptyText="No hay profesores que coincidan.">
+        <Row Context="teacher">
+            <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}")" data-enhance-nav="false">@teacher.Name</a></td>
+            <td>@teacher.Email @teacher.Phone</td>
+            <td><span class="status-chip">@(teacher.IsActive ? "Activo" : "Inactivo")</span></td>
+            <td><TeacherAccessLabel Status="@teacher.Access" /></td>
+        </Row>
+    </RecordsTable>
+}
+@if (loading) { <p role="status">Cargando profesores…</p> }
+@if (error is not null)
+{
+    <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+    @if (canRetry) { <button @onclick="Search">Reintentar</button> }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private List<TeacherRow>? teachers;
+    private string actor = "", search = "";
+    private string? error;
+    private bool loading, canRetry;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        teachers = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Search();
+    }
+
+    private async Task Search()
+    {
+        if (loading) return;
+        loading = true;
+        error = null;
+        canRetry = false;
+        try { teachers = await Store.TeachersAsync(actor, AcademyId, search, default); }
+        catch (UnauthorizedAccessException) { teachers = null; error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el listado."; canRetry = true; }
+        finally { loading = false; }
+    }
+}

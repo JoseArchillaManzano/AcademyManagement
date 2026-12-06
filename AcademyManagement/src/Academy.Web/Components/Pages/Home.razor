@@ -1,0 +1,28 @@
+@page "/"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using System.Security.Claims
+@using Academy.Application.Academies
+@using Microsoft.AspNetCore.Components.Authorization
+@inject IAcademyAccess Access
+<PageTitle>Mis academias</PageTitle>
+<h1>Mis academias</h1>
+@if (academies == null) { <p role="status">Cargando academias…</p> }
+else if (academies.Count == 0) { <p>No tienes una membresía activa. Contacta con el propietario.</p> }
+else
+{
+    <nav class="academy-picker" aria-label="Seleccionar academia">
+    @foreach (var academy in academies)
+    {
+        <a href="@($"/academy/{academy.Id}")" data-enhance-nav="false"><MudBlazor.MudIcon Icon="@MudBlazor.Icons.Material.Filled.School" />@academy.Slug</a>
+    }
+    </nav>
+}
+@code {
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private List<AcademyOption>? academies;
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        academies = user == null ? [] : await Access.ListAsync(user, default);
+    }
+}

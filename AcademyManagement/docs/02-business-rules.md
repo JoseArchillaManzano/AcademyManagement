@@ -52,25 +52,28 @@
 | COB-13 | D | Conservar tarifas, minutos e importes originales por sesión. |
 
 ### Algoritmo
-Para cada alumno y mes local: seleccionar matrículas/horarios vigentes en la fecha de cada sesión; contar participantes habituales facturables, excluir cierres y recuperaciones; resolver tarifa personalizada vigente o tarifa del servicio; si falta precio, bloquear emisión y mostrar error, no usar cero. Importe por línea = minutos / 60 × precio/hora. Propuesta: redondear cada línea a 2 decimales con midpoint away from zero (pendiente de validar); total = suma de líneas + ajustes. No usar asistencia como criterio de cargo. Ejemplo: 7 h ciencias × 6 + 8 h inglés × 7 = 98 EUR. Alta con 3 horas restantes de ciencias = 18 EUR.
+Para cada alumno y mes local: seleccionar matrículas/horarios vigentes en la fecha de cada sesión; contar participantes habituales facturables, excluir cierres y recuperaciones; resolver tarifa personalizada vigente o tarifa del servicio; si falta precio, bloquear emisión y mostrar error, no usar cero. Importe por línea = minutos / 60 × precio/hora. Redondear cada línea a dos decimales, con los empates alejándose de cero (aprobado el 5 de diciembre de 2026). El total suma las líneas redondeadas y los ajustes. No usar asistencia como criterio de cargo. Ejemplo: 7 h ciencias × 6 + 8 h inglés × 7 = 98 EUR. Alta con 3 horas restantes de ciencias = 18 EUR.
 
-Borrador regenerable hasta emisión; después, añadir cargos no duplicados y ajustes compensatorios con motivo. Estado de emisión (Draft, Issued, Voided) separado de estado de saldo (Pending, Partial, Paid, Credit si procede). Saldo = líneas + ajustes − aplicaciones de pagos vigentes. No permitir aplicación superior al saldo ni al importe disponible del pago; devoluciones y saldos acreedores requieren flujo explícito (pendiente de detalle), nunca descartar dinero. Pago y aplicación independientes. Anular pago mediante operación auditada, no borrado. Vencimiento configurable; impago vencido distinto de pendiente aún no vencido.
+Borrador regenerable hasta emisión; después, añadir cargos no duplicados y ajustes compensatorios con motivo. Estado de emisión (Draft, Issued, Voided) separado de estado de saldo (Pending, Partial, Paid, Credit si procede). Saldo = líneas + ajustes − aplicaciones de pagos vigentes. No permitir aplicación superior al saldo ni al importe disponible del pago; devoluciones y saldos acreedores requieren flujo explícito (pendiente de detalle), nunca descartar dinero. Pago y aplicación independientes. Una anulación de un cobro registrado por error conserva el pago y su aplicación como historial. El importe se excluye del saldo aplicado y del total de Caja en el día original. Se registra el motivo, el autor y la fecha de corrección. La devolución efectiva de dinero queda pendiente de una política específica. Vencimiento configurable; impago vencido distinto de pendiente aún no vencido.
 
 ## Asistencia y recuperación
 | ID | Estado | Regla |
 |---|---|---|
 | ASI-01 | D | Profesor registra asistencia de sesiones autorizadas. |
-| ASI-02 | D | Present, Absent, Excused, Unrecorded. |
-| ASI-03 | D | Ausencia puede originar derecho de recuperación. |
+| ASI-02 | C | Presente, ausente, ausencia justificada y sin registrar. Una lista sin registrar no genera ausencias. |
+| ASI-11 | C | La lista se puede consultar antes de la sesión. Los cambios se guardan desde la hora de inicio. |
+| ASI-03 | C | Con la política aprobada, una ausencia justificada concede automáticamente un derecho. En una ausencia no justificada el profesor responsable o el propietario pueden concederlo manualmente. El derecho es único por participante de origen y carece de caducidad automática. La política se guarda por academia. |
 | ASI-04 | C | Preferencia por justificada, flexibilidad. |
 | ASI-05 | C | Profesor puede reservar directamente. |
 | ASI-06 | C | Debe haber plaza libre. |
-| ASI-07 | D | No consumir dos veces mismos minutos de ausencia. |
+| ASI-07 | C | La sesión de recuperación debe tener la misma duración que el derecho, expresada en minutos enteros. Las recuperaciones parciales quedan aplazadas. Se consume el derecho al confirmar asistencia. |
 | ASI-08 | D | Conservar falta original. |
 | ASI-09 | D | Recuperación no genera otro cargo. |
-| ASI-10 | D | Admitir traslado previo por aviso, conservando vínculo con sesión de origen. |
+| ASI-10 | C | Un aviso antes del inicio libera únicamente la plaza de la sesión original y permite reservar su recuperación. Se conservan la matrícula, el horario recurrente y el vínculo entre sesiones. La asistencia queda sin registrar hasta pasar lista. Revertir el traslado por la vía ordinaria exige que la sesión original aún sea futura y tenga plaza y horario compatibles. Una vez iniciada, el propietario registra la incidencia como corrección de asistencia y conserva el registro del aviso. |
 
-Derecho por minutos y reserva separados; reservar descuenta disponibilidad del crédito, completar consume; cancelar libera reserva, no consume. No caducidad automática inicialmente; falta a recuperación requiere revisión. Compatibilidad de servicio/nivel y cambio de profesor permitidos como propuesta. No revelar alumnos de otros grupos a profesores al buscar huecos; mostrar disponibilidad agregada. Si se corrige una ausencia con reserva existente, resolver conflicto explícitamente.
+El profesor responsable de la sesión original o el propietario pueden reservar y reprogramar. El destino debe tener el mismo servicio, nivel compatible y plaza libre. Puede impartirlo cualquier profesor y los grupos sin restricciones de nivel admiten cualquier nivel compatible con el servicio. La búsqueda muestra disponibilidad agregada. El servidor comprueba solapamientos del alumno, duración y aforo al confirmar. Una ocurrencia concreta cancelada o retirada queda fuera de la comprobación de solapamiento aunque mantenga su horario recurrente.
+
+Cancelar anticipadamente libera la plaza y vuelve a habilitar el derecho. Faltar a la recuperación deja el derecho pendiente de revisión. El profesor responsable del origen o el propietario pueden rehabilitarlo o denegarlo definitivamente con motivo obligatorio y auditoría. El derecho denegado se distingue del consumido. Un cierre, una modificación incompatible de la sesión futura o la retirada de su matrícula invalidan el derecho de aviso previo y cancelan la reserva futura en la misma transacción, con auditoría. Si el alumno ya asistió a la recuperación, se requiere revisión y confirmación del propietario. Pasar lista de la sesión original después de un aviso conserva el derecho existente. Las operaciones mantienen la cuota y la remuneración programada, y conservan la asistencia y el historial de derechos, reservas, cancelaciones y correcciones.
 
 ## Profesores
 | ID | Estado | Regla |
@@ -79,14 +82,51 @@ Derecho por minutos y reserva separados; reservar descuenta disponibilidad del c
 | PRO-02 | C | Horas programadas, no asistencia ni fichaje diario. |
 | PRO-03 | C | Cobra aunque no asista ningún alumno. |
 | PRO-04 | C | No depende del número de alumnos. |
-| PRO-05 | P | Festivos/cancelaciones: decisión individual del propietario. |
+| PRO-05 | C | El propietario decide si se remunera cada festivo o cancelación. Una decisión pendiente bloquea la aprobación. |
 | PRO-06 | D | Recuperación en sesión existente sin coste adicional. |
 | PRO-07 | D | Sesión extraordinaria puede ser remunerable. |
 | PRO-08 | D | Historial de tarifas. |
-| PRO-09 | D | Revisión y ajustes de liquidación. |
-| PRO-10 | D | Liquidación y pago independientes. |
+| PRO-09 | C | Ajustes manuales positivos y negativos, motivados y auditados en borrador. Aprobación solo para meses locales finalizados, con historial congelado. La revocación es autorizada y motivada si no hay pagos vigentes. |
+| PRO-10 | C | Liquidación y pago independientes. Pago completo del saldo aprobado por efectivo, transferencia o Bizum. Anulación administrativa auditada de registros erróneos. |
 
-Liquidación = suma minutos programados remunerables / 60 × tarifa docente vigente + ajustes. Si no se conoce remuneración de cancelación, mantener decisión pendiente y bloquear aprobación, no asumir gratis ni remunerada. Si hay sustitución, evitar duplicación; si ambos deben cobrar, ajuste explícito. Gastos laborales adicionales se registran aparte; no calcular nómina legal.
+El desglose distingue horas programadas, remunerables, no remunerables y por decidir. Las programadas suman las tres últimas categorías. Durante el mes se pueden actualizar borradores. La aprobación impide cambiar profesor, fecha, duración, servicio o condición de remuneración de una sesión incluida. Para despejar una incidencia se aplica la revocación auditada prevista. El cierre identifica divergencias con las líneas aprobadas.
+
+Cada línea de liquidación redondea a dos decimales los minutos remunerables divididos entre 60 por la tarifa docente vigente. Los empates se redondean alejándose de cero. La liquidación suma las líneas redondeadas y los ajustes. Si no se conoce remuneración de cancelación, mantener decisión pendiente y bloquear aprobación, no asumir gratis ni remunerada. Si hay sustitución, evitar duplicación; si ambos deben cobrar, ajuste explícito. Gastos laborales adicionales se registran aparte; no calcular nómina legal.
+
+## Gastos
+
+El propietario registra gastos puntuales o reglas mensuales. El devengo y el pago efectivo se consultan por sus fechas respectivas. Las reglas se versionan por fecha efectiva futura, generan gastos pendientes y mantienen las ocurrencias ya registradas. Una regla solo puede generar una ocurrencia por academia y mes. Si el día no existe, se usa el último día. Si una ocurrencia ya venció antes del cambio de versión, se recupera con su fecha e importe originales aunque Hangfire todavía no la hubiera generado. Cuando la obligación anterior aún no había vencido y el día nuevo ya pasó al entrar en vigor, la ocurrencia se fija en la fecha efectiva del cambio. Otras periodicidades quedan aplazadas.
+
+Un gasto pendiente se paga por completo en efectivo, transferencia o Bizum. La anulación administrativa de un pago erróneo conserva el registro original y requiere motivo y auditoría. El coste docente y sus pagos se obtienen del módulo de Liquidaciones. Las devoluciones y los pagos parciales quedan aplazados. [ADR 012](adr/012-expenses-and-recurring-rules.md)
+
+El propietario puede corregir categoría, concepto, importe y fecha de un gasto vigente sin pagos vigentes, o anularlo con motivo. La corrección y la anulación conservan los datos anteriores, el usuario y el instante. Un gasto puntual que cambia de mes requiere ambos meses de devengo abiertos. Una ocurrencia recurrente mantiene el mes y la identidad de su regla. Si se anula, deja de computar en devengo y saldos y sigue ocupando su clave mensual. El historial de pagos anulados se conserva. [ADR 012](adr/012-expenses-and-recurring-rules.md)
 
 ## Finanzas
-Ingresos previstos = cuotas netas emitidas (distinguir borradores). Cobros de periodo = pagos recibidos por fecha; saldo de cuotas del periodo = cargos netos menos aplicaciones, incluso de pagos posteriores. Resultado operativo = ingresos devengados menos gastos devengados y coste docente; para previsión usar cargos previstos y etiquetar. Flujo caja = cobros menos desembolsos por fecha. Margen directo por grupo = cargos atribuibles − coste docente de sus sesiones; gastos generales no imputados por defecto. Recuperaciones ocupan plaza pero no generan ingreso adicional. Ajustes no atribuibles se muestran separados. Cierre bloquea edición ordinaria de devengos; corrección posterior auditada y pago de deuda anterior permitidos según diseño a validar.
+Ingresos previstos = cuotas netas emitidas (distinguir borradores). Cobros de periodo = pagos recibidos por fecha; saldo de cuotas del periodo = cargos netos menos aplicaciones, incluso de pagos posteriores. Resultado operativo = ingresos devengados menos gastos devengados y coste docente; para previsión usar cargos previstos y etiquetar. Flujo caja = cobros menos desembolsos por fecha. Margen directo por grupo = cargos atribuibles − coste docente de sus sesiones; gastos generales no imputados por defecto. Recuperaciones ocupan plaza pero no generan ingreso adicional. Ajustes no atribuibles se muestran separados.
+
+### Cierre económico mensual
+
+| ID | Estado | Regla |
+|---|---|---|
+| FIN-01 | C | Solo el propietario puede cerrar un mes local finalizado y reabrirlo. El cierre y la reapertura se confirman de forma explícita con motivo obligatorio y auditoría. Cada cierre posterior crea una nueva versión. |
+| FIN-02 | C | Bloquean el cierre las sesiones programadas sin materializar, las cuotas por emitir y los cargos complementarios pendientes, las tarifas o decisiones de remuneración sin resolver, las liquidaciones por aprobar, las sesiones que difieren de una línea aprobada y las ocurrencias de gastos recurrentes sin generar. Se comprueban las obligaciones esperadas aunque aún carezcan de borrador. |
+| FIN-03 | C | La deuda y los pagos pendientes a profesores y proveedores son informativos, igual que las asistencias sin registrar y las recuperaciones pendientes. |
+| FIN-04 | C | Cada versión conserva el devengo, la caja y los saldos pendientes de las obligaciones del mes tal como constan al cerrar, agrupados por moneda. La consulta muestra también los saldos vivos, que incluyen los pagos posteriores. |
+| FIN-05 | C | Se pueden cobrar cuotas o pagar gastos y liquidaciones de meses cerrados en una fecha efectiva de caja abierta. Para anular un cobro o pago por error debe estar abierto el mes de caja de su fecha original. |
+| FIN-06 | C | Las escrituras que afectan al devengo del mes y las automatizaciones respetan su cierre. La comprobación de estado y el cambio económico se confirman en la misma transacción. |
+
+La cuenta de resultados del cierre usa las cuotas emitidas, los gastos devengados y las liquidaciones docentes aprobadas. La caja descuenta los pagos de gastos y al profesorado de los cobros recibidos por fecha efectiva. El saldo pendiente del mes se calcula con las aplicaciones y pagos vigentes al momento de la consulta o del cierre. Una reapertura conserva la versión histórica y exige una nueva confirmación para volver a cerrar. [ADR 013](adr/013-financial-period-closing.md)
+
+### Estadísticas y margen directo
+
+Los filtros abarcan meses locales completos, incluidos el inicial y el final. Las series mensuales usan las mismas fuentes y fórmulas que el resumen del propietario. El coste docente muestra por separado las liquidaciones aprobadas del periodo y los pagos docentes cuya fecha efectiva cae en él.
+
+El margen directo atribuye las líneas emitidas al grupo y servicio guardados al calcular la cuota. Resta las líneas de liquidación aprobadas atribuidas a las sesiones del mismo grupo o servicio. Los ajustes sin atribución y los gastos generales se muestran por separado. El margen total por grupos coincide con el de servicios para cada moneda. Al añadir los ajustes de cuotas y restar los ajustes docentes y los gastos generales se obtiene el resultado operativo registrado.
+
+### Indicadores del resumen del propietario
+
+- La fecha de referencia es el último día local de un mes pasado o la fecha local actual para el mes en curso. Alumnos activos cuenta alumnos únicos con al menos una matrícula vigente y una ficha activa en esa fecha. Las altas y bajas de ficha se muestran por separado dentro del intervalo.
+- Ocupación programada es plazas asignadas divididas por capacidad de las sesiones programadas del mes. Incluye la participación habitual y las recuperaciones con plaza y descuenta las plazas liberadas con aviso previo. Las sesiones canceladas, retiradas y los días de cierre del calendario se excluyen.
+- Asistencia es presentes divididos por presentes, ausentes y ausencias justificadas según la última revisión. Cobertura es registros sobre participantes esperados en sesiones que ya han comenzado. Se muestran aparte las asistencias sin registrar. Un aviso previo sin marca no cuenta como falta de registro. Si el propietario confirma una corrección de asistencia, la marca cuenta y se conserva la plaza liberada en la ocupación. Las tasas se muestran como «Sin datos» cuando su denominador es cero.
+- Recuperaciones pendientes cuenta una vez cada derecho disponible, reservado o pendiente de revisión en la fecha de referencia. Se excluyen consumidos, revocados y denegados. Para meses anteriores se reconstruye el estado con la auditoría. Las recuperaciones completadas se muestran por separado en el mes local en el que se confirmó la asistencia. Si se confirma el mes siguiente, el derecho permanece en el estado que tenía al cierre anterior y el consumo se cuenta en el mes de la confirmación.
+- La deuda del mes es el importe neto de sus cuotas emitidas menos sus cobros aplicados vigentes, incluidos los que se recibieron después. El resultado operativo registrado resta de esas cuotas los gastos generales devengados y las liquidaciones docentes aprobadas. Los borradores calculados se muestran aparte. El flujo de caja utiliza fechas de pago efectivas y se calcula como cobros vigentes menos pagos de gastos y pagos docentes vigentes. Los importes se agrupan por moneda.

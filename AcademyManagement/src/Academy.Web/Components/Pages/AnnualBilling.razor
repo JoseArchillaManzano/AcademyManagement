@@ -1,0 +1,132 @@
+@page "/academy/{AcademyId:guid}/billing/annual"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Control anual de cobros</PageTitle>
+<ViewHeading Title="Control anual de cobros" BackHref="@($"/academy/{AcademyId}/billing/preview")" BackText="Volver a cuotas" />
+@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+@if (busy) { <p role="status">Cargando control anual…</p> }
+@if (view is not null)
+{
+    <fieldset disabled="@busy">
+        <legend>Periodo y alumnos</legend>
+        <div class="validated-field">
+            <label>Fecha del mes inicial
+                <input type="date" max="9998-12-31" @attributes="fieldErrors.Attributes(nameof(start))"
+                       @bind="start" @bind:after="() => fieldErrors.Clear(nameof(start))" />
+            </label>
+            <FieldError Errors="fieldErrors" Field="@nameof(start)" />
+        </div>
+        <label>Estado actual
+            <select @bind="filter">
+                <option value="all">Todos</option>
+                <option value="active">Activos</option>
+                <option value="inactive">Inactivos</option>
+            </select>
+        </label>
+        <button class="primary-action" @onclick="Refresh">Mostrar 12 meses</button>
+    </fieldset>
+    <p>@months[0].ToString("MMMM yyyy", Spanish) – @months[^1].ToString("MMMM yyyy", Spanish) · @view.Currency</p>
+    <RecordsTable TItem="AnnualStudent" Label="Cuotas por alumno" Items="@VisibleStudents"
+                  Columns="@columns" SearchText="@(student => student.Name)" EmptyText="No hay alumnos para este periodo.">
+        <Row Context="student">
+            <td><strong>@student.Name</strong></td>
+            @foreach (var month in months)
+            {
+                <td>
+                    @if (charges.TryGetValue((student.Id, month.Year, month.Month), out var charge))
+                    {
+                        <a class="status-chip @StatusClass(charge)" href="@($"/academy/{AcademyId}/billing/charges/{charge.Id}/payments")" data-enhance-nav="false"
+                           aria-label="@($"{student.Name}, {month.ToString("MMMM yyyy", Spanish)}: {Status(charge)}")">@Status(charge)</a>
+                        <div>@(charge.Balance > 0 ? Money(charge.Balance) + " pendiente" : Money(charge.Total))</div>
+                    }
+                    else
+                    {
+                        <span class="status-chip">@(month > currentMonth ? "Futuro" : "Sin cuota")</span>
+                    }
+                </td>
+            }
+        </Row>
+    </RecordsTable>
+}
+else if (!busy && canRetry)
+{
+    <button @onclick="Load">Reintentar</button>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private readonly FieldErrors fieldErrors = new();
+    private AnnualBillingView? view;
+    private DateOnly? start;
+    private DateOnly currentMonth;
+    private DateOnly[] months = [];
+    private string[] columns = [];
+    private Dictionary<(Guid Student, int Year, int Month), AnnualCharge> charges = [];
+    private string actor = "", filter = "all";
+    private string? error;
+    private bool busy, canRetry;
+
+    private List<AnnualStudent> VisibleStudents => filter == "all" ? view!.Students
+        : view!.Students.Where(student => student.Active == (filter == "active")).ToList();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        start = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private Task Refresh()
+    {
+        fieldErrors.Clear();
+        if (start is not { Year: < 9999 })
+        {
+            fieldErrors.Add(nameof(start), "Selecciona la fecha del primer mes del periodo.");
+            return Task.CompletedTask;
+        }
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        canRetry = false;
+        try
+        {
+            var result = await Store.AnnualBillingAsync(actor, AcademyId, start, default);
+            start = result.Start;
+            currentMonth = new DateOnly(result.Today.Year, result.Today.Month, 1);
+            months = Enumerable.Range(0, 12).Select(result.Start.AddMonths).ToArray();
+            columns = ["Alumno", .. months.Select(month => month.ToString("MMM yyyy", Spanish))];
+            charges = result.Charges.ToDictionary(charge => (charge.StudentId, charge.Year, charge.Month));
+            view = result;
+        }
+        catch (UnauthorizedAccessException) { view = null; error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el control anual."; canRetry = true; }
+        finally { busy = false; }
+    }
+
+    private string Status(AnnualCharge charge)
+    {
+        if (charge.Balance <= 0) return charge.Paid > 0 ? "Pagada" : "Saldada";
+        var overdue = charge.DueDate < view!.Today;
+        if (charge.Paid > 0) return overdue ? "Parcial vencida" : "Parcial";
+        return overdue ? "Vencida" : "Pendiente";
+    }
+
+    private string StatusClass(AnnualCharge charge) => charge.Balance <= 0 ? "charge-settled"
+        : charge.DueDate < view!.Today ? "charge-overdue" : "charge-due";
+
+    private static string Money(decimal value) => value.ToString("N2", Spanish);
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup><UserSecretsId>AcademyManagement-local</UserSecretsId></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Academy.Application/Academy.Application.csproj" />
+    <ProjectReference Include="../Academy.Infrastructure/Academy.Infrastructure.csproj" />
+    <PackageReference Include="Hangfire.AspNetCore" />
+    <PackageReference Include="Hangfire.PostgreSql" />
+    <!-- Override the minimum version brought in by Hangfire. -->
+    <PackageReference Include="Newtonsoft.Json" />
+    <PackageReference Include="MudBlazor" />
+  </ItemGroup>
+</Project>

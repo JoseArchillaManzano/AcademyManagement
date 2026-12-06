@@ -1,0 +1,312 @@
+@page "/academy/{AcademyId:guid}/catalog"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Academy.Domain.Academic
+@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Catálogos</PageTitle>
+<ViewHeading Title="Catálogos" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<p role="status">@message</p>
+@if (catalog is { } view)
+{
+    <div class="catalog-grid">
+    <section><h2>Asignaturas</h2>
+    @if (view.Subjects.Count == 0) { <p>Todavía no hay asignaturas.</p> }
+    <ul>
+        @foreach (var subject in view.Subjects)
+        {
+            <li>@subject.Name · @Status(subject.IsActive)
+                <button disabled="@busy" aria-label="@($"Editar asignatura {subject.Name}")" @onclick="() => EditSubject(subject)">Editar</button>
+            </li>
+        }
+    </ul>
+    <fieldset disabled="@busy">
+        <legend>Nueva asignatura</legend>
+        <div class="validated-field">
+            <label>Nombre de la asignatura<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(subjectName))" @bind="subjectName" @bind:after="() => fieldErrors.Clear(nameof(subjectName))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(subjectName)" />
+        </div>
+        <button class="primary-action" @onclick="AddSubject">Añadir asignatura</button>
+    </fieldset>
+
+    </section>
+    <section><h2>Servicios educativos</h2>
+    @if (view.Services.Count == 0) { <p>Todavía no hay servicios.</p> }
+    <ul>
+        @foreach (var item in view.Services)
+        {
+            <li>
+                @item.Name · @Status(item.IsActive)
+                <button disabled="@busy" aria-label="@($"Editar servicio {item.Name}")" @onclick="() => EditService(item)">Editar</button>
+                @if (item.Description != null) { <span> · @item.Description</span> }
+                <button disabled="@busy" aria-label="@($"Ver tarifas de {item.Name}")" @onclick="() => OpenRates(item)">Ver tarifas</button>
+            </li>
+        }
+    </ul>
+    <fieldset disabled="@busy">
+        <legend>Nuevo servicio</legend>
+        <div class="validated-field">
+            <label>Nombre del servicio<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(serviceName))" @bind="serviceName" @bind:after="() => fieldErrors.Clear(nameof(serviceName))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(serviceName)" />
+        </div>
+        <label>Descripción (opcional)<textarea maxlength="500" @bind="description"></textarea></label>
+        <button class="primary-action" @onclick="AddService">Añadir servicio</button>
+    </fieldset>
+
+    </section>
+    <section><h2>Niveles educativos</h2>
+    @if (view.Levels.Count == 0) { <p>Todavía no hay niveles educativos.</p> }
+    <ul>
+        @foreach (var level in view.Levels)
+        {
+            <li>@level.Name (@CategoryLabel(level.Category)) · @Status(level.IsActive)
+                <button disabled="@busy" aria-label="@($"Editar nivel {level.Name}")" @onclick="() => EditLevel(level)">Editar</button>
+            </li>
+        }
+    </ul>
+    <fieldset disabled="@busy">
+        <legend>Nuevo nivel educativo</legend>
+        <div class="validated-field">
+            <label>Nombre del nivel<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(levelName))" @bind="levelName" @bind:after="() => fieldErrors.Clear(nameof(levelName))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(levelName)" />
+        </div>
+        <label>Categoría del nivel
+            <select @bind="newCategory">
+                @foreach (var category in Enum.GetValues<LevelCategory>())
+                {
+                    <option value="@category">@CategoryLabel(category)</option>
+                }
+            </select>
+        </label>
+        <button class="primary-action" @onclick="AddLevel">Añadir nivel</button>
+    </fieldset>
+
+    </section>
+    </div>
+
+    @if (editAction != null)
+    {
+        <fieldset disabled="@busy">
+            <legend>Editar @editTitle</legend>
+            <div class="validated-field">
+                <label>Nombre de la entrada<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(editName))" @bind="editName" @bind:after="() => fieldErrors.Clear(nameof(editName))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(editName)" />
+            </div>
+            @if (editKind == CatalogEntryKind.Service)
+            {
+                <label>Descripción del servicio<textarea maxlength="500" @bind="editDescription"></textarea></label>
+            }
+            @if (editKind == CatalogEntryKind.Level)
+            {
+                <label>Categoría de la entrada
+                    <select @bind="editCategory">
+                        @foreach (var category in Enum.GetValues<LevelCategory>())
+                        {
+                            <option value="@category">@CategoryLabel(category)</option>
+                        }
+                    </select>
+                </label>
+            }
+            <label><input type="checkbox" @bind="editActive" /> Entrada activa</label>
+            <button class="primary-action" @onclick="SaveEdit">Guardar cambios</button>
+            <button @onclick="() => editAction = null">Cancelar edición</button>
+        </fieldset>
+    }
+
+    @if (selected is { } service && rates is { } history)
+    {
+        <h2>Tarifas de @service.Name</h2>
+        @if (history.Count == 0) { <p>Este servicio aún no tiene tarifa.</p> }
+        <ul>
+            @foreach (var rate in history)
+            {
+                <li>@rate.Price.ToString("0.####", Spanish) por hora · @rate.From.ToString("dd/MM/yyyy") – @(rate.To?.ToString("dd/MM/yyyy") ?? "sin fin")</li>
+            }
+        </ul>
+        <fieldset disabled="@(busy || !service.IsActive)">
+            <legend>Nueva tarifa de servicio</legend>
+            <div class="validated-field">
+                <label>Importe por hora<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(price))" @bind="price" @bind:after="() => fieldErrors.Clear(nameof(price))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(price)" />
+            </div>
+            <div class="validated-field">
+                <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+            </div>
+            <div class="validated-field">
+                <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+            </div>
+            <p>Si la tarifa anterior tiene vigencia abierta, termina el día en que comienza la nueva.</p>
+            <button class="primary-action" @onclick="AddRate">Guardar tarifa</button>
+        </fieldset>
+    }
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando catálogos…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private CatalogView? catalog;
+    private CatalogService? selected;
+    private List<ServiceRateRow>? rates;
+    private string actor = "", subjectName = "", serviceName = "", description = "", price = "", message = "";
+    private DateOnly? from, to;
+    private bool busy;
+    private enum CatalogEntryKind { Subject, Service, Level }
+    private CatalogEntryKind editKind;
+    private LevelCategory newCategory, editCategory;
+    private string levelName = "", editTitle = "", editName = "", editDescription = "";
+    private bool editActive;
+    private Func<Task<bool>>? editAction;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        editAction = null;
+        catalog = null;
+        selected = null;
+        rates = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Load);
+    }
+
+    private async Task Load() => catalog = await Store.CatalogAsync(actor, AcademyId, default);
+
+    private Task AddSubject() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(subjectName)) fieldErrors.Add(nameof(subjectName), "Introduce el nombre de la asignatura.");
+        if (fieldErrors.Any) return;
+        await Store.AddSubjectAsync(actor, AcademyId, subjectName, default);
+        subjectName = "";
+        await Load();
+        message = "Asignatura añadida.";
+    });
+
+    private Task AddService() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(serviceName)) fieldErrors.Add(nameof(serviceName), "Introduce el nombre del servicio.");
+        if (fieldErrors.Any) return;
+        await Store.AddServiceAsync(actor, AcademyId, serviceName, description, default);
+        serviceName = description = "";
+        await Load();
+        message = "Servicio añadido.";
+    });
+
+    private Task AddLevel() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(levelName)) fieldErrors.Add(nameof(levelName), "Introduce el nombre del nivel.");
+        if (fieldErrors.Any) return;
+        await Store.AddEducationLevelAsync(actor, AcademyId, levelName, newCategory, default);
+        levelName = "";
+        await Load();
+        message = "Nivel añadido.";
+    });
+
+    private void EditSubject(CatalogSubject item) =>
+        BeginEdit(CatalogEntryKind.Subject, item.Name, item.IsActive,
+            () => Store.UpdateSubjectAsync(actor, AcademyId, item.Id, item.Version, editName, editActive, default));
+
+    private void EditService(CatalogService item)
+    {
+        editDescription = item.Description ?? "";
+        BeginEdit(CatalogEntryKind.Service, item.Name, item.IsActive,
+            () => Store.UpdateServiceAsync(actor, AcademyId, item.Id, item.Version, editName, editDescription, editActive, default));
+    }
+
+    private void EditLevel(CatalogLevel item)
+    {
+        editCategory = item.Category;
+        BeginEdit(CatalogEntryKind.Level, item.Name, item.IsActive,
+            () => Store.UpdateEducationLevelAsync(actor, AcademyId, item.Id, item.Version, editName, editCategory, editActive, default));
+    }
+
+    private void BeginEdit(CatalogEntryKind kind, string name, bool active, Func<Task<bool>> save)
+    {
+        fieldErrors.Clear();
+        editKind = kind;
+        editName = editTitle = name;
+        editActive = active;
+        editAction = save;
+    }
+
+    private Task SaveEdit() => Run(async () =>
+    {
+        if (editAction == null) return;
+        if (string.IsNullOrWhiteSpace(editName)) fieldErrors.Add(nameof(editName), "Introduce el nombre de la entrada.");
+        if (fieldErrors.Any) return;
+        var changed = await editAction();
+        editAction = null;
+        await Load();
+        if (selected is { } service)
+            selected = catalog?.Services.SingleOrDefault(x => x.Id == service.Id);
+        message = changed ? "Cambios guardados." : "La entrada sigue igual.";
+    });
+
+    private static string Status(bool active) => active ? "Activo" : "Inactivo";
+
+    private static string CategoryLabel(LevelCategory value) => value switch
+    {
+        LevelCategory.School => "Escolar",
+        LevelCategory.Language => "Idioma",
+        _ => "Otro"
+    };
+
+    private Task OpenRates(CatalogService service) => Run(async () =>
+    {
+        rates = await Store.ServiceRatesAsync(actor, AcademyId, service.Id, default);
+        selected = service;
+        price = "";
+        from = to = null;
+    });
+
+    private Task AddRate() => Run(async () =>
+    {
+        if (selected is not { IsActive: true } service) return;
+        if (!decimal.TryParse(price, System.Globalization.NumberStyles.AllowDecimalPoint, Spanish, out var amount) || amount > 99999999.9999m || decimal.Round(amount, 4) != amount)
+        {
+            fieldErrors.Add(nameof(price), "Introduce un importe válido. Usa coma para los decimales.");
+        }
+        if (from is null) fieldErrors.Add(nameof(from), "Indica cuándo empieza la vigencia.");
+        if (to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (fieldErrors.Any || from is not DateOnly starts) return;
+        var added = await Store.AddServiceRateAsync(actor, AcademyId, service.Id, amount, starts, to, default);
+        rates = await Store.ServiceRatesAsync(actor, AcademyId, service.Id, default);
+        price = "";
+        from = to = null;
+        message = added ? "Tarifa guardada." : "La tarifa ya estaba registrada.";
+    });
+
+    private async Task Run(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        message = "";
+        try { await operation(); }
+        catch (UnauthorizedAccessException) { catalog = null; selected = null; rates = null; message = "Acceso denegado."; }
+        catch (DbUpdateConcurrencyException)
+        {
+            editAction = null;
+            selected = null;
+            rates = null;
+            await Load();
+            message = "La entrada ha cambiado. Vuelve a abrirla y revisa los datos.";
+        }
+        catch (ArgumentException) { message = "Revisa los datos y comprueba que las fechas de vigencia no se solapen."; }
+        catch (Exception ex) when (ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        {
+            message = "El valor ya existe o se ha guardado otro cambio al mismo tiempo.";
+        }
+        finally { busy = false; }
+    }
+}

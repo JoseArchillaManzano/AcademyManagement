@@ -1,0 +1,98 @@
+using Academy.Application.Academies;
+using Academy.Infrastructure.Persistence;
+using Academy.Web;
+using Academy.Web.Components;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MudBlazor.Services;
+
+var builder = WebApplication.CreateBuilder(args);
+var connection = builder.Configuration.GetConnectionString("Academy")
+    ?? throw new InvalidOperationException("Configure ConnectionStrings:Academy.");
+builder.Services.AddDbContextFactory<DirectoryDb>(o => o.UseNpgsql(connection));
+builder.Services.AddIdentityCore<ApplicationUser>(o => o.User.RequireUniqueEmail = true)
+    .AddEntityFrameworkStores<DirectoryDb>().AddSignInManager().AddDefaultTokenProviders();
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.ConfigureApplicationCookie(o => o.LoginPath = "/login");
+builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(1));
+builder.Services.AddAuthorization(o => o.AddPolicy(AcademyRoles.ManageUsers,
+    p => p.AddRequirements(new AcademyPermission(AcademyRoles.ManageUsers))));
+builder.Services.AddScoped<IAuthorizationHandler, AcademyPermissionHandler>();
+builder.Services.AddScoped<AcademyStore>();
+builder.Services.AddScoped<IAcademyAccess>(s => s.GetRequiredService<AcademyStore>());
+builder.Services.AddScoped<Provisioning>();
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddMudServices();
+var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "issue-token" or "catch-up-sessions";
+if (!maintenanceCommand) builder.AddSessionAutomation(connection);
+var app = builder.Build();
+
+if (maintenanceCommand)
+{
+    await using var scope = app.Services.CreateAsyncScope();
+    var services = scope.ServiceProvider;
+    if (args[0] == "migrate")
+    {
+        var directory = services.GetRequiredService<DirectoryDb>();
+        await directory.Database.MigrateAsync();
+        await using var db = AcademyStore.ForTenant(directory, Guid.Empty);
+        await db.Database.MigrateAsync();
+    }
+    else if (args[0] == "bootstrap" && args.Length == 4)
+    {
+        var password = builder.Configuration["Bootstrap:Password"] ?? throw new InvalidOperationException("Supply Bootstrap:Password.");
+        await services.GetRequiredService<Provisioning>().BootstrapAsync(args[1], args[2], args[3], password, default);
+    }
+    else if (args[0] == "issue-token" && args.Length == 2)
+    {
+        var users = services.GetRequiredService<UserManager<ApplicationUser>>();
+        var user = await users.FindByEmailAsync(args[1]) ?? throw new InvalidOperationException("Unknown account.");
+        Console.WriteLine(await users.GeneratePasswordResetTokenAsync(user));
+    }
+    else if (args[0] == "catch-up-sessions")
+    {
+        using var cancellation = new CancellationTokenSource();
+        ConsoleCancelEventHandler cancel = (_, e) => { e.Cancel = true; cancellation.Cancel(); };
+        Console.CancelKeyPress += cancel;
+        try { await SessionMaintenance.RunAsync(services, args, cancellation.Token); }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            Console.Error.WriteLine("Recuperación interrumpida. Puedes repetir el comando para completarla.");
+            Environment.ExitCode = 1;
+        }
+        catch (SessionLocalTimeException ex)
+        {
+            Console.Error.WriteLine($"Revisa la franja del {ex.Date:dd/MM/yyyy} a las {ex.Time:HH:mm} por el cambio de hora.");
+            Environment.ExitCode = 1;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine("Comprueba la academia activa y el correo de un propietario con acceso vigente.");
+            Environment.ExitCode = 1;
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            Environment.ExitCode = 1;
+        }
+        finally { Console.CancelKeyPress -= cancel; }
+    }
+    else throw new ArgumentException("Invalid maintenance command arguments.");
+    return;
+}
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+    app.UseHsts();
+}
+app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+app.MapStaticAssets();
+app.MapAccountEndpoints();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.Run();

@@ -1,0 +1,18 @@
+@using Academy.Infrastructure.Persistence
+@using System.Globalization
+
+<RecordsTable TItem="StatisticsMargin" Label="@Label" Columns="@Columns" Items="Items" EmptyText="No hay líneas atribuibles en el periodo.">
+    <Row Context="row">
+        <td>@row.Name</td><td>@Money(row.Income)</td><td>@Money(row.TeacherCost)</td><td>@Money(row.Margin)</td>
+    </Row>
+</RecordsTable>
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string Heading { get; set; } = "";
+    [Parameter, EditorRequired] public string Currency { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<StatisticsMargin> Items { get; set; } = [];
+    private string[] Columns => [Heading, "Ingresos atribuibles", "Coste docente", "Margen directo"];
+    private string Money(decimal amount) => amount.ToString("N2", Spanish) + " " + Currency;
+}

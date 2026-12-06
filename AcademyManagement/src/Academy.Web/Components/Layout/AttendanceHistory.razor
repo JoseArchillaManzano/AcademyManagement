@@ -1,0 +1,18 @@
+@using Academy.Infrastructure.Persistence
+
+@if (Revisions.Count > 0)
+{
+    <details class="attendance-revisions">
+        <summary>Historial de cambios (@Revisions.Count)</summary>
+        <ol>
+            @foreach (var revision in Revisions)
+            {
+                <li><strong>@AttendanceText.Label(revision.Status)</strong><span> · @revision.RecordedAt.ToString("dd/MM/yyyy HH:mm") · @revision.RecordedBy</span></li>
+            }
+        </ol>
+    </details>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<AttendanceRevisionView> Revisions { get; set; } = [];
+}

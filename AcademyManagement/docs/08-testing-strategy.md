@@ -52,5 +52,61 @@ xUnit para dominio y casos de uso; Testcontainers con PostgreSQL real para persi
 ## Pruebas de aceptación de UI
 Propietario: alta alumno y dos grupos, ver primera cuota, emitir mes, registrar pago parcial/completo, consultar anual, ajustar baja, revisar liquidación y gastos. Profesor: login móvil, jornada, marcar todos presentes y excepción, reservar recuperación con plaza, confirmar asistencia. Comprobar navegación teclado, foco en diálogos, contraste y estados de carga/error/ausencia de datos. Probar permisos tanto en UI como invocación directa de caso de uso.
 
+## Aceptación de la Fase 4
+
+| Verificación | Cobertura automatizada |
+|---|---|
+| Duración y concesión | Pruebas unitarias de minutos enteros y de las tres configuraciones de concesión. Presente y sin registrar quedan fuera de la concesión automática. |
+| Aislamiento y permisos (T32–T34) | Profesor de origen, profesor de destino, propietario y otra academia en consultas y escrituras. Revocación de membresía y claves compuestas en PostgreSQL. |
+| Concurrencia e idempotencia (T19–T21) | Dos derechos por la última plaza, dos solicitudes distintas del mismo derecho, reenvío simultáneo de la misma operación y conservación de la reserva anterior tras una reprogramación rechazada. |
+| Asistencia y aviso previo (T35, T40) | Guardado desde el inicio, historial de revisiones, exclusión de solapamientos, plaza liberada en origen, reversión sujeta a aforo y rehabilitación tras una falta a la recuperación. |
+| Persistencia de derechos existentes | La actualización desde el esquema de concesión calcula los minutos y conserva el derecho, la revisión de origen y los datos de concesión. |
+| Regresión económica (T09, T10, T25) | Se conserva el cálculo de cuotas y la condición de remuneración programada durante el aviso y la reserva. La prueba web conserva la emisión, el cobro, la anulación y su reflejo en Caja y control anual. |
+| Interfaz en Edge | Profesor con sesión iniciada, lista propia, corrección con teclado, reserva y cancelación. Comprobación de anchura a 390, 768 y 1440 px. El propietario consulta el historial de la reserva. |
+
+## Casos límite de recuperación
+
+Los casos de `RecoveryEdgeTests` usan una base y datos sintéticos por escenario. Cubren el cierre del origen, cambios y baja de matrícula, cambio de servicio, confirmación del propietario tras consumo, reversión ordinaria tras el inicio, corrección auditada en la lista, solapamiento con una ocurrencia concreta cancelada y denegación motivada concurrente. La prueba de una modificación de franja con matrícula activa verifica que la protección anterior ya rechaza el cambio y conserva la reserva. El caso de solapamiento prepara el estado de la ocurrencia directamente en la base de pruebas para aislar una cancelación concreta del cierre de todo el día.
+
+## Aceptación de liquidaciones docentes
+
+- PostgreSQL verifica la tarifa de vigencia por sesión, el redondeo por línea, la decisión obligatoria de festivos y la tarifa pendiente. Una sesión sin alumnos sigue contando cuando es remunerable.
+- Se comprueban ajustes con signo, pago completo, protección de liquidaciones pagadas y recuperación del saldo tras anular un pago erróneo. Los reenvíos simultáneos de aprobación, pago y anulación producen una única operación con auditoría.
+- Revocar una aprobación y recalcular cambia el borrador y conserva el desglose aprobado en el historial. La consulta del profesor empieza desactivada y queda acotada a liquidaciones propias aprobadas incluso al abrir una URL directa.
+- En Edge se comprueba el recorrido de generación, aprobación, pago y anulación, la consulta docente al habilitar el acceso y la interfaz a 390, 768 y 1440 px.
+
+## Aceptación de gastos
+
+- PostgreSQL verifica los meses cortos, el día configurado en los meses siguientes, la vigencia futura y la fecha efectiva cuando falta la ocurrencia y el nuevo día ya pasó. Una ocurrencia existente conserva su concepto, importe y fecha.
+- Dos ejecuciones simultáneas generan una sola ocurrencia por regla y mes. Se auditan los cambios de versión, la finalización, la generación y los pagos. Un reinicio real de Hangfire recupera el mes anterior y el actual desde las reglas persistidas.
+- El devengo y el pago completo se comprueban entre dos meses. Los reenvíos simultáneos de un pago y su anulación producen una sola escritura por operación. La anulación conserva el desembolso original como historial y lo excluye del total efectivo. Se prueba el rechazo de importes parciales, la autorización por rol y el aislamiento entre academias.
+- El recorrido de propietario en Edge cubre categoría, gasto puntual, registro y anulación de pago, alta de regla y generación repetida. Se comprueba la anchura del módulo a 390, 768 y 1440 px.
+
+## Aceptación del dashboard del propietario
+
+- Los datos de PostgreSQL cubren alumnos con varias matrículas, altas y bajas en meses anteriores y matrículas que dejaron de estar vigentes. Se comprueba que las correcciones usan la última revisión, las ausencias justificadas cuentan como registradas, las sesiones futuras no afectan la asistencia y la ocupación excluye cancelaciones, cierres y plazas liberadas.
+- La reconstrucción histórica en PostgreSQL distingue un derecho reservado al cierre del mes aunque luego se reprograme. La prueba cubre revisión, rehabilitación, consumo, una confirmación registrada el mes siguiente, revocación, denegación y la fecha local de un evento registrado cerca del cambio de mes.
+- Se concilian cuotas emitidas, saldo tras un cobro posterior, gastos, coste docente y pagos efectivos entre dos meses. Una anulación actualiza el saldo de la cuota y la caja de su día original. Se prueba el aislamiento y la autorización del propietario.
+- En Edge se selecciona un mes histórico, se comprueban cifras y el enlace a Caja, se valida la anchura del panel a 390, 768 y 1440 px y se comprueba que el rol docente conserva su propia jornada.
+
+## Aceptación de estadísticas
+
+PostgreSQL comprueba la conciliación de grupos con servicios, el tratamiento separado de ajustes y gastos generales, el devengo frente a cobros y pagos posteriores, meses vacíos y el aislamiento entre academias. La regresión incluye la migración de líneas ya guardadas y confirma que un cambio posterior del servicio de la sesión conserva la atribución. Se comparan las series de actividad y recuperaciones con el resumen para el mismo mes. En Edge se verifican filtros, tablas de margen y el diseño a 390, 768 y 1440 px.
+
+## Aceptación del cierre económico mensual
+
+- PostgreSQL comprueba los bloqueos antes de que existan borradores o gastos generados. También verifica el rechazo del mes en curso, permisos de propietario, aislamiento entre academias, motivo de reapertura y reintentos concurrentes.
+- Una creación de gasto y un cierre concurrentes compiten por el mismo mes. Si la escritura se confirma antes, el propietario debe revisar la versión nueva. Si vence el cierre, el gasto se rechaza.
+- Las pruebas pagan cuotas, gastos y liquidaciones de un mes cerrado desde otro mes abierto. Verifican los saldos vivos, el devengo conservado, el bloqueo de las tres anulaciones por la fecha de caja original y la reapertura con nuevo cierre explícito. Se comprueba que las fotografías anteriores se conservan y que PostgreSQL rechaza su actualización directa.
+- Hangfire se reinicia desde un mes cerrado, recupera sesiones, borradores y gastos pendientes de los meses abiertos y conserva el cierre. En Edge se prueba la navegación del propietario, la revisión, el cierre y la reapertura a 390, 768 y 1440 px.
+
+## Revisión final de Finanzas
+
+- Las pruebas previas a la corrección reprodujeron la aprobación antes de terminar el mes, dos cambios de sesión tras una aprobación anterior, la omisión de divergencias en el cierre y el reemplazo incorrecto de un gasto recurrente ya vencido.
+- PostgreSQL comprueba borradores del mes en curso y de meses futuros, aprobación de meses finalizados, cambios de calendario y horario sobre sesiones aprobadas, detección de discrepancias y bloqueo ya existente de decisiones de remuneración en una sesión aprobada.
+- La corrección de un gasto puntual entre meses exige ambos periodos abiertos. Las pruebas comprueban devengo, saldos, Estadísticas y fotografías anteriores. También comprueban inmutabilidad, permisos, reenvíos y la carrera entre anulación y pago, tanto en el mismo mes como con fechas de devengo y caja en meses distintos.
+- Se verifica que una ocurrencia recurrente anulada conserva su clave y los meses siguientes siguen generándose. Al recuperar una ejecución atrasada se conserva la obligación vencida con la versión anterior, y el mes siguiente usa la versión nueva.
+- La migración preserva gastos y pagos previos. En Edge se verifica la corrección y anulación del propio gasto con sus motivos e historial y el desglose de horas de ambos roles.
+
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.

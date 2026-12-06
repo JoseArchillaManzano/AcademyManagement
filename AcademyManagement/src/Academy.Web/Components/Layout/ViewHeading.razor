@@ -1,0 +1,16 @@
+<div class="view-heading">
+    <div>
+        @if (BackHref is not null)
+        {
+            <a class="view-back" href="@BackHref" data-enhance-nav="false"><MudBlazor.MudIcon Icon="@MudBlazor.Icons.Material.Filled.ArrowBack" />@BackText</a>
+        }
+        <h1>@Title</h1>
+    </div>
+    @ChildContent
+</div>
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+    [Parameter] public string? BackHref { get; set; }
+    [Parameter] public string? BackText { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -1,0 +1,296 @@
+@page "/academy/{AcademyId:guid}/settlements/{SettlementId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Domain.Billing
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using System.Text.Json
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Detalle de liquidación</PageTitle>
+<ViewHeading Title="@(view is null ? "Detalle de liquidación" : $"Liquidación · {view.Summary.Teacher}")"
+             BackHref="@BackLink" BackText="Volver a liquidaciones" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando liquidación" /> }
+@if (view is { } detail)
+{
+    var summary = detail.Summary;
+    var draft = summary.ApprovedAt is null;
+    var monthEnded = detail.Month.AddMonths(1) <= detail.Today;
+    <p>@detail.Month.ToString("MM/yyyy") · <span class="status-chip">@TeacherSettlementText.Status(summary)</span></p>
+    <div class="metric-strip">
+        <MetricCard Label="Horas programadas">@TeacherSettlementText.Duration(summary.PlannedMinutes)</MetricCard>
+        <MetricCard Label="Horas remunerables">@TeacherSettlementText.Duration(summary.PayableMinutes)</MetricCard>
+        <MetricCard Label="Horas no remunerables">@TeacherSettlementText.Duration(summary.NonPayableMinutes)</MetricCard>
+        @if (summary.UndecidedMinutes > 0)
+        {
+            <MetricCard Label="Horas por decidir">@TeacherSettlementText.Duration(summary.UndecidedMinutes)</MetricCard>
+        }
+        <MetricCard Label="Importe">@TeacherSettlementText.Money(summary.Total, summary.Currency)</MetricCard>
+        <MetricCard Label="Abonado">@TeacherSettlementText.Money(summary.Paid, summary.Currency)</MetricCard>
+    </div>
+
+    <RecordsTable TItem="TeacherSettlementLineView" Label="Desglose por sesión" Columns="@Columns" Items="detail.Lines"
+                  EmptyText="No hay sesiones en el borrador.">
+        <Row Context="line">
+            <td>@line.Date.ToString("dd/MM/yyyy") · @line.Group</td>
+            <td>@TeacherSettlementText.Duration(line.Minutes)</td>
+            <td>@TeacherSettlementText.Rate(line.Rate, summary.Currency)</td>
+            <td>@TeacherSettlementText.Money(line.Amount, summary.Currency)</td>
+            <td>
+                @TeacherSettlementText.LineStatus(line)
+                @if (detail.IsOwner && draft && line.SessionStatus == ClassSessionStatus.Cancelled)
+                {
+                    <button disabled="@busy" @onclick="() => Begin(ActionKind.Decide, line: line)">Decidir remuneración</button>
+                }
+            </td>
+        </Row>
+    </RecordsTable>
+
+    <section class="recovery-card">
+        <h2>Ajustes y pagos</h2>
+        @if (detail.Adjustments.Count > 0)
+        {
+            <ul>
+                @foreach (var adjustment in detail.Adjustments)
+                {
+                    <li>@TeacherSettlementText.Money(adjustment.Amount, summary.Currency) · @adjustment.Reason</li>
+                }
+            </ul>
+        }
+        @if (detail.Payments.Count > 0)
+        {
+            <ul>
+                @foreach (var payment in detail.Payments)
+                {
+                    <li>
+                        @payment.PaymentDate.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(payment.Method) ·
+                        @TeacherSettlementText.Money(payment.Amount, summary.Currency) · @(payment.Status == PaymentStatus.Posted ? "Vigente" : "Anulado")
+                        @if (detail.IsOwner && payment.Reversal is { } reversal) { <p>@reversal.Reason</p> }
+                        @if (detail.IsOwner && payment.Status == PaymentStatus.Posted)
+                        {
+                            <button disabled="@busy" @onclick="() => Begin(ActionKind.VoidPayment, paymentId: payment.Id)">Anular pago erróneo</button>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+        @if (detail.IsOwner)
+        {
+            @if (draft)
+            {
+                <MudButton Disabled="@busy" OnClick="RefreshDraft">Actualizar borrador</MudButton>
+                <MudButton Disabled="@(busy || summary.Total is null)" OnClick="() => Begin(ActionKind.Adjust)">Añadir ajuste</MudButton>
+                <MudButton Disabled="@(busy || !monthEnded || summary.Total is null or < 0)" Color="Color.Primary" Variant="Variant.Filled"
+                           OnClick="() => Begin(ActionKind.Approve)">Aprobar liquidación</MudButton>
+                @if (!monthEnded)
+                {
+                    <p>La aprobación estará disponible cuando termine el mes.</p>
+                }
+            }
+            else if (summary.Paid == 0)
+            {
+                @if (summary.Total > 0)
+                {
+                    <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled"
+                               OnClick="() => Begin(ActionKind.Pay)">Registrar pago completo</MudButton>
+                }
+                <MudButton Disabled="@busy" OnClick="() => Begin(ActionKind.Revoke)">Revocar aprobación</MudButton>
+            }
+        }
+    </section>
+
+    @if (detail.IsOwner && pending is { } action)
+    {
+        <fieldset disabled="@busy">
+            <legend>@ActionLabel(action)</legend>
+            @if (action == ActionKind.Decide)
+            {
+                <p>@selectedLine?.Group · @selectedLine?.Date.ToString("dd/MM/yyyy")</p>
+                <label>Remuneración
+                    <select @bind="payable">
+                        <option value="true">Remunerable</option>
+                        <option value="false">No remunerable</option>
+                    </select>
+                </label>
+            }
+            @if (action == ActionKind.Adjust)
+            {
+                <label>Importe del ajuste<input type="number" step="0.01" @bind="adjustment" /></label>
+            }
+            @if (action == ActionKind.Pay)
+            {
+                <p>Saldo a abonar: @TeacherSettlementText.Money(summary.Total, summary.Currency)</p>
+                <label>Fecha efectiva del pago<input type="date" @bind="paymentDate" max="@detail.Today.ToString("yyyy-MM-dd")" /></label>
+                <label>Método de pago
+                    <select @bind="paymentMethod">
+                        @foreach (var method in Enum.GetValues<PaymentMethod>())
+                        {
+                            <option value="@method">@PaymentMethodText.Label(method)</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (NeedsReason(action))
+            {
+                <label>Motivo (obligatorio)<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
+            }
+            <button type="button" class="primary-action" disabled="@(NeedsReason(action) && string.IsNullOrWhiteSpace(reason))"
+                    @onclick="Confirm">Confirmar</button>
+            <button type="button" @onclick="Clear">Cancelar</button>
+        </fieldset>
+    }
+
+    @if (detail.IsOwner && (detail.Events.Count > 0 || detail.Decisions.Count > 0))
+    {
+        <section class="recovery-card">
+            <h2>Historial de liquidación</h2>
+            @foreach (var entry in detail.Events)
+            {
+                <details>
+                    <summary>@(entry.Approved ? "Aprobación" : "Revocación") · @When(entry.OccurredAt)</summary>
+                    @if (entry.Snapshot is { } json && JsonSerializer.Deserialize<TeacherSettlementApprovalSnapshot>(json) is { } snapshot)
+                    {
+                        <p>Total @TeacherSettlementText.Money(snapshot.Total, snapshot.Currency) · Ajustes @TeacherSettlementText.Money(snapshot.Adjustments, snapshot.Currency)</p>
+                        <ul>
+                            @foreach (var line in snapshot.Lines)
+                            {
+                                <li>@line.Date.ToString("dd/MM/yyyy") · @line.Group · @TeacherSettlementText.Duration(line.Minutes) · @TeacherSettlementText.LineStatus(line) · @TeacherSettlementText.Rate(line.Rate, snapshot.Currency) · @TeacherSettlementText.Money(line.Amount, snapshot.Currency)</li>
+                            }
+                        </ul>
+                    }
+                    else { <p>@entry.Reason</p> }
+                </details>
+            }
+            @foreach (var decision in detail.Decisions)
+            {
+                <p>Decisión de remuneración · @When(decision.DecidedAt) · @(decision.Payable ? "Remunerable" : "No remunerable") · @decision.Reason</p>
+            }
+        </section>
+    }
+}
+
+@code {
+    private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado"];
+    private enum ActionKind { Decide, Adjust, Approve, Pay, VoidPayment, Revoke }
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid SettlementId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private TeacherSettlementDetail? view;
+    private ActionKind? pending;
+    private TeacherSettlementLineView? selectedLine;
+    private Guid selectedPayment, operation;
+    private PaymentMethod paymentMethod;
+    private DateOnly? paymentDate;
+    private decimal? adjustment;
+    private bool payable, busy;
+    private string actor = "", reason = "";
+    private string? error, message;
+    private string BackLink => $"/academy/{AcademyId}/settlements" +
+        (view is null ? "" : $"?month={view.Month:yyyy-MM-dd}");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        Clear();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Read);
+    }
+
+    private async Task Read() => view = await Store.TeacherSettlementAsync(actor, AcademyId, SettlementId, default);
+
+    private Task RefreshDraft() => Run(async () =>
+    {
+        if (view is null) return;
+        await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, view.Month, default);
+        Clear();
+        await Read();
+        message = "Borrador actualizado.";
+    });
+
+    private void Begin(ActionKind kind, TeacherSettlementLineView? line = null, Guid paymentId = default)
+    {
+        pending = kind;
+        selectedLine = line;
+        selectedPayment = paymentId;
+        operation = Guid.NewGuid();
+        payable = line?.Payable ?? true;
+        paymentDate = view?.Today;
+        paymentMethod = PaymentMethod.BankTransfer;
+        adjustment = null;
+        reason = "";
+    }
+
+    private void Clear() => pending = null;
+
+    private Task Confirm() => Run(async () =>
+    {
+        if (view is not { IsOwner: true } detail || pending is not { } action) return;
+        switch (action)
+        {
+            case ActionKind.Decide when selectedLine is { } line:
+                await Store.DecideTeacherSessionPayAsync(actor, AcademyId, line.SessionId, line.Payable, payable, reason, default);
+                await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, detail.Month, default);
+                break;
+            case ActionKind.Adjust:
+                if (adjustment is not decimal amount) { error = "Introduce el importe del ajuste."; return; }
+                await Store.AdjustTeacherSettlementAsync(actor, AcademyId, SettlementId, detail.Version, operation, amount, reason, default);
+                break;
+            case ActionKind.Approve:
+                await Store.ApproveTeacherSettlementAsync(actor, AcademyId, SettlementId, detail.Version, operation, default);
+                break;
+            case ActionKind.Pay:
+                if (paymentDate is not DateOnly date || detail.Summary.Total is not decimal balance)
+                { error = "Indica la fecha efectiva del pago."; return; }
+                await Store.RecordTeacherPaymentAsync(actor, AcademyId, SettlementId, operation, paymentMethod, date, balance, default);
+                break;
+            case ActionKind.VoidPayment:
+                await Store.VoidTeacherPaymentAsync(actor, AcademyId, SettlementId, selectedPayment, operation, reason, default);
+                break;
+            case ActionKind.Revoke:
+                await Store.RevokeTeacherSettlementApprovalAsync(actor, AcademyId, SettlementId, detail.Version, operation, reason, default);
+                break;
+        }
+        Clear();
+        await Read();
+        message = "Operación guardada.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Liquidación no disponible."; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (RecoveryBookingException ex) { error = ex.Message; }
+        catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
+        catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }
+        catch (DbUpdateConcurrencyException) { Clear(); await Read(); error = "La liquidación ha cambiado. Revisa los datos antes de confirmar."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static bool NeedsReason(ActionKind kind) =>
+        kind is ActionKind.Decide or ActionKind.Adjust or ActionKind.VoidPayment or ActionKind.Revoke;
+
+    private static string ActionLabel(ActionKind kind) => kind switch
+    {
+        ActionKind.Decide => "Decidir remuneración",
+        ActionKind.Adjust => "Añadir ajuste",
+        ActionKind.Approve => "Aprobar liquidación",
+        ActionKind.Pay => "Registrar pago completo",
+        ActionKind.VoidPayment => "Anular el registro de pago",
+        ActionKind.Revoke => "Revocar aprobación",
+        _ => ""
+    };
+
+    private static string When(DateTimeOffset date) => date.UtcDateTime.ToString("dd/MM/yyyy HH:mm 'UTC'");
+}

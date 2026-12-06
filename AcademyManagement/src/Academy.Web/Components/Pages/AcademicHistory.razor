@@ -1,0 +1,155 @@
+@page "/academy/{AcademyId:guid}/students/{StudentId:guid}/history"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Historial de nivel</PageTitle>
+<ViewHeading Title="Historial de nivel" BackHref="@($"/academy/{AcademyId}/students")" BackText="Volver a alumnos" />
+<p role="status">@message</p>
+@if (history is { } view)
+{
+    <h2>@view.StudentName</h2>
+    @if (view.Records.Count == 0) { <p>Este alumno todavía no tiene niveles registrados.</p> }
+    <ul>
+        @foreach (var entry in view.Records)
+        {
+            <li>@entry.Year · @entry.Level (@CategoryLabel(entry.Category))</li>
+        }
+    </ul>
+
+    <fieldset disabled="@busy">
+        <legend>Registrar o corregir nivel</legend>
+        <label>Curso académico
+            <select @bind="selectedYear">
+                <option value="">Selecciona un curso</option>
+                @foreach (var year in view.Years)
+                {
+                    <option value="@year.Id">@year.Name (@year.StartDate.ToString("dd/MM/yyyy") – @year.EndDate.ToString("dd/MM/yyyy"))</option>
+                }
+            </select>
+        </label>
+        <label>Nivel
+            <select @bind="selectedLevel">
+                <option value="">Selecciona un nivel</option>
+                @foreach (var level in view.Levels)
+                {
+                    <option value="@level.Id">@level.Name (@CategoryLabel(level.Category))</option>
+                }
+            </select>
+        </label>
+        <button class="primary-action" disabled="@(selectedYear is null || selectedLevel is null)" @onclick="SaveLevel">Guardar nivel</button>
+    </fieldset>
+
+    <h2>Catálogo de la academia</h2>
+    <div class="form-pair">
+    <fieldset disabled="@busy">
+        <legend>Añadir curso académico</legend>
+        <label>Nombre del curso<input maxlength="120" @bind="yearName" /></label>
+        <label>Fecha de inicio<input type="date" @bind="start" /></label>
+        <label>Fecha de fin (exclusiva)<input type="date" @bind="end" /></label>
+        <button class="primary-action" disabled="@(start is null || end is null)" @onclick="AddYear">Añadir curso</button>
+    </fieldset>
+    <fieldset disabled="@busy">
+        <legend>Añadir nivel</legend>
+        <label>Nombre del nivel<input maxlength="120" @bind="levelName" /></label>
+        <label>Categoría
+            <select @bind="category">
+                @foreach (var item in Enum.GetValues<LevelCategory>())
+                {
+                    <option value="@item">@CategoryLabel(item)</option>
+                }
+            </select>
+        </label>
+        <button class="primary-action" @onclick="AddLevel">Añadir nivel</button>
+    </fieldset>
+    </div>
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando historial…</p>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid StudentId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private AcademicHistoryView? history;
+    private string actor = "", message = "", yearName = "", levelName = "";
+    private DateOnly? start, end;
+    private Guid? selectedYear, selectedLevel;
+    private LevelCategory category;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        history = null;
+        selectedYear = selectedLevel = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        try { history = await Store.AcademicHistoryAsync(actor, AcademyId, StudentId, default); }
+        catch (UnauthorizedAccessException) { history = null; message = "Acceso denegado."; }
+    }
+
+    private Task AddYear() => start is DateOnly starts && end is DateOnly ends
+        ? Save(async () =>
+        {
+            selectedYear = await Store.AddAcademicYearAsync(actor, AcademyId, yearName, starts, ends, default);
+            yearName = "";
+            start = end = null;
+            return "Curso añadido.";
+        }, "Indica el nombre y una fecha de fin posterior al inicio.")
+        : Task.CompletedTask;
+
+    private Task AddLevel() => Save(async () =>
+    {
+        selectedLevel = await Store.AddEducationLevelAsync(actor, AcademyId, levelName, category, default);
+        levelName = "";
+        return "Nivel añadido.";
+    }, "Indica un nombre válido para el nivel.");
+
+    private Task SaveLevel() => selectedYear is Guid year && selectedLevel is Guid level
+        ? Save(async () =>
+        {
+            var previous = history?.Records.SingleOrDefault(r => r.YearId == year)?.LevelId;
+            var changed = await Store.SetAcademicLevelAsync(actor, AcademyId, StudentId, year, level, previous, default);
+            return changed ? "Nivel guardado." : "El alumno ya tiene ese nivel asignado.";
+        }, "Revisa el curso y el nivel seleccionados.")
+        : Task.CompletedTask;
+
+    private async Task Save(Func<Task<string>> operation, string invalid)
+    {
+        if (busy) return;
+        busy = true;
+        try
+        {
+            message = await operation();
+            await Load();
+        }
+        catch (UnauthorizedAccessException) { history = null; message = "Acceso denegado."; }
+        catch (ArgumentException) { message = invalid; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        {
+            message = "El valor ya existe o el historial ha cambiado. Revisa los datos actualizados.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private static string CategoryLabel(LevelCategory value) => value switch
+    {
+        LevelCategory.School => "Escolar",
+        LevelCategory.Language => "Idioma",
+        _ => "Otro"
+    };
+}

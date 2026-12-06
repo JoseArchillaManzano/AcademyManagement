@@ -25,7 +25,9 @@ Interfaz en español, responsive, MudBlazor, estilo limpio con menú lateral esc
 | / | Dashboard, selector periodo, indicadores y acceso a tareas |
 | /students | Tabla nombre/curso/grupos/cuota/estado, búsqueda/filtros, alta |
 | /students/{id} | Pestañas datos/tutores, matrículas, pagos, asistencia, observaciones; baja sin borrar |
-| /teachers | Fichas, horarios, tarifa e historial; cuenta opcional |
+| /academy/{academyId}/teachers | Listado de profesores y acceso al alta y a las fichas |
+| /academy/{academyId}/teachers/new | Alta de profesor con tarifa inicial opcional y cuenta de acceso opcional |
+| /academy/{academyId}/teachers/{teacherId} | Datos personales, vinculación de cuenta e historial de tarifas |
 | /services | Servicios y tarifa por hora con vigencia; niveles/asignaturas |
 | /groups | Tarjetas o tabla, profesor/franjas, ocupación por franja, aula y capacidad |
 | /calendar | Semana/día, filtros, colores por servicio, cierres, cancelación/traslado/sustitución |
@@ -33,8 +35,9 @@ Interfaz en español, responsive, MudBlazor, estilo limpio con menú lateral esc
 | /attendance | Sesiones, filtros, lista esperada y estados; sin registrar visible |
 | /recoveries | Créditos pendientes, reservas, completadas, huecos compatibles y botón reservar |
 | /billing | Mes/año, total emitido/cobrado/pendiente, filtros todos/pendientes/parciales/pagados/vencidos; vista previa/generar/emitir; detalle por sesión |
-| /billing/annual | Matriz alumnos × meses curso, símbolos y texto, click abre deuda/historial |
-| /billing/cash | Cobros por fecha y método, totales y correcciones |
+| /academy/{academyId}/billing/annual | Matriz de alumnos por doce meses desde el mes seleccionado. Filtros por nombre y estado actual. Cada cuota emitida enlaza con su saldo e historial. |
+| /academy/{academyId}/billing/cash | Cobros recibidos por fecha, totales por método y relación de movimientos. |
+| /academy/{academyId}/billing/payments/{paymentId}/receipt | Justificante interno de un pago. Si está vigente se puede imprimir desde el navegador. Al anularse conserva su referencia y muestra la marca de anulación y el motivo. |
 | /settlements | Profesor/mes, horas programadas remunerables, cancelaciones pendientes, importe y aprobación/pago |
 | /expenses | Categorías, recurrentes y puntuales, fecha de gasto/pago |
 | /statistics | Filtros periodo, ingresos previstos/devengados/cobrados, margen directo, caja, ocupación/asistencia, altas/bajas |
@@ -63,5 +66,43 @@ Inicio | Horario | Alumnos | Recuperar
 ```
 Menú adicional Mi horas/Mis liquidaciones si habilitado. Pasar lista: título y fecha, contadores, marcar todos presentes, cada fila nombre/nivel/tipo habitual o recuperación, botones Presente/Ausente/Justificada, sin registrar inicial, guardar con feedback. No confundir no registrado con falta. Recuperación: alumno y minutos pendientes → huecos compatibles → confirmar reserva; mostrar si última plaza ya ocupada y refrescar. Profesor no ve cobros ni salarios ajenos.
 
+## Resumen del propietario
+
+Inicio abre el panel del mes local en curso. El selector permite consultar periodos anteriores. El panel muestra actividad, devengo y deuda, flujo de caja, tareas y próximas sesiones. Las cifras de deuda se refieren a las cuotas del periodo con su saldo vigente. Los enlaces a cuotas, liquidaciones, gastos, Caja y sesiones conservan el mes seleccionado. Próximas sesiones enlaza a las listas de asistencia desde hoy.
+
+## Liquidaciones docentes
+
+El propietario abre Liquidaciones en el menú económico, elige el mes y genera o actualiza los borradores. El listado y el detalle separan horas programadas, remunerables, no remunerables y por decidir. El detalle presenta las tarifas por sesión, las incidencias, los pagos y el historial de aprobación. Las operaciones económicas piden confirmación y los cambios motivados muestran su campo de motivo. En la lista, el propietario decide si habilita el acceso docente. Con el acceso habilitado, Mis liquidaciones muestra únicamente liquidaciones propias aprobadas y su estado de pago.
+
+## Gastos
+
+El propietario consulta los movimientos por periodo, categoría y fecha de devengo o de pago. Desde Gastos registra categorías, gastos puntuales, pagos completos y anulaciones de registros de pago. Cada gasto vigente sin pagos vigentes ofrece «Corregir gasto» y «Anular gasto» con motivo obligatorio. El historial muestra valores anteriores y corregidos, autor y fecha. La pantalla de reglas recurrentes muestra la vigencia mensual, el historial y la fecha futura de cambio o finalización. Los pagos de liquidaciones siguen en el módulo docente.
+
+## Estadísticas
+
+El propietario puede abrir Estadísticas desde el menú económico o desde el resumen con su mes seleccionado. La vista inicial abarca seis meses y los filtros incluyen los dos meses elegidos. La evolución mensual combina barras y tabla con valores exactos. El detalle presenta margen directo por grupo y servicio, importes sin atribución, coste y pagos por profesor, asistencia, ocupación y recuperaciones. Si existen varias monedas se elige cuál mostrar en los bloques económicos.
+
+## Cierre mensual
+
+El propietario abre «Cierre mensual» desde el menú económico. La vista propone el último mes finalizado y separa las incidencias bloqueantes, con enlaces a los módulos operativos, de los avisos informativos y saldos vivos. El historial lleva a los valores conservados en cada versión. Cerrar y reabrir requieren introducir el motivo y confirmar la acción.
+
 ## Interacciones generales
 Confirmación de acciones económicas, aviso de cambios no guardados, errores de validación cercanos a campo, reintento seguro, estado de reconexión Blazor y formularios que no dupliquen operaciones. Tablas paginadas, scroll horizontal o tarjetas en móvil. Calendario muestra solapes y plazas libres. Dashboard distingue ingresos previstos de caja y resultado antes de impuestos. Mockups son guías, no diseños pixel-perfect ni componentes ya implementados.
+
+## Aplicación de los prototipos
+
+La referencia visual está en [Layouts/README.md](Layouts/README.md). Cada incremento adapta las pantallas de su fase usando los casos de uso y los permisos vigentes. El tema compartido está en `AcademyTheme.cs`. El menú se construye a partir del acceso del usuario en la academia seleccionada. A partir de 701 px se muestra el panel lateral. En móvil se abre desde la barra superior y el profesor dispone también de accesos inferiores a Mi jornada, Mi horario y Mis alumnos.
+
+El primer incremento adapta el acceso y la navegación común. El espacio del propietario enlaza con las áreas operativas. Las entradas docentes se ampliarán con los casos de uso de actividad diaria. Los nombres, importes y contadores de los prototipos son ejemplos.
+
+Las vistas académicas utilizan tablas paginadas para alumnos, profesores, grupos, franjas, matrículas y sesiones. El calendario semanal agrupa las clases y cierres por fecha y se presenta como agenda en móvil. Las fichas conservan los formularios y acciones autorizados. En cuotas se muestran tarjetas para el total ajustado, lo cobrado y el saldo. El propietario puede desplegar cada cuota para consultar sus líneas y acceder al cobro completo, los ajustes y los cargos adicionales.
+
+En el alta de un profesor, el formulario coloca los datos personales en una tarjeta y la remuneración y el acceso en otra. La opción predeterminada es «Sin cuenta por ahora». «Dar acceso al profesor» solicita su correo de inicio de sesión. El guardado reutiliza su cuenta global o prepara una cuenta pendiente de activación, asigna el rol Profesor en la academia y vincula la ficha en la misma transacción. La ficha muestra el estado del acceso. El operador entrega el código de activación por el canal privado de siempre.
+
+Cuando la validación identifica el campo, este muestra el borde de error y un mensaje asociado mediante aria-describedby. Corregir el valor limpia su aviso al salir del campo. Los conflictos que requieren revisar varios datos se comunican en el formulario.
+
+El área docente abre Mi jornada desde el selector de academia. Mi horario y Mis alumnos están en la navegación lateral y en la barra inferior de móvil. La semana pasa a una agenda vertical en móvil. Las sesiones muestran horario local, grupo, aula cuando existe y participantes previstos. Mis alumnos muestra nombre, grupo y nivel del curso vigente cuando consta en la ficha.
+
+El profesor abre Pasar lista desde sus tarjetas de jornada u horario. El propietario accede desde Sesiones del mes. Los cuatro estados se eligen por alumno y los cambios, incluida la acción Marcar todos presentes, se confirman con Guardar asistencia. La lista muestra las revisiones y se puede consultar antes de la hora de inicio. Mis alumnos y la ficha administrativa del alumno enlazan al historial.
+
+Configuración enlaza con Política de recuperaciones. Desde Pasar lista se puede comprobar el derecho generado y conceder manualmente uno para una ausencia guardada. El botón de concesión usa la revisión vigente de asistencia. El aviso previo se registra desde la lista de una sesión futura y muestra qué plaza se libera. La lista distingue a quienes asisten como recuperación y las plazas liberadas de origen. La ruta `/academy/{id}/recoveries` muestra derechos, sesiones compatibles e historial con confirmación de los cambios. También se accede desde la navegación móvil del profesor.

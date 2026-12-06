@@ -1,0 +1,53 @@
+@using MudBlazor
+<div data-enhance-nav="false" class="academy-menu">
+    <AcademyBrand />
+    <MudNavMenu aria-label="Navegación de la academia">
+        <p>@(CanManage ? "General" : "Mi academia")</p>
+        @if (CanManage)
+        {
+            <MudNavLink Href="@Root" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Inicio</MudNavLink>
+        }
+        @if (CanManage)
+        {
+            <p>Académica</p>
+            <MudNavLink Href="@($"{Root}/students")" Icon="@Icons.Material.Filled.People">Alumnos</MudNavLink>
+            <MudNavLink Href="@($"{Root}/teachers")" Icon="@Icons.Material.Filled.School">Profesores</MudNavLink>
+            <MudNavLink Href="@($"{Root}/catalog")" Icon="@Icons.Material.Filled.MenuBook">Catálogos</MudNavLink>
+            <MudNavLink Href="@($"{Root}/groups")" Icon="@Icons.Material.Filled.Groups">Grupos y aulas</MudNavLink>
+            <MudNavLink Href="@($"{Root}/calendar")" Icon="@Icons.Material.Filled.CalendarMonth">Calendario</MudNavLink>
+            <MudNavLink Href="@($"{Root}/enrollments")" Icon="@Icons.Material.Filled.Assignment">Matrículas</MudNavLink>
+            <p>Económica</p>
+            <MudNavLink Href="@($"{Root}/settlements")" Icon="@Icons.Material.Filled.Receipt">Liquidaciones</MudNavLink>
+            <MudNavLink Href="@($"{Root}/billing/preview")" Icon="@Icons.Material.Filled.Receipt">Vista previa de cuotas</MudNavLink>
+            <MudNavLink Href="@($"{Root}/billing/annual")" Icon="@Icons.Material.Filled.CalendarMonth">Control anual</MudNavLink>
+            <MudNavLink Href="@($"{Root}/billing/cash")" Icon="@Icons.Material.Filled.Payments">Caja</MudNavLink>
+            <MudNavLink Href="@($"{Root}/expenses")" Icon="@Icons.Material.Filled.Receipt">Gastos</MudNavLink>
+            <MudNavLink Href="@($"{Root}/statistics")" Icon="@Icons.Material.Filled.BarChart">Estadísticas</MudNavLink>
+            <MudNavLink Href="@($"{Root}/closing")" Icon="@Icons.Material.Filled.Lock">Cierre mensual</MudNavLink>
+            <p>Sistema</p>
+            <MudNavLink Href="@($"{Root}#settings")" Icon="@Icons.Material.Filled.Settings">Configuración</MudNavLink>
+            <MudNavLink Href="@($"{Root}#users")" Icon="@Icons.Material.Filled.ManageAccounts">Usuarios</MudNavLink>
+        }
+        @if (CanManage || CanTeach)
+        {
+            <MudNavLink Href="@($"{Root}/recoveries")" Icon="@Icons.Material.Filled.EventRepeat">Recuperaciones</MudNavLink>
+        }
+        @if (CanTeach)
+        {
+            @if (CanManage) { <p>Área del profesor</p> }
+            <MudNavLink Href="@(CanManage ? $"{Root}/teaching/day" : Root)" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Today">Mi jornada</MudNavLink>
+            <MudNavLink Href="@($"{Root}/teaching/week")" Icon="@Icons.Material.Filled.CalendarMonth">Mi horario</MudNavLink>
+            <MudNavLink Href="@($"{Root}/teaching/students")" Icon="@Icons.Material.Filled.People">Mis alumnos</MudNavLink>
+            @if (!CanManage && CanReadOwnSettlements)
+            {
+                <MudNavLink Href="@($"{Root}/settlements")" Icon="@Icons.Material.Filled.Receipt">Mis liquidaciones</MudNavLink>
+            }
+        }
+    </MudNavMenu>
+</div>
+@code {
+    [Parameter, EditorRequired] public string Root { get; set; } = "";
+    [Parameter] public bool CanManage { get; set; }
+    [Parameter] public bool CanTeach { get; set; }
+    [Parameter] public bool CanReadOwnSettlements { get; set; }
+}

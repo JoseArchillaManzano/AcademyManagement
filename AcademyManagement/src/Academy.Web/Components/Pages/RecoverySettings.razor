@@ -1,0 +1,77 @@
+@page "/academy/{AcademyId:guid}/recovery/settings"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Política de recuperaciones</PageTitle>
+<ViewHeading Title="Política de recuperaciones" BackHref="@($"/academy/{AcademyId}#settings")" BackText="Volver a configuración" />
+@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (policy is not null)
+{
+    <fieldset disabled="@busy">
+        <legend>Concesión de derechos</legend>
+        <label>Política de concesión
+            <select @bind="selected">
+                <option value="@RecoveryGrantPolicy.Manual">Autorización manual para ambas ausencias</option>
+                <option value="@RecoveryGrantPolicy.AutomaticForExcused">Justificadas automáticas y no justificadas con autorización</option>
+                <option value="@RecoveryGrantPolicy.AutomaticForAllAbsences">Concesión automática para ambas ausencias</option>
+            </select>
+        </label>
+        <p>La política se aplica al registrar o corregir una ausencia. Los derechos ya registrados conservan su historial.</p>
+        <button class="primary-action" disabled="@(selected == policy.Policy)" @onclick="Save">Guardar política</button>
+    </fieldset>
+}
+else if (busy) { <p role="status">Cargando política…</p> }
+else if (canReload) { <button @onclick="Load">Reintentar</button> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private RecoveryPolicyView? policy;
+    private RecoveryGrantPolicy selected;
+    private bool busy, canReload;
+    private string? error, message;
+    private string actor = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        policy = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private Task Load() => Run(Read);
+
+    private Task Save() => Run(async () =>
+    {
+        if (policy is null) return;
+        await Store.ChangeRecoveryPolicyAsync(actor, AcademyId, policy.Version, selected, default);
+        await Read();
+        message = "Política guardada.";
+    });
+
+    private async Task Read()
+    {
+        policy = await Store.RecoveryPolicyAsync(actor, AcademyId, default);
+        selected = policy.Policy;
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        canReload = false;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { policy = null; error = "Acceso denegado."; }
+        catch (DbUpdateConcurrencyException) { policy = null; canReload = true; error = "La configuración ha cambiado. Vuelve a cargarla."; }
+        catch (Npgsql.NpgsqlException) { policy = null; canReload = true; error = "No se ha podido cargar o guardar la política."; }
+        finally { busy = false; }
+    }
+}

@@ -1,0 +1,8 @@
+@if (Errors.Get(Field) is { } message)
+{
+    <small class="field-error" id="@FieldErrors.MessageId(Field)" role="alert">@message</small>
+}
+@code {
+    [Parameter, EditorRequired] public FieldErrors Errors { get; set; } = null!;
+    [Parameter, EditorRequired] public string Field { get; set; } = "";
+}

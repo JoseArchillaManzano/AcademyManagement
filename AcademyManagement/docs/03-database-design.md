@@ -44,17 +44,17 @@ Preconfigurar solo bajo autorización de la academia piloto: refuerzo general 4,
 | Entidad | Campos propios | Restricciones/índices |
 |---|---|---|
 | ClassSchedule | ClassGroupId, TeacherId, ClassroomId?, DayOfWeek, StartTime, EndTime, Capacity, ValidFrom, ValidTo? | Fin > inicio, capacidad positiva y <= aula si aplica; no solapes profesor/aula con vigencias comunes |
-| CalendarException | StartDate, EndDate, Reason, Type, IsTeacherPayable? | Intervalo válido; cierre no facturable; remuneración nullable hasta decisión |
-| Enrollment | StudentId, ClassGroupId, StartDate, EndDate?, Status | Sin matrículas activas duplicadas para mismo alumno/grupo y periodo; histórico |
-| EnrollmentSchedule | EnrollmentId, ClassScheduleId, ValidFrom, ValidTo? | Mismo grupo; vigencia dentro de matrícula/horario; no solapes de franja contratada |
+| CalendarException | StartDate, EndDate, Reason, Type, IsTeacherPayable?, IsCancelled | Intervalo válido; cierre no facturable; remuneración nullable hasta decisión |
+| Enrollment | StudentId, ClassGroupId, StartDate, EndDate?, IsCancelled, RegisteredAt? | Sin matrículas activas duplicadas para mismo alumno/grupo y periodo; histórico |
+| EnrollmentSchedule | EnrollmentId, ClassGroupId, ClassScheduleId, ValidFrom, ValidTo? | Mismo grupo; vigencia dentro de matrícula/horario; no solapes de franja contratada |
 | EnrollmentRateOverride | EnrollmentId, PricePerHour, ValidFrom, ValidTo?, Reason | No solapes, tarifa >=0 |
-| ClassSession | ClassGroupId, ClassScheduleId?, OriginDate?, TeacherId, ClassroomId?, StartsAt, EndsAt, Capacity, Status, IsBillable, IsTeacherPayable? | Unique academia/horario/fecha origen si recurrente; índice profesor/fecha y grupo/fecha; fin > inicio |
-| SessionParticipant | ClassSessionId, StudentId, EnrollmentId?, ParticipationType, ReservationStatus | Unique sesión/alumno; regular requiere matrícula; recuperación requiere vínculo de reserva; cancelados no ocupan plaza |
+| ClassSession | ClassGroupId, ClassScheduleId?, OriginDate?, TeachingServiceId, TeacherId, ClassroomId?, StartsAt, EndsAt, Capacity, Status, IsBillable, IsTeacherPayable? | Unique academia/horario/fecha origen si recurrente; índice profesor/fecha y grupo/fecha; fin > inicio |
+| SessionParticipant | ClassSessionId, StudentId, EnrollmentId?, IsActive, ReleasedForRecovery | Único por sesión, alumno y tipo de participación; matrícula en la habitual; vínculo de reserva en la recuperación; aviso previo libera aforo y conserva facturación habitual |
 | Attendance | SessionParticipantId, Status, Notes?, RecordedBy, RecordedAt | Unique participante; Unrecorded puede ser ausencia de fila, no Absent automático |
-| RecoveryCredit | OriginalParticipantId, GrantedMinutes, Status, GrantedBy, GrantedAt, Reason? | Unique participante origen; minutos >0; conceder/revocar auditable |
-| RecoveryBooking | RecoveryCreditId, TargetParticipantId, ReservedMinutes, Status, BookedBy, BookedAt | Unique participante destino; minutos >0; saldo no negativo; historial de cancelación |
+| RecoveryCredit | OriginParticipantId, OriginRevision?, Minutes, AdvanceNotice, IsRevoked, GrantedBy, GrantedAt | Único por participante de origen; la revisión puede estar vacía para un aviso anterior a la asistencia; las operaciones se auditan |
+| RecoveryBooking | CreditId, TargetParticipantId, OperationId, Minutes, Status, BookedBy, BookedAt, DenialReason? | Claves compuestas por academia; minutos positivos; operación única; un vínculo vigente o definitivo por derecho; motivo obligatorio al denegar; historial auditado |
 
-Enums orientativos: Student/Teacher Active, Inactive; Enrollment Active, Ended, Suspended (vigencia es fuente temporal); Session Scheduled, Completed, Cancelled, Rescheduled (si se mueve mantener clave origen o relación explícita); ParticipationType Regular, Recovery, Additional; ReservationStatus Active, Cancelled; Attendance Present, Absent, Excused, Unrecorded; RecoveryCredit Open, Exhausted, Revoked; Booking Reserved, Completed, Cancelled, Missed. No cambiar estados arbitrariamente. Rescheduled puede representarse por edición de una sesión futura auditada, preservando su origen; decisión de implementación en fase de calendario.
+Enums orientativos: Student/Teacher Active, Inactive; Enrollment Active, Ended, Suspended (vigencia es fuente temporal); Session Scheduled, Completed, Cancelled, Rescheduled (si se mueve mantener clave origen o relación explícita); ParticipationType Regular, Recovery, Additional; ReservationStatus Active, Cancelled; Attendance Present, Absent, Excused, Unrecorded; RecoveryCredit Open, Exhausted, Revoked; Booking Reserved, Completed, Cancelled, NeedsReview, ReleasedAfterReview, DeniedAfterReview. No cambiar estados arbitrariamente. Rescheduled puede representarse por edición de una sesión futura auditada, preservando su origen; decisión de implementación en fase de calendario.
 
 Calendario: generar por fecha local y horario vigente, incluir representaciones de cierres si necesarias para remuneración pendiente. Generación idempotente por clave de origen aunque se traslade la sesión. Materializar participantes esperados en horizonte móvil (~60 días) y garantizar mes objetivo completo antes de facturar. Reconciliar futuros participantes al cambiar matrícula, no borrar asistencias ni cargos históricos. Proteger filas de sesiones/horarios en orden determinista al reservar, contar plazas activas y validar capacidad dentro de transacción. En matrículas comprobar capacidad recurrente en vigencias solapadas, incluso más allá del horizonte materializado; serializar cambios concurrentes de franjas. Validar conflictos de tiempo también con recuperaciones. No asumir que índice único por sí solo protege capacidad.
 
@@ -89,9 +89,9 @@ erDiagram
 ## Cobros
 | Entidad | Campos propios | Restricciones/índices |
 |---|---|---|
-| MonthlyCharge | StudentId, Year, Month, IssueDate?, DueDate, Status | Unique academia/alumno/año/mes; mes 1–12; estado Draft/Issued/Voided |
-| ChargeLine | MonthlyChargeId, EnrollmentId, ClassSessionId, BillableMinutes, HourlyRate, Amount, Description | Unique cuota/matrícula/sesión; snapshot de minutos y precio; no modificar emitida |
-| ChargeAdjustment | MonthlyChargeId, Amount, Reason, CreatedBy, CreatedAt, RelatedChargeLineId? | Importe distinto de cero; motivo requerido |
+| MonthlyCharge | StudentId, Year, Month, IssueDate?, IssuedAt?, DueDate?, Status | Unique academia/alumno/año/mes; mes 1–12; estado Draft/Issued/Voided |
+| ChargeLine | MonthlyChargeId, EnrollmentId, ClassSessionId, BillableMinutes, HourlyRate, Amount, Description, SupplementalAt? | Unique cuota/matrícula/sesión; snapshot de minutos y precio; las líneas emitidas se conservan |
+| ChargeAdjustment | MonthlyChargeId, Amount, Reason, CreatedBy, CreatedAt, OperationId | Importe distinto de cero, motivo requerido, operación única por academia, historial de solo adición |
 | Payment | StudentId, Amount, PaymentDate, Method, Status, RecordedBy, Reference?, Notes?, OperationId | Amount >0; unique academia/OperationId para reintentos; métodos Cash, Bizum, BankTransfer; estado Posted/Voided |
 | PaymentAllocation | PaymentId, MonthlyChargeId, Amount | Unique pago/cuota (o varias líneas con ID de operación, justificar); importe >0; mismo alumno y tenant |
 
@@ -112,14 +112,22 @@ erDiagram
 ## Liquidaciones y gastos
 | Entidad | Campos propios | Restricciones/índices |
 |---|---|---|
-| TeacherSettlement | TeacherId, Year, Month, Status, ApprovedAt?, ApprovedBy? | Unique profesor/mes; Draft/Approved/Voided; saldo derivado |
-| TeacherSettlementLine | SettlementId, ClassSessionId, PayableMinutes, HourlyRate, Amount | Unique liquidación/sesión; snapshot |
-| TeacherAdjustment | SettlementId, Amount, Reason, CreatedBy, CreatedAt | Importe con signo, motivo obligatorio; horas extra manuales si procede |
-| TeacherPayment | SettlementId, Amount, PaymentDate, Method, Status, OperationId | Importe positivo; idempotencia; no duplicar en Expense |
-| ExpenseCategory | Name, IsActive | Unique academia/nombre |
-| Expense | CategoryId, Description, Amount, ExpenseDate, PaymentDate?, RecurringExpenseId?, OccurrenceDate?, Status, AttachmentRef? | Importe positivo; unique origen/ocurrencia si recurrente; pago nullable si no pagado |
-| RecurringExpense | CategoryId, Description, Amount, Frequency, ValidFrom, ValidTo?, DayOfMonth? | Generación idempotente por ocurrencia; mensual inicialmente |
-| FinancialPeriod | Year, Month, Status, ClosedAt?, ClosedBy? | Unique academia/año/mes; Open/Closed |
+| TeacherSettlement | TeacherId, Year, Month, Currency, Version, ApprovedAt?, ApprovedBy? | Única por academia, profesor y mes. Aprobada cuando tiene aprobación vigente; saldo derivado de líneas, ajustes y pagos vigentes |
+| TeacherSettlementLine | SettlementId, ClassSessionId, SessionDate, Minutes, Payable?, HourlyRate?, Amount?, Issue, SessionStatus | Única por liquidación y sesión. La tarifa mantiene cuatro decimales y el importe se redondea por línea. Los datos se conservan al aprobar |
+| TeacherSettlementAdjustment | SettlementId, OperationId, Amount, Reason, Actor, OccurredAt | Ajuste inmutable de borrador, importe con signo, motivo obligatorio e idempotencia |
+| TeacherPayment | SettlementId, Amount, PaymentDate, Method, Status, OperationId, RecordedBy | Relación uno a muchos; un único pago vigente por el saldo completo en el MVP. Separado de los cobros de alumnos y de los gastos |
+| TeacherPaymentReversal | PaymentId, Reason, ReversedBy, ReversedAt, OperationId | Una anulación auditada por pago, sin salida de dinero por devolución |
+| TeacherSettlementEvent | SettlementId, Approved, Snapshot?, Reason?, Actor, OccurredAt, OperationId, ExpectedVersion | Eventos inmutables de aprobación y revocación. Conservan líneas e importes aprobados aunque cambie el borrador posterior |
+| TeacherSessionPayDecision | ClassSessionId, Payable, Reason, DecidedBy, DecidedAt | Decisión motivada e inmutable para festivos y cancelaciones |
+| ExpenseCategory | Name, NormalizedName, IsActive, Version | Única por academia y nombre normalizado |
+| Expense | CategoryId, CategoryName, Description, Currency, Amount, AccrualDate, OperationId?, RecurringExpenseId?, RecurringExpenseVersionId?, OccurrenceMonth?, Revision, IsVoided | Importe positivo, revisión concurrente y estado vigente o anulado. Clave de operación para puntuales e índice único por academia, regla y mes, incluidas las ocurrencias anuladas. |
+| ExpenseChange | ExpenseId, OperationId, Number, Before, After?, Reason, Actor, OccurredAt | FK compuesta por academia y gasto. Claves únicas por operación y por revisión. Los valores anteriores y corregidos se guardan en JSONB. Un evento sin valores posteriores representa anulación. PostgreSQL impide modificar o eliminar estos eventos. |
+| ExpensePayment | ExpenseId, Amount, PaymentDate, Method, Status, OperationId, RecordedBy | Relación uno a muchos; un pago vigente que cubre todo el gasto en el MVP, sin compartir registros con pagos docentes |
+| ExpensePaymentReversal | PaymentId, Reason, ReversedBy, ReversedAt, OperationId | Una anulación auditada por pago, con motivo obligatorio |
+| RecurringExpense | CreationOperationId, Version, EndsOn? | Identidad estable de la regla mensual. Fin exclusivo y generación idempotente |
+| RecurringExpenseVersion | RuleId, Revision, EffectiveFrom, DayOfMonth, CategoryId, CategoryName, Description, Currency, Amount, OperationId | Versiones inmutables con día 1–31. La ocurrencia conserva la versión utilizada |
+| FinancialPeriod | Month, IsClosed, Version? | Clave compuesta academia/primer día de mes local. La versión cambia al modificar un periodo abierto y al cerrar o reabrir. |
+| FinancialPeriodEvent | Month, OperationId, ExpectedVersion?, Closed, ClosingNumber, Reason, Actor, OccurredAt, Snapshot? | FK compuesta al periodo. Operación única por academia y una entrada por academia, mes, número y acción. Motivo obligatorio. Los cierres guardan devengo, caja y saldos por moneda en JSONB. Las reaperturas apuntan al número del cierre sin sustituir sus cifras. PostgreSQL impide actualizar o eliminar estas entradas. |
 
 ```mermaid
 erDiagram
@@ -130,8 +138,39 @@ erDiagram
     TEACHER_SETTLEMENT ||--o{ TEACHER_PAYMENT : abona
     EXPENSE_CATEGORY ||--o{ EXPENSE : clasifica
     EXPENSE_CATEGORY ||--o{ RECURRING_EXPENSE : clasifica
-    RECURRING_EXPENSE o|--o{ EXPENSE : genera
+    RECURRING_EXPENSE ||--o{ RECURRING_EXPENSE_VERSION : versiona
+    RECURRING_EXPENSE_VERSION o|--o{ EXPENSE : genera
+    EXPENSE ||--o{ EXPENSE_CHANGE : conserva
+    EXPENSE ||--o{ EXPENSE_PAYMENT : salda
+    EXPENSE_PAYMENT ||--o| EXPENSE_PAYMENT_REVERSAL : anula
+    FINANCIAL_PERIOD ||--o{ FINANCIAL_PERIOD_EVENT : registra
 ```
+
+## Atribución de estadísticas
+
+Las líneas de cuota y liquidación docente guardan el identificador de servicio con la sesión. La migración toma el servicio de la sesión materializada para las líneas anteriores. Una vez guardada la atribución, los nuevos cambios del servicio de la sesión no reclasifican una línea ya emitida o aprobada. Las estadísticas agrupan por identidad de grupo o servicio y muestran sus nombres de catálogo. Los ajustes de cabecera conservan sus propios importes y se muestran fuera del margen directo.
+
+## Vigencias académicas implementadas
+
+La vigencia de matrícula y de cada franja usa fin exclusivo. Guardar un cambio cierra los tramos vigentes en la fecha efectiva y conserva sus periodos anteriores. Cerrar una matrícula acorta sus asignaciones futuras. Anularla desde su fecha inicial, antes de que empiece, conserva el registro y sus enlaces como historial y los excluye de la ocupación. La vista semanal calcula horarios y plazas a partir de las franjas y matrículas vigentes. Los cierres se guardan con fin exclusivo y la interfaz recibe el último día incluido. La anulación conserva el registro del cierre. Los contactos de alumno y tutor son opcionales y se consultan con permisos de propietario.
+
+## Generación mensual de sesiones
+
+La generación manual registra cada franja recurrente por academia, franja y fecha local. Persiste inicio y fin en UTC, añade las matrículas vigentes como participantes de sesiones ordinarias y registra las fechas con cierre como canceladas. Un cierre queda fuera de facturación y conserva pendiente la decisión sobre remuneración. Generar conserva las filas ya registradas. La actualización explícita del mes aplica cambios solo a sesiones futuras. Las franjas que dejan de corresponder se guardan como retiradas y los participantes que dejan de estar previstos se inactivan. Las sesiones ya iniciadas conservan su horario, estado y participantes. Las sesiones extraordinarias y la automatización del horizonte quedan para incrementos posteriores. Una hora ambigua o inexistente al cambiar la hora oficial detiene la generación de ese mes hasta que se revise la franja.
+
+## Vista previa de cuotas
+
+La vista previa utiliza sesiones guardadas y participantes activos. Cada sesión conserva el identificador de su servicio. La migración rellena ese identificador para las sesiones anteriores a este cambio a partir del servicio asociado a su grupo en el momento de migrar. La tarifa de matrícula vigente tiene prioridad sobre la del servicio. Una tarifa ausente o solapada deja la línea y el total pendientes. La vista previa y el borrador usan la misma aritmética decimal. Se redondea cada línea a dos decimales con empates alejándose de cero, y el total suma esas líneas. Al generar borradores se completa el mes y se actualizan las sesiones futuras en la misma transacción. Los borradores en revisión conservan las líneas calculables y su total figura como pendiente. La emisión manual requiere un vencimiento común igual o posterior a la fecha local de emisión. Antes de emitir se contrasta la versión revisada y el contenido de cada borrador con el cálculo vigente. Las cuotas emitidas conservan importes, líneas y fechas en las regeneraciones.
+
+El propietario puede registrar un ajuste a nivel de cuota emitida, positivo o negativo, con dos decimales y motivo obligatorio. El total ajustado suma las líneas emitidas y su historial de ajustes. Mientras se define el saldo acreedor, se rechazan los ajustes que dejan el total por debajo de cero. La vinculación a una línea concreta y los flujos de crédito/devolución quedan pendientes.
+
+### Cargos por altas posteriores
+
+Tras emitir la cuota, se pueden confirmar líneas adicionales de matrículas registradas después de la emisión. Solo se incluyen sesiones facturables del mismo mes que empezaron después del alta efectiva o en ese momento, con matrícula y participante vigentes. Se conserva el vencimiento original. Una tarifa ausente bloquea la confirmación y un cambio entre la vista previa y la confirmación requiere una nueva revisión. Una sesión ya incluida en la cuota queda excluida aunque cambie la matrícula asociada. Para las cuotas emitidas antes de guardar el instante de emisión, se usa su fecha local como referencia y se exigen matrículas con instante de registro disponible. Las matrículas anteriores a esta migración conservan ese dato vacío.
+
+### Cobro completo
+
+El registro manual guarda el pago y su aplicación a una cuota emitida en una sola transacción. Dos claves foráneas compuestas exigen que pago y cuota pertenezcan al mismo alumno y academia. El servidor relee el saldo antes de guardar y exige que coincida con el importe revisado. La fecha del cobro va desde la emisión hasta hoy en la zona de la academia. Los ajustes negativos posteriores respetan el importe ya cobrado mientras se decide cómo tratar créditos y devoluciones. Los cobros parciales y el reparto entre cuotas quedan aplazados.
 
 ## Integridad avanzada y migraciones
 - Exclusion constraints con rangos PostgreSQL (si disponibles y verificadas) o bloqueo de entidad padre + validación transaccional para vigencias de tarifas, horarios y matrículas. No confiar solo en validación UI.
@@ -139,3 +178,7 @@ erDiagram
 - Concurrencia optimista para ediciones de formularios; pesimista/serializable cuando se protejan invariantes de agregados (plazas, pagos, créditos). Probar dos contextos/conexiones reales.
 - Preparar migraciones reproducibles y datos de prueba separados. No ejecutar migraciones destructivas automáticamente al arrancar producción. Las primeras migraciones pueden ser incrementales por fase.
 - Este modelo no incorpora aún facturación fiscal, múltiples monedas, adjuntos obligatorios ni nómina; no añadirlos implícitamente.
+
+PaymentReversal conserva el motivo, la clave de operación, el autor y el instante de corrección, además de la fecha local. La clave por academia y pago limita la anulación a una fila. Una FK compuesta asegura que el pago original y el alumno pertenecen a la misma academia. Se conservan las aplicaciones originales. Las lecturas de saldo computan las aplicaciones de pagos contabilizados. Véase [ADR 011](adr/011-payment-record-corrections.md).
+
+Asistencia por revisiones. AttendanceMark guarda academia, participante, revisión, estado, autor e instante UTC. La clave compuesta garantiza una revisión por participante y número dentro de la academia. La FK compuesta protege el vínculo con SessionParticipant. La última revisión es el estado vigente. Una lista sin cambios guardados sigue sin registrar. Una corrección a Sin registrar conserva las revisiones anteriores.

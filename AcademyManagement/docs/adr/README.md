@@ -13,3 +13,7 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [007](007-recovery-and-capacity.md) | Recuperaciones y capacidad |
 | [008](008-deployment.md) | Despliegue portable |
 | [009](009-teacher-settlement.md) | Liquidaciones docentes |
+| [010](010-identity-and-tenant-contexts.md) | Identidad, membresías y contexto por operación |
+| [011](011-payment-record-corrections.md) | Correcciones de cobros registrados por error |
+| [012](012-expenses-and-recurring-rules.md) | Gastos, recurrencia mensual y pagos |
+| [013](013-financial-period-closing.md) | Cierre económico mensual y reaperturas |

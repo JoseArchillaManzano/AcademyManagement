@@ -1,0 +1,330 @@
+using Academy.Domain.Academic;
+using Academy.Domain.Billing;
+using Academy.Infrastructure.Persistence;
+using Academy.Testing;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace Academy.IntegrationTests;
+
+public sealed class RecoveryEdgeTests
+{
+    [Fact]
+    public async Task ClosingTheOriginCancelsItsFutureReservation()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, _) = await scenario.ReserveAdvanceAsync();
+
+        await scenario.Store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, scenario.OriginDay,
+            scenario.OriginDay, CalendarExceptionType.Holiday, "Cierre sintético", default);
+
+        var right = await scenario.ReadRightAsync(credit);
+        Assert.True(right.Revoked);
+        Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single(right.Bookings).Status);
+        Assert.Empty((await scenario.Store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Target, default)).Participants);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => scenario.NotifyAsync());
+        await scenario.Store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, scenario.OriginDay, default);
+        var sessions = await scenario.Store.SessionsAsync(scenario.Owner, scenario.Academy, scenario.OriginDay, default);
+        var cancelled = Assert.Single(sessions.Sessions, s => s.Id == scenario.Origin);
+        Assert.Equal(ClassSessionStatus.Cancelled, cancelled.Status);
+        Assert.False(cancelled.Billable);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RemovingTheOriginFromTheEnrollmentInvalidatesItsCredit(bool endEnrollment)
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, _) = await scenario.ReserveAdvanceAsync();
+        var enrollment = Assert.Single((await scenario.Store.EnrollmentsAsync(scenario.Owner, scenario.Academy, default)).Enrollments);
+        if (endEnrollment)
+            await scenario.Store.EndEnrollmentAsync(scenario.Owner, scenario.Academy, enrollment.Id, enrollment.Version,
+                scenario.OriginDay, default);
+        else
+            await scenario.Store.ChangeEnrollmentSlotsAsync(scenario.Owner, scenario.Academy, enrollment.Id, enrollment.Version,
+                scenario.OriginDay, [scenario.AlternativeSlot], default);
+
+        var right = await scenario.ReadRightAsync(credit);
+        Assert.True(right.Revoked);
+        Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single(right.Bookings).Status);
+    }
+
+    [Fact]
+    public async Task ConsumedRecoveryRequiresExplicitOwnerReviewBeforeClosingItsOrigin()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, _) = await scenario.ReserveAdvanceAsync();
+        await scenario.RecordRecoveryAsync(AttendanceStatus.Present);
+
+        await Assert.ThrowsAsync<RecoveryReviewRequiredException>(() => scenario.Store.AddCalendarClosureAsync(
+            scenario.Owner, scenario.Academy, scenario.OriginDay, scenario.OriginDay,
+            CalendarExceptionType.Holiday, "Cierre sintético", default));
+        Assert.False((await scenario.ReadRightAsync(credit)).Revoked);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => scenario.Store.AddCalendarClosureAsync(
+            scenario.OriginActor, scenario.Academy, scenario.OriginDay, scenario.OriginDay,
+            CalendarExceptionType.Holiday, "Cierre sintético", default, ownerReview: true));
+
+        await scenario.Store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, scenario.OriginDay, scenario.OriginDay,
+            CalendarExceptionType.Holiday, "Cierre sintético", default, ownerReview: true);
+        var reviewed = await scenario.ReadRightAsync(credit);
+        Assert.True(reviewed.Revoked);
+        var booking = Assert.Single(reviewed.Bookings);
+        Assert.Equal(RecoveryBookingStatus.Completed, booking.Status);
+        Assert.True(await scenario.HasAuditAsync(booking.Id, "recovery.origin_correction_reviewed", scenario.Owner));
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    [Fact]
+    public async Task RestoreAfterStartDoesNotChangeTheOriginalRoster()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, _) = await scenario.ReserveAdvanceAsync();
+        await scenario.StartSessionAsync(scenario.Origin);
+
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => scenario.Store.RestoreRecoveryOriginAsync(
+            scenario.Owner, scenario.Academy, scenario.Origin, scenario.Participant, true, default));
+        var participant = Assert.Single((await scenario.Store.SessionAttendanceAsync(
+            scenario.Owner, scenario.Academy, scenario.Origin, default)).Participants);
+        Assert.True(participant.ReleasedForRecovery);
+        Assert.Empty(participant.History);
+        Assert.Equal(RecoveryBookingStatus.Reserved, Assert.Single((await scenario.ReadRightAsync(credit)).Bookings).Status);
+
+        var correction = new AttendanceChange(scenario.Participant, 0, AttendanceStatus.Present, true);
+        await Assert.ThrowsAsync<RecoveryReviewRequiredException>(() => scenario.Store.SaveAttendanceAsync(
+            scenario.OriginActor, scenario.Academy, scenario.Origin, [correction], default));
+        Assert.Equal(1, await scenario.Store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin, [correction], default));
+        var corrected = Assert.Single((await scenario.Store.SessionAttendanceAsync(
+            scenario.Owner, scenario.Academy, scenario.Origin, default)).Participants);
+        Assert.True(corrected.ReleasedForRecovery);
+        Assert.Equal(AttendanceStatus.Present, Assert.Single(corrected.History).Status);
+        Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single((await scenario.ReadRightAsync(credit)).Bookings).Status);
+        Assert.True(await scenario.HasAuditAsync(credit, "recovery.advance_notice_attendance_corrected", scenario.Owner));
+    }
+
+    [Fact]
+    public async Task CancelledOccurrenceDoesNotBlockACompatibleRecoveryAtTheSameTime()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var slot = await scenario.AddSlotAsync(scenario.Group, scenario.Teacher, scenario.TargetDay, 12);
+        var enrollment = Assert.Single((await scenario.Store.EnrollmentsAsync(scenario.Owner, scenario.Academy, default)).Enrollments);
+        await scenario.Store.ChangeEnrollmentSlotsAsync(scenario.Owner, scenario.Academy, enrollment.Id, enrollment.Version,
+            scenario.TargetDay, [slot], default);
+        await scenario.Store.GenerateSessionsAsync(scenario.Owner, scenario.Academy, scenario.TargetDay, default);
+        var credit = await scenario.NotifyAsync();
+        Assert.DoesNotContain(await scenario.Store.RecoveryOptionsAsync(scenario.Owner, scenario.Academy, credit, null, default),
+            option => option.Id == scenario.Target);
+        await scenario.SetOccurrenceCancelledAsync(slot);
+
+        Assert.Contains(await scenario.Store.RecoveryOptionsAsync(scenario.Owner, scenario.Academy, credit, null, default),
+            option => option.Id == scenario.Target);
+        Assert.NotEqual(Guid.Empty, await scenario.Store.ReserveRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, scenario.Target, Guid.NewGuid(), null, default));
+    }
+
+    [Fact]
+    public async Task DenialRequiresAReasonAndClosesTheRightWithoutConsumingIt()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => scenario.Store.DenyRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, booking, "Motivo antes de la falta", default));
+        await scenario.RecordRecoveryAsync(AttendanceStatus.Absent);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => scenario.Store.DenyRecoveryAsync(
+            scenario.OriginActor, scenario.Academy, credit, booking, "   ", default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => scenario.Store.DenyRecoveryAsync(
+            scenario.TargetActor, scenario.Academy, credit, booking, "Motivo sintético", default));
+        var changes = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => scenario.Store.DenyRecoveryAsync(
+            scenario.OriginActor, scenario.Academy, credit, booking, "  Motivo sintético  ", default)));
+        Assert.Single(changes, result => result);
+        var denied = Assert.Single((await scenario.ReadRightAsync(credit)).Bookings);
+        Assert.Equal(RecoveryBookingStatus.DeniedAfterReview, denied.Status);
+        Assert.Equal("Motivo sintético", denied.DenialReason);
+        Assert.True(await scenario.HasAuditAsync(booking, "recovery.denied_after_review", scenario.OriginActor));
+        await Assert.ThrowsAsync<RecoveryBookingException>(() =>
+            scenario.Store.ReopenRecoveryAsync(scenario.Owner, scenario.Academy, credit, booking, default));
+        await Assert.ThrowsAsync<RecoveryBookingException>(() =>
+            scenario.Store.RecoveryOptionsAsync(scenario.Owner, scenario.Academy, credit, null, default));
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    [Fact]
+    public async Task ChangingTheOriginServiceInvalidatesItsUnreservedAdvanceNotice()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var credit = await scenario.NotifyAsync();
+        var groups = await scenario.Store.GroupsAsync(scenario.Owner, scenario.Academy, default);
+        var group = Assert.Single(groups.Groups, row => row.Id == scenario.Group);
+        var newService = await scenario.Store.AddServiceAsync(scenario.Owner, scenario.Academy, "Servicio alternativo", "", default);
+        await scenario.Store.UpdateGroupAsync(scenario.Owner, scenario.Academy, group.Id, group.Version, group.Name,
+            newService, [], [], true, default);
+
+        var right = await scenario.ReadRightAsync(credit);
+        Assert.True(right.Revoked);
+        Assert.Empty(right.Bookings);
+    }
+
+    [Fact]
+    public async Task ScheduleEditWithActiveEnrollmentKeepsTheExistingProtectionAndReservation()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        var schedules = await scenario.Store.SchedulesAsync(scenario.Owner, scenario.Academy, default);
+        var schedule = Assert.Single(schedules.Schedules, row => row.GroupId == scenario.Group && row.Start.Hour == 12);
+        var change = new ScheduleInput(schedule.GroupId, schedule.TeacherId, null, schedule.Day,
+            new(12, 0), new(13, 30), schedule.Capacity, scenario.OriginDay, schedule.To);
+        await Assert.ThrowsAsync<EnrollmentValidationException>(() => scenario.Store.ChangeScheduleAsync(
+            scenario.Owner, scenario.Academy, schedule.Id, schedule.Version, change, default));
+
+        var right = await scenario.ReadRightAsync(credit);
+        Assert.False(right.Revoked);
+        Assert.Contains(right.Bookings, b => b.Id == booking && b.Status == RecoveryBookingStatus.Reserved);
+    }
+
+    private sealed class Scenario : IAsyncDisposable
+    {
+        private readonly PostgresFixture postgres = new();
+        private ServiceProvider services = null!;
+        private DirectoryDb directory = null!;
+        public AcademyStore Store { get; private set; } = null!;
+        public string Owner { get; private set; } = "";
+        public string OriginActor { get; private set; } = "";
+        public string TargetActor { get; private set; } = "";
+        public Guid Academy { get; private set; }
+        public Guid Teacher { get; private set; }
+        public Guid Group { get; private set; }
+        public Guid Origin { get; private set; }
+        public Guid Target { get; private set; }
+        public Guid Participant { get; private set; }
+        public Guid AlternativeSlot { get; private set; }
+        public DateOnly OriginDay { get; private set; }
+        public DateOnly TargetDay => OriginDay.AddDays(1);
+
+        public static async Task<Scenario> CreateAsync()
+        {
+            var scenario = new Scenario();
+            try
+            {
+                await scenario.InitializeAsync();
+                return scenario;
+            }
+            catch
+            {
+                await scenario.DisposeAsync();
+                throw;
+            }
+        }
+
+        private async Task InitializeAsync()
+        {
+            await postgres.StartAsync();
+            var collection = new ServiceCollection();
+            collection.AddLogging();
+            collection.AddDbContextFactory<DirectoryDb>(options => options.UseNpgsql(postgres.ConnectionString));
+            collection.AddIdentityCore<ApplicationUser>().AddEntityFrameworkStores<DirectoryDb>();
+            collection.AddTransient<Provisioning>();
+            collection.AddTransient<AcademyStore>();
+            services = collection.BuildServiceProvider();
+            directory = services.GetRequiredService<DirectoryDb>();
+            Store = services.GetRequiredService<AcademyStore>();
+            await directory.Database.MigrateAsync();
+            await using (var schema = AcademyStore.ForTenant(directory, Guid.Empty))
+                await schema.Database.MigrateAsync();
+            var provision = services.GetRequiredService<Provisioning>();
+            const string address = "edge-owner@example.invalid";
+            await provision.BootstrapAsync("edge-recovery", "Academia sintética", address, Guid.NewGuid().ToString("N") + "aA!", default);
+            var organization = await directory.Organizations.SingleAsync();
+            Academy = organization.Id;
+            Owner = (await directory.Users.SingleAsync()).Id;
+            OriginDay = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, organization.TimeZone)).AddDays(2);
+            const string originAddress = "edge-origin@example.invalid";
+            const string targetAddress = "edge-target@example.invalid";
+            Teacher = await Store.CreateTeacherAsync(Owner, Academy, "Docente del origen", "", "", true, originAddress, null, default);
+            var receiver = await Store.CreateTeacherAsync(Owner, Academy, "Docente del destino", "", "", true, targetAddress, null, default);
+            OriginActor = (await directory.Users.SingleAsync(u => u.Email == originAddress)).Id;
+            TargetActor = (await directory.Users.SingleAsync(u => u.Email == targetAddress)).Id;
+            var service = await Store.AddServiceAsync(Owner, Academy, "Servicio sintético", "", default);
+            Group = await Store.AddGroupAsync(Owner, Academy, "Grupo de origen", service, [], [], default);
+            var targetGroup = await Store.AddGroupAsync(Owner, Academy, "Grupo de destino", service, [], [], default);
+            var originSlot = await AddSlotAsync(Group, Teacher, OriginDay, 12);
+            AlternativeSlot = await AddSlotAsync(Group, Teacher, OriginDay, 14);
+            await AddSlotAsync(targetGroup, receiver, TargetDay, 12);
+            await Store.RegisterStudentAsync(Owner, Academy, "Alumno", "Sintético", OriginDay, "", default);
+            var student = Assert.Single(await Store.StudentsAsync(Owner, Academy, "Alumno", default));
+            await Store.RegisterEnrollmentAsync(Owner, Academy, student.Id, Group, OriginDay, OriginDay.AddDays(2), [originSlot], default);
+            await Store.GenerateSessionsAsync(Owner, Academy, OriginDay, default);
+            if (OriginDay.Month != TargetDay.Month) await Store.GenerateSessionsAsync(Owner, Academy, TargetDay, default);
+            Origin = Assert.Single((await Store.SessionsAsync(Owner, Academy, OriginDay, default)).Sessions,
+                session => session.Date == OriginDay && session.LocalStart.Hour == 12).Id;
+            Target = Assert.Single((await Store.SessionsAsync(Owner, Academy, TargetDay, default)).Sessions,
+                session => session.Group == "Grupo de destino").Id;
+            Participant = Assert.Single((await Store.SessionAttendanceAsync(Owner, Academy, Origin, default)).Participants).Id;
+        }
+
+        public Task<Guid> AddSlotAsync(Guid group, Guid teacher, DateOnly date, int hour) =>
+            Store.AddScheduleAsync(Owner, Academy,
+                new ScheduleInput(group, teacher, null, date.DayOfWeek, new(hour, 0), new(hour + 1, 0), 3, date, date.AddDays(2)), default);
+
+        public async Task<Guid> NotifyAsync()
+        {
+            Assert.True(await Store.NotifyRecoveryTransferAsync(Owner, Academy, Origin, Participant, default));
+            return Assert.Single(await Store.RecoveryRightsAsync(Owner, Academy, default)).Id;
+        }
+
+        public async Task<(Guid Credit, Guid Booking)> ReserveAdvanceAsync()
+        {
+            var credit = await NotifyAsync();
+            var booking = await Store.ReserveRecoveryAsync(Owner, Academy, credit, Target, Guid.NewGuid(), null, default);
+            return (credit, booking);
+        }
+
+        public async Task<RecoveryRightView> ReadRightAsync(Guid id) =>
+            Assert.Single(await Store.RecoveryRightsAsync(Owner, Academy, default), right => right.Id == id);
+
+        public async Task StartSessionAsync(Guid id)
+        {
+            await using var data = AcademyStore.ForTenant(directory, Academy);
+            var start = DateTime.UtcNow.AddMinutes(-5);
+            await data.Set<ClassSession>().Where(session => session.Id == id)
+                .ExecuteUpdateAsync(update => update.SetProperty(session => session.StartsAt, start)
+                    .SetProperty(session => session.EndsAt, start.AddHours(1)));
+        }
+
+        public async Task RecordRecoveryAsync(AttendanceStatus status)
+        {
+            await StartSessionAsync(Target);
+            var participant = Assert.Single((await Store.SessionAttendanceAsync(Owner, Academy, Target, default)).Participants);
+            await Store.SaveAttendanceAsync(Owner, Academy, Target, [new(participant.Id, 0, status)], default);
+        }
+
+        public async Task SetOccurrenceCancelledAsync(Guid slot)
+        {
+            await using var data = AcademyStore.ForTenant(directory, Academy);
+            Assert.Equal(1, await data.Set<ClassSession>().Where(session => session.ClassScheduleId == slot)
+                .ExecuteUpdateAsync(update => update.SetProperty(session => session.Status, ClassSessionStatus.Cancelled)
+                    .SetProperty(session => session.IsBillable, false)));
+        }
+
+        public async Task<bool> HasAuditAsync(Guid subject, string action, string actor)
+        {
+            await using var data = AcademyStore.ForTenant(directory, Academy);
+            return await data.Audit.CountAsync(row => row.SubjectId == subject.ToString() &&
+                row.Action == action && row.ActorId == actor) == 1;
+        }
+
+        public async Task AssertNoEconomicMovementsAsync()
+        {
+            await using var data = AcademyStore.ForTenant(directory, Academy);
+            Assert.False(await data.Set<ChargeAdjustment>().AnyAsync());
+            Assert.False(await data.Set<Payment>().AnyAsync());
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (services is not null) await services.DisposeAsync();
+            await postgres.DisposeAsync();
+        }
+    }
+}

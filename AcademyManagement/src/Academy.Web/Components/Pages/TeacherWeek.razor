@@ -1,0 +1,10 @@
+@page "/academy/{AcademyId:guid}/teaching/week"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+
+<PageTitle>Mi horario</PageTitle>
+<TeacherAgenda AcademyId="AcademyId" Weekly="true" />
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+}

@@ -1,0 +1,241 @@
+@page "/academy/{AcademyId:guid}/enrollments"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@inject AcademyStore Store
+
+<PageTitle>Matrículas</PageTitle>
+<ViewHeading Title="Matrículas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<p role="status">@message</p>
+@if (reviewRequired)
+{
+    <label><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+}
+@if (overview is { } view)
+{
+    <RecordsTable TItem="EnrollmentRow" Label="Matrículas" Columns="@(new[] { "Alumno", "Grupo y franjas", "Vigencia", "Acciones" })"
+                  Items="view.Enrollments" EmptyText="Todavía no hay matrículas." SearchText="@(e => $"{e.Student} {e.Group}")">
+        <Row Context="entry">
+            <td><strong>@entry.Student</strong></td>
+            <td>@entry.Group
+                @foreach (var slot in entry.Slots) { <div>@SlotLabel(slot)</div> }
+            </td>
+            <td>@Dates(entry.From, entry.To)
+                @if (entry.Cancelled) { <span class="status-chip">Anulada</span> }
+            </td>
+            <td><a href="@($"/academy/{AcademyId}/enrollments/{entry.Id}/rates")" data-enhance-nav="false">Tarifa personalizada</a>
+                            @if (!entry.Cancelled && (entry.To == null || entry.To > view.Today))
+                            {
+                                <button disabled="@busy" aria-label="@($"Editar matrícula de {entry.Student} en {entry.Group}")"
+                                        @onclick="() => Edit(entry, view.Today)">Editar matrícula</button>
+                            }
+            </td>
+        </Row>
+    </RecordsTable>
+
+    @if (editing == null && (view.Students.Count == 0 || view.Slots.Count == 0))
+    {
+        <p>Para matricular necesitas un alumno y un grupo con franjas semanales.</p>
+    }
+    else
+    {
+        <fieldset disabled="@busy">
+            <legend>@(editing == null ? "Nueva matrícula" : $"Editar matrícula de {editing.Student} en {editing.Group}")</legend>
+            @if (editing == null)
+            {
+                <div class="validated-field">
+                    <label>Alumno
+                    <select aria-label="Alumno" @attributes="fieldErrors.Attributes(nameof(student))" @bind="student" @bind:after="() => fieldErrors.Clear(nameof(student))">
+                        <option value="">Selecciona un alumno</option>
+                        @foreach (var item in view.Students) { <option value="@item.Id">@item.Name</option> }
+                    </select>
+                </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(student)" />
+                </div>
+                <div class="validated-field">
+                    <label>Grupo
+                    <select aria-label="Grupo" @attributes="fieldErrors.Attributes(nameof(group))" @bind="group" @bind:after="GroupChanged">
+                        <option value="">Selecciona un grupo</option>
+                        @foreach (var item in view.Groups) { <option value="@item.Id">@item.Name</option> }
+                    </select>
+                </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(group)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de inicio<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de fin (exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+                </div>
+            }
+            else
+            {
+                <div class="validated-field">
+                    <label>Fecha efectiva<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                </div>
+                <p>Las franjas anteriores a esta fecha se conservan. Si cierras la matrícula, las plazas se liberan desde la fecha indicada.</p>
+            }
+            @if (group != null)
+            {
+                <fieldset>
+                    <legend>Franjas fijas</legend>
+                    @if (view.Slots.All(x => x.GroupId != group)) { <p>Este grupo todavía no tiene franjas.</p> }
+                    @foreach (var slot in view.Slots.Where(x => x.GroupId == group))
+                    {
+                        <label><input type="checkbox" checked="@selectedSlots.Contains(slot.Id)"
+                            @onchange="args => SelectSlot(slot.Id, args)" /> @SlotLabel(slot)</label>
+                    }
+                </fieldset>
+            }
+            @if (editing == null)
+            {
+                <button class="primary-action" @onclick="Register">Matricular alumno</button>
+            }
+            else
+            {
+                <button @onclick="ChangeSlots">Guardar nuevas franjas</button>
+                @if (confirmEnd)
+                {
+                    <button @onclick="End">Confirmar cierre de matrícula</button>
+                }
+                else
+                {
+                    <button @onclick="() => confirmEnd = true">Cerrar matrícula</button>
+                }
+                <button @onclick="Reset">Cancelar edición</button>
+            }
+        </fieldset>
+    }
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando matrículas…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private readonly HashSet<Guid> selectedSlots = [];
+    private EnrollmentsView? overview;
+    private Guid? student, group;
+    private DateOnly? from, to;
+    private string actor = "", message = "";
+    private bool busy, confirmEnd, reviewRequired, ownerReview;
+    private EnrollmentRow? editing;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        Reset();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Load);
+    }
+
+    private async Task Load() => overview = await Store.EnrollmentsAsync(actor, AcademyId, default);
+
+    private Task Register() => Run(async () =>
+    {
+        if (student is null) fieldErrors.Add(nameof(student), "Selecciona un alumno.");
+        if (group is null) fieldErrors.Add(nameof(group), "Selecciona un grupo.");
+        if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio.");
+        if (to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (fieldErrors.Any || student is not Guid studentId || group is not Guid groupId || from is not DateOnly firstDay) return;
+
+        await Store.RegisterEnrollmentAsync(actor, AcademyId, studentId, groupId, firstDay, to, selectedSlots, default);
+        Reset();
+        await Load();
+        message = "Matrícula guardada.";
+    });
+
+    private void Edit(EnrollmentRow entry, DateOnly today)
+    {
+        Reset();
+        editing = entry;
+        group = entry.GroupId;
+        from = entry.From > today ? entry.From : today.AddDays(1);
+        selectedSlots.UnionWith(entry.Slots.Where(x => x.From <= from && (x.To == null || x.To > from)).Select(x => x.Id));
+        message = "";
+    }
+
+    private Task ChangeSlots() => Run(async () =>
+    {
+        if (editing is not { } entry || from is not DateOnly date)
+        {
+            fieldErrors.Add(nameof(from), "Indica la fecha efectiva del cambio.");
+            return;
+        }
+        var changed = await Store.ChangeEnrollmentSlotsAsync(actor, AcademyId, entry.Id, entry.Version, date, selectedSlots, default, ownerReview);
+        Reset();
+        await Load();
+        message = changed ? "Franjas de la matrícula actualizadas." : "Las franjas siguen igual.";
+    });
+
+    private Task End() => Run(async () =>
+    {
+        if (editing is not { } entry || from is not DateOnly date)
+        {
+            fieldErrors.Add(nameof(from), "Indica la fecha efectiva del cierre.");
+            return;
+        }
+        await Store.EndEnrollmentAsync(actor, AcademyId, entry.Id, entry.Version, date, default, ownerReview);
+        Reset();
+        await Load();
+        message = date == entry.From ? "Matrícula anulada." : "Matrícula cerrada.";
+    });
+
+    private void Reset()
+    {
+        fieldErrors.Clear();
+        editing = null;
+        confirmEnd = false;
+        student = group = null;
+        from = to = null;
+        selectedSlots.Clear();
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        message = "";
+        try { await action(); reviewRequired = ownerReview = false; }
+        catch (RecoveryReviewRequiredException ex) { reviewRequired = true; ownerReview = false; message = ex.Message; }
+        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (EnrollmentValidationException ex) { message = ex.Message; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        {
+            Reset();
+            message = "Los datos han cambiado mientras guardabas. Revisa las matrículas y las plazas.";
+            await Load();
+        }
+        finally { busy = false; }
+    }
+
+    private void GroupChanged()
+    {
+        fieldErrors.Clear(nameof(group));
+        selectedSlots.Clear();
+    }
+
+    private void SelectSlot(Guid id, ChangeEventArgs args)
+    {
+        if (args.Value is true) selectedSlots.Add(id);
+        else selectedSlots.Remove(id);
+    }
+
+    private static string Dates(DateOnly start, DateOnly? end) =>
+        $"{start:dd/MM/yyyy} – {end?.ToString("dd/MM/yyyy") ?? "sin fecha de fin"}";
+
+    private static string SlotLabel(EnrollmentSlot slot) =>
+        $"{Spanish.DateTimeFormat.GetDayName(slot.Day)} {slot.Start:HH:mm}–{slot.End:HH:mm} · {Dates(slot.From, slot.To)}";
+}

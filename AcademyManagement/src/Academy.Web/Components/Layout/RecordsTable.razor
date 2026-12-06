@@ -1,0 +1,56 @@
+@typeparam TItem
+@using MudBlazor
+
+<div class="records-panel">
+    @if (SearchText is not null)
+    {
+        <label class="table-search">Buscar en @Label.ToLowerInvariant()
+            <input type="search" @bind="query" @bind:event="oninput" @bind:after="FirstPage" />
+        </label>
+    }
+    <MudSimpleTable Dense="true" Elevation="0" Class="records-table">
+        <caption>@Label</caption>
+        <thead><tr>@foreach (var column in Columns) { <th scope="col">@column</th> }</tr></thead>
+        <tbody>
+            @foreach (var item in filtered.Skip(Page * PageSize).Take(PageSize))
+            {
+                <tr>@Row(item)</tr>
+            }
+            @if (filtered.Count == 0)
+            {
+                <tr><td colspan="@Columns.Length" class="empty-records">@(query.Length == 0 ? EmptyText : "No hay coincidencias.")</td></tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+    @if (filtered.Count > PageSize)
+    {
+        <div class="table-pager">
+            <button disabled="@(Page == 0)" @onclick="() => page = Page - 1">Anterior</button>
+            <span role="status">Página @(Page + 1) de @PageCount</span>
+            <button disabled="@(Page + 1 >= PageCount)" @onclick="() => page = Page + 1">Siguiente</button>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public string[] Columns { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
+    [Parameter, EditorRequired] public RenderFragment<TItem> Row { get; set; } = null!;
+    [Parameter] public Func<TItem, string>? SearchText { get; set; }
+    [Parameter] public string EmptyText { get; set; } = "Todavía no hay registros.";
+    private const int PageSize = 10;
+    private string query = "";
+    private int page;
+    private IReadOnlyList<TItem> filtered = [];
+    private int PageCount => (filtered.Count + PageSize - 1) / PageSize;
+    private int Page => Math.Clamp(page, 0, Math.Max(0, PageCount - 1));
+    protected override void OnParametersSet() => Filter();
+    private void FirstPage() { page = 0; Filter(); }
+    private void Filter()
+    {
+        filtered = SearchText is null || string.IsNullOrWhiteSpace(query)
+            ? Items : Items.Where(item => SearchText(item).Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
+        page = Page;
+    }
+}

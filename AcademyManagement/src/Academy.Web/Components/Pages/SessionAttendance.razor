@@ -1,0 +1,179 @@
+@page "/academy/{AcademyId:guid}/sessions/{SessionId:guid}/attendance"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Pasar lista</PageTitle>
+<ViewHeading Title="Pasar lista" BackHref="@BackLink" BackText="@(view?.IsOwner == true ? "Volver a sesiones" : "Volver a mi jornada")" />
+@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (view is { } sheet)
+{
+    <section class="attendance-sheet">
+        @if (sheet.IsOwner && needsReview)
+        {
+            <label><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado la recuperación y su historial</label>
+        }
+        <h2>@sheet.Group</h2>
+        <p>@sheet.StartsAt.ToString("dd/MM/yyyy HH:mm")–@sheet.EndsAt.ToString("HH:mm") · @sheet.Teacher</p>
+        @if (sheet.Participants.Count == 0) { <p>No hay alumnos previstos para esta sesión.</p> }
+        @if (!sheet.CanEdit) { <p role="status">@ReadOnlyMessage(sheet)</p> }
+        @if (sheet.CanEdit && sheet.Participants.Any(x => x.Active))
+        {
+            <button disabled="@busy" @onclick="MarkAll">Marcar todos presentes</button>
+        }
+        @foreach (var participant in sheet.Participants)
+        {
+            <div class="attendance-row" @key="participant.Id">
+                <h3>@participant.Student</h3>
+                @if (participant.IsRecovery) { <span class="status-chip">Recuperación</span> }
+                @if (participant.ReleasedForRecovery) { <span class="status-chip">Plaza liberada por aviso previo</span> }
+                @if (sheet.CanEdit && participant.Active)
+                {
+                    <div class="attendance-choices" role="group" aria-label="Asistencia de @participant.Student">
+                        @foreach (var status in Enum.GetValues<AttendanceStatus>())
+                        {
+                            var selected = edited[participant.Id] == status;
+                            <button type="button" class="attendance-option" aria-pressed="@(selected ? "true" : "false")"
+                                    disabled="@busy" @onclick="() => edited[participant.Id] = status">@AttendanceText.Label(status)</button>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <span class="status-chip">@AttendanceText.Label(participant.Status)</span>
+                }
+                @if (sheet.ActiveRecoveryCredits.TryGetValue(participant.Id, out var granted))
+                {
+                    <p class="status-chip">@(granted ? "Derecho de recuperación concedido" : "Derecho de recuperación revocado")</p>
+                }
+                @if (sheet.CanEdit && participant.Active && !participant.IsRecovery && !granted && RecoveryCredit.IsAbsence(participant.Status))
+                {
+                    <button disabled="@(busy || HasChanges)" @onclick="() => GrantRecovery(participant)">
+                        Conceder derecho de recuperación
+                    </button>
+                }
+                @if (participant.Active && !participant.IsRecovery && sheet.CanGiveNotice)
+                {
+                    <button disabled="@(busy || HasChanges)" @onclick="() => pendingTransfer = participant.Id">
+                        @(participant.ReleasedForRecovery ? "Revertir traslado" : "Registrar aviso previo")
+                    </button>
+                    @if (pendingTransfer == participant.Id)
+                    {
+                        <p>@(participant.ReleasedForRecovery
+                            ? "Se recuperará la plaza original si sigue disponible."
+                            : "Se liberará la plaza de esta sesión y se podrá reservar una recuperación.")</p>
+                        <button disabled="@busy" @onclick="() => Transfer(participant)">Confirmar</button>
+                        <button disabled="@busy" @onclick="() => pendingTransfer = null">Cancelar</button>
+                    }
+                }
+                <AttendanceHistory Revisions="participant.History" />
+            </div>
+        }
+        @if (sheet.CanEdit && sheet.Participants.Any(x => x.Active))
+        {
+            <button class="primary-action" disabled="@(busy || !HasChanges)" @onclick="Save">Guardar asistencia</button>
+        }
+    </section>
+}
+@if (busy) { <p role="status">@(view is null ? "Cargando lista…" : "Guardando asistencia…")</p> }
+@if (canReload && !busy)
+{
+    <button @onclick="Load">Recargar lista</button>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid SessionId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private SessionAttendanceView? view;
+    private readonly Dictionary<Guid, AttendanceStatus> edited = [];
+    private bool busy, canReload, ownerReview, needsReview;
+    private Guid? pendingTransfer;
+    private string? message, error;
+    private string actor = "";
+    private bool HasChanges => view?.Participants.Any(p => p.Active && edited[p.Id] != p.Status) == true;
+    private string BackLink => view?.IsOwner == true
+        ? $"/academy/{AcademyId}/sessions" : $"/academy/{AcademyId}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        view = null;
+        await Load();
+    }
+
+    private Task Load() => Run(Read);
+
+    private async Task Read()
+    {
+        needsReview = ownerReview = false;
+        pendingTransfer = null;
+        view = await Store.SessionAttendanceAsync(actor, AcademyId, SessionId, default);
+        edited.Clear();
+        foreach (var participant in view.Participants.Where(p => p.Active)) edited.Add(participant.Id, participant.Status);
+        canReload = !view.CanEdit && view.Status == ClassSessionStatus.Scheduled;
+    }
+
+    private void MarkAll()
+    {
+        if (view is not { CanEdit: true } sheet || busy) return;
+        foreach (var participant in sheet.Participants.Where(p => p.Active && !p.ReleasedForRecovery)) edited[participant.Id] = AttendanceStatus.Present;
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (view is not { CanEdit: true } sheet) return;
+        var changes = sheet.Participants.Where(p => p.Active && edited[p.Id] != p.Status)
+            .Select(p => new AttendanceChange(p.Id, p.Revision, edited[p.Id], ownerReview)).ToList();
+        if (changes.Count == 0) return;
+        var count = await Store.SaveAttendanceAsync(actor, AcademyId, SessionId, changes, default);
+        await Read();
+        message = count > 0 ? "Asistencia guardada." : "La asistencia ya estaba guardada.";
+    });
+
+    private Task GrantRecovery(AttendanceParticipantView participant) => Run(async () =>
+    {
+        if (HasChanges) return;
+        var granted = await Store.GrantRecoveryCreditAsync(actor, AcademyId, SessionId, participant.Id, participant.Revision, default);
+        await Read();
+        message = granted ? "Derecho de recuperación concedido." : "El derecho ya estaba concedido.";
+    });
+
+    private Task Transfer(AttendanceParticipantView participant) => Run(async () =>
+    {
+        if (HasChanges) return;
+        if (participant.ReleasedForRecovery)
+            await Store.RestoreRecoveryOriginAsync(actor, AcademyId, SessionId, participant.Id, ownerReview, default);
+        else
+            await Store.NotifyRecoveryTransferAsync(actor, AcademyId, SessionId, participant.Id, default);
+        await Read();
+        message = participant.ReleasedForRecovery ? "Se recuperó la plaza original." : "Aviso previo registrado.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        canReload = false;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Sesión no disponible."; }
+        catch (AttendanceNotOpenException) { canReload = true; error = "La sesión no admite cambios de asistencia."; }
+        catch (RecoveryAbsenceRequiredException) { canReload = true; error = "El derecho requiere una ausencia registrada."; }
+        catch (RecoveryReviewRequiredException ex) { needsReview = true; error = ex.Message; }
+        catch (RecoveryBookingException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { canReload = true; error = "La lista ha cambiado. Recárgala antes de volver a guardar."; }
+        catch (Npgsql.NpgsqlException) { canReload = true; error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static string ReadOnlyMessage(SessionAttendanceView sheet) => sheet.Status == ClassSessionStatus.Scheduled
+        ? "La asistencia se puede guardar desde la hora de inicio."
+        : "La sesión está cancelada o retirada. La lista se puede consultar.";
+}

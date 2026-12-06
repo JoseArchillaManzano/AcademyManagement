@@ -1,0 +1,50 @@
+# .NET - Build outputs
+bin/
+obj/
+artifacts/
+.artifacts/
+
+# Visual Studio / IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Testing
+TestResults/
+.playwright/
+playwright-report/
+coverage/
+
+# Environment and local settings
+.env
+.env.*
+!.env.example
+appsettings.Local.json
+appsettings.*.Local.json
+
+# Logs
+logs/
+*.log
+
+# Database backups
+*.bak
+*.dump
+*.backup
+
+# Certificates and private keys
+*.pfx
+*.p12
+*.key
+
+# Compressed backups
+*.zip
+*.7z
+*.tar.gz
+
+# Operating system
+Thumbs.db
+.DS_Store

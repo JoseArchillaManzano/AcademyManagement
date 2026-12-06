@@ -1,0 +1,217 @@
+@page "/academy/{AcademyId:guid}/calendar"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@inject AcademyStore Store
+
+<PageTitle>Calendario semanal</PageTitle>
+<ViewHeading Title="Calendario semanal" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<a href="@($"/academy/{AcademyId}/sessions")" data-enhance-nav="false">Sesiones del mes</a>
+<p role="status">@message</p>
+@if (reviewRequired)
+{
+    <label><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+}
+@if (week is { } view && filters is { } options)
+{
+    <fieldset disabled="@busy">
+        <legend>Semana y filtros</legend>
+        <button @onclick="Previous">Semana anterior</button>
+        <button @onclick="Next">Semana siguiente</button>
+        <label>Fecha de la semana<input type="date" @bind="date" /></label>
+        <label>Filtrar por grupo
+            <select @bind="group"><option value="">Todos</option>
+                @foreach (var entry in options.Groups) { <option value="@entry.Id">@entry.Name</option> }
+            </select>
+        </label>
+        <label>Filtrar por profesor
+            <select @bind="teacher"><option value="">Todos</option>
+                @foreach (var entry in options.Teachers) { <option value="@entry.Id">@entry.Name</option> }
+            </select>
+        </label>
+        <label>Filtrar por aula
+            <select @bind="room"><option value="">Todas</option>
+                @foreach (var entry in options.Rooms) { <option value="@entry.Id">@entry.Name</option> }
+            </select>
+        </label>
+        <label>Filtrar por alumno
+            <select @bind="student"><option value="">Todos</option>
+                @foreach (var entry in options.Students) { <option value="@entry.Id">@entry.Name</option> }
+            </select>
+        </label>
+        <button class="primary-action" @onclick="Refresh">Mostrar semana</button>
+    </fieldset>
+
+    <div class="week-board">
+    @foreach (var day in view.Days)
+    {
+        <section class="week-day">
+            <h2>@day.Date.ToString("dddd dd/MM/yyyy", Spanish)</h2>
+            @foreach (var closure in day.Closures)
+            {
+                <p><strong>@TypeLabel(closure.Type)</strong> · @closure.Reason</p>
+            }
+            @if (day.Classes.Count == 0) { <p>Sin clases programadas.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var item in day.Classes)
+                    {
+                        <li>@item.Start.ToString("HH:mm")–@item.End.ToString("HH:mm") · @item.Group · @item.Teacher
+                            @if (item.Room is { } name) { <span> · @name</span> }
+                            @if (day.Closures.Count > 0) { <strong> · Sin clase por cierre</strong> }
+                            else { <span> · @item.Enrolled de @item.Capacity plazas matriculadas</span> }
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    }
+
+    </div>
+
+    <h2>Cierres y excepciones</h2>
+    @if (view.Closures.Count == 0) { <p>No hay cierres registrados en esta semana.</p> }
+    <ul>
+        @foreach (var closure in view.Closures)
+        {
+            <li>
+                @TypeLabel(closure.Type) · @closure.Reason · @closure.From.ToString("dd/MM/yyyy") – @closure.To.AddDays(-1).ToString("dd/MM/yyyy")
+                @if (closure.Cancelled) { <span> · Anulado</span> }
+                else if (pendingCancellation == closure.Id)
+                {
+                    <button disabled="@busy" @onclick="() => Cancel(closure.Id)">Confirmar anulación</button>
+                    <button disabled="@busy" @onclick="() => pendingCancellation = null">Volver</button>
+                }
+                else
+                {
+                    <button disabled="@busy" aria-label="@($"Anular cierre {closure.Reason}")"
+                            @onclick="() => pendingCancellation = closure.Id">Anular cierre</button>
+                }
+            </li>
+        }
+    </ul>
+    <fieldset disabled="@busy">
+        <legend>Registrar cierre</legend>
+        <label>Tipo de cierre
+            <select @bind="type">
+                @foreach (var option in Enum.GetValues<CalendarExceptionType>()) { <option value="@option">@TypeLabel(option)</option> }
+            </select>
+        </label>
+        <div class="validated-field">
+            <label>Primer día del cierre<input type="date" @attributes="fieldErrors.Attributes(nameof(closureFrom))" @bind="closureFrom" @bind:after="() => fieldErrors.Clear(nameof(closureFrom))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(closureFrom)" />
+        </div>
+        <div class="validated-field">
+            <label>Último día del cierre (incluido)<input type="date" @attributes="fieldErrors.Attributes(nameof(closureThrough))" @bind="closureThrough" @bind:after="() => fieldErrors.Clear(nameof(closureThrough))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(closureThrough)" />
+        </div>
+        <div class="validated-field">
+            <label>Motivo del cierre<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
+        </div>
+        <button class="primary-action" @onclick="Add">Registrar cierre</button>
+    </fieldset>
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando calendario…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private CalendarWeek? week;
+    private CalendarFilters? filters;
+    private Guid? group, teacher, room, student, pendingCancellation;
+    private DateOnly? date, closureFrom, closureThrough;
+    private CalendarExceptionType type;
+    private string actor = "", reason = "", message = "";
+    private bool busy, reviewRequired, ownerReview;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        week = null;
+        filters = null;
+        group = teacher = room = student = pendingCancellation = null;
+        date = closureFrom = closureThrough = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(async () =>
+        {
+            filters = await Store.CalendarFiltersAsync(actor, AcademyId, default);
+            await Load();
+        });
+    }
+
+    private Task Refresh() => Run(Load);
+    private Task Previous() => MoveWeek(-7);
+    private Task Next() => MoveWeek(7);
+
+    private Task MoveWeek(int days) => Run(async () =>
+    {
+        if (week != null) date = week.Monday.AddDays(days);
+        await Load();
+    });
+
+    private async Task Load()
+    {
+        week = await Store.CalendarWeekAsync(actor, AcademyId, date, group, teacher, room, student, default);
+        date ??= week.Monday;
+        pendingCancellation = null;
+    }
+
+    private Task Add() => Run(async () =>
+    {
+        if (closureFrom is null) fieldErrors.Add(nameof(closureFrom), "Indica el primer día del cierre.");
+        if (closureThrough is null || closureThrough < closureFrom)
+            fieldErrors.Add(nameof(closureThrough), "Indica un último día igual o posterior al primero.");
+        if (string.IsNullOrWhiteSpace(reason)) fieldErrors.Add(nameof(reason), "Introduce el motivo del cierre.");
+        if (fieldErrors.Any || closureFrom is not DateOnly first || closureThrough is not DateOnly last) return;
+        await Store.AddCalendarClosureAsync(actor, AcademyId, first, last, type, reason, default, ownerReview);
+        date = first;
+        closureFrom = closureThrough = null;
+        reason = "";
+        await Load();
+        message = "Cierre registrado.";
+    });
+
+    private Task Cancel(Guid id) => Run(async () =>
+    {
+        await Store.CancelCalendarClosureAsync(actor, AcademyId, id, default);
+        await Load();
+        message = "Cierre anulado.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        message = "";
+        try { await action(); reviewRequired = ownerReview = false; }
+        catch (RecoveryReviewRequiredException ex) { reviewRequired = true; ownerReview = false; message = ex.Message; }
+        catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (UnauthorizedAccessException) { week = null; filters = null; message = "Acceso denegado."; }
+        catch (RecoveryBookingException ex) { message = ex.Message; }
+        catch (ArgumentException) { message = "Revisa las fechas y el motivo del cierre."; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        {
+            message = "El calendario ha cambiado. Vuelve a mostrar la semana.";
+        }
+        finally { busy = false; }
+    }
+
+    private static string TypeLabel(CalendarExceptionType value) => value switch
+    {
+        CalendarExceptionType.Holiday => "Festivo",
+        CalendarExceptionType.Vacation => "Vacaciones",
+        _ => "Cierre"
+    };
+}

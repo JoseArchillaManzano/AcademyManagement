@@ -1,0 +1,131 @@
+@page "/academy/{AcademyId:guid}/billing/charges/{ChargeId:guid}/adjustments"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Ajustes de cuota</PageTitle>
+<ViewHeading Title="Ajustes de cuota" BackHref="@BackLink" BackText="Volver a cuotas" />
+<p role="status">@message</p>
+@if (overview is { } view)
+{
+    <h2>@view.Student · @view.Month.ToString("MMMM yyyy", Spanish)</h2>
+    <div class="metric-strip">
+        <MetricCard Label="Importe emitido">@Money(view.Original) @view.Currency</MetricCard>
+        @if (view.Additional != 0) { <MetricCard Label="Cargos por altas posteriores">@Money(view.Additional) @view.Currency</MetricCard> }
+        <MetricCard Label="Total ajustado">@Money(view.Adjusted) @view.Currency</MetricCard>
+    </div>
+
+    <h3>Historial de ajustes</h3>
+    @if (view.Adjustments.Count == 0) { <p>Todavía no hay ajustes registrados.</p> }
+    <ul>
+        @foreach (var entry in view.Adjustments)
+        {
+            <li>@entry.CreatedAt.ToString("dd/MM/yyyy HH:mm") UTC · @Signed(entry.Amount) @view.Currency · @entry.Reason</li>
+        }
+    </ul>
+
+    <fieldset disabled="@busy">
+        <legend>Nuevo ajuste</legend>
+        @if (pending is { } candidate)
+        {
+            <p>Importe @Signed(candidate.Amount) @view.Currency. Motivo: @candidate.Reason.</p>
+            <button class="primary-action" @onclick="Save">Confirmar ajuste</button>
+            <button @onclick="() => pending = null">Volver a editar</button>
+        }
+        else
+        {
+            <div class="validated-field">
+                <label>Importe del ajuste<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(amount))" @bind="amount" @bind:after="() => fieldErrors.Clear(nameof(amount))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(amount)" />
+            </div>
+            <p>Usa un importe negativo para reducir la cuota o uno positivo para aumentarla.</p>
+            <div class="validated-field">
+                <label>Motivo del ajuste<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
+            </div>
+            <button class="primary-action" @onclick="Prepare">Revisar ajuste</button>
+        }
+    </fieldset>
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando cuota…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid ChargeId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private sealed record PendingAdjustment(Guid OperationId, decimal Amount, string Reason);
+    private ChargeAdjustmentView? overview;
+    private PendingAdjustment? pending;
+    private bool busy;
+    private string actor = "", amount = "", reason = "", message = "";
+    private string BackLink => $"/academy/{AcademyId}/billing/preview" +
+        (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        pending = null;
+        amount = reason = "";
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Load);
+    }
+
+    private async Task Load() => overview = await Store.ChargeAdjustmentsAsync(actor, AcademyId, ChargeId, default);
+
+    private void Prepare()
+    {
+        fieldErrors.Clear();
+        if (!decimal.TryParse(amount.Trim(), NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, Spanish, out var value) ||
+            value == 0 || decimal.Round(value, 2) != value)
+            fieldErrors.Add(nameof(amount), "Indica un importe distinto de cero, con hasta dos decimales.");
+        if (string.IsNullOrWhiteSpace(reason)) fieldErrors.Add(nameof(reason), "Indica el motivo del ajuste.");
+        if (fieldErrors.Any) return;
+
+        message = "";
+        pending = new PendingAdjustment(Guid.NewGuid(), value, reason.Trim());
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (pending is not { } candidate) return;
+
+        var saved = await Store.AddChargeAdjustmentAsync(actor, AcademyId, ChargeId, candidate.OperationId,
+            candidate.Amount, candidate.Reason, default);
+        pending = null;
+        amount = reason = "";
+        await Load();
+        message = saved ? "Ajuste registrado." : "El ajuste ya estaba registrado.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        message = "";
+        try { await action(); }
+        catch (UnauthorizedAccessException) { overview = null; pending = null; message = "Acceso denegado."; }
+        catch (FinancialPeriodClosedException ex) { message = ex.Message; }
+        catch (ChargeCreditPendingException)
+        {
+            pending = null;
+            await Load();
+            message = "El ajuste dejaría la cuota con saldo acreedor. Revisa el importe.";
+        }
+        catch (ArgumentException) { pending = null; message = "Revisa el importe y el motivo del ajuste."; }
+        catch (DbUpdateConcurrencyException) { await Load(); message = "La cuota ha cambiado. Revisa el total e inténtalo de nuevo."; }
+        finally { busy = false; }
+    }
+
+    private static string Money(decimal value) => value.ToString("0.00", Spanish);
+    private static string Signed(decimal value) => value.ToString("+0.00;-0.00;0.00", Spanish);
+}

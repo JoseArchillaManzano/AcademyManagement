@@ -1,0 +1,100 @@
+@page "/academy/{AcademyId:guid}/billing/charges/{ChargeId:guid}/supplement"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Cargos por altas posteriores</PageTitle>
+<ViewHeading Title="Cargos por altas posteriores" BackHref="@BackLink" BackText="Volver a cuotas" />
+<p>Se incluyen las sesiones restantes de matrículas registradas después de emitir la cuota.</p>
+<p role="status">@message</p>
+<button class="primary-action" disabled="@busy" @onclick="Prepare">Preparar cargos</button>
+@if (overview is { } view)
+{
+    <h2>@view.Student · @view.Month.ToString("MMMM yyyy", Spanish)</h2>
+    <p>Vencimiento de la cuota @view.DueOn.ToString("dd/MM/yyyy")</p>
+    @if (view.Lines.Count == 0)
+    {
+        <p>No hay sesiones adicionales pendientes.</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var line in view.Lines)
+            {
+                <li>@line.Date.ToString("dd/MM/yyyy") · @line.Group · @line.Minutes min · @(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "Requiere revisar tarifa o duración")</li>
+            }
+        </ul>
+        @if (view.Total is decimal total)
+        {
+            <p>Total adicional: @Money(total) @view.Currency</p>
+            <button class="primary-action" disabled="@busy" @onclick="Issue">Confirmar cargos adicionales</button>
+        }
+        else
+        {
+            <p>Revisa las líneas sin importe antes de confirmar.</p>
+        }
+    }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid ChargeId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private SupplementalChargePreview? overview;
+    private DateOnly? period;
+    private string actor = "", message = "";
+    private bool busy;
+    private string BackLink => $"/academy/{AcademyId}/billing/preview" +
+        (period is DateOnly month ? $"?month={month:yyyy-MM-dd}" : "");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        period = null;
+        message = "";
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+    }
+
+    private Task Prepare() => Run(async () =>
+    {
+        overview = await Store.PrepareSupplementalChargesAsync(actor, AcademyId, ChargeId, default);
+        period = overview.Month;
+    });
+
+    private Task Issue() => Run(async () =>
+    {
+        if (overview is not { Total: not null } view || view.Lines.Count == 0) return;
+        var issued = await Store.IssueSupplementalChargesAsync(actor, AcademyId, ChargeId, view.Lines, default);
+        overview = null;
+        message = issued.Lines > 0 ? $"Cargos adicionales registrados por {Money(issued.Amount)} {view.Currency}."
+            : "Los cargos adicionales ya estaban registrados.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        message = "";
+        try { await action(); }
+        catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (FinancialPeriodClosedException ex) { message = ex.Message; }
+        catch (RecoveryReviewRequiredException ex) { message = ex.Message + " Revisa las sesiones futuras antes de reintentar."; }
+        catch (RecoveryBookingException ex) { overview = null; message = ex.Message; }
+        catch (SessionLocalTimeException ex)
+        {
+            overview = null;
+            message = $"Revisa la franja del {ex.Date:dd/MM/yyyy} a las {ex.Time:HH:mm} por el cambio horario.";
+        }
+        catch (DbUpdateConcurrencyException) { overview = null; message = "Los cargos han cambiado. Vuelve a prepararlos y revisa el resultado."; }
+        finally { busy = false; }
+    }
+
+    private static string Money(decimal amount) => amount.ToString("0.00", Spanish);
+}

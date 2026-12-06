@@ -1,0 +1,218 @@
+@page "/academy/{AcademyId:guid}/recoveries"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Recuperaciones</PageTitle>
+<ViewHeading Title="Recuperaciones" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando recuperaciones" /> }
+@if (rights is { Count: 0 }) { <p>No hay derechos de recuperación.</p> }
+@if (rights is not null)
+{
+    <div class="recovery-grid">
+    <section class="recovery-list" aria-label="Derechos de recuperación">
+        @foreach (var right in rights)
+        {
+            var held = right.Bookings.FirstOrDefault(b => RecoveryBookingRules.HoldsRight(b.Status));
+            <MudPaper Outlined="true" Class="recovery-card" @key="right.Id">
+                <header class="recovery-card-header">
+                    <div>
+                        <h2>@right.Student</h2>
+                        <p>@right.Group · @When(right.OriginStart) · @right.Minutes min</p>
+                        @if (right.AdvanceNotice) { <span class="status-chip">Aviso previo</span> }
+                    </div>
+                    <span class="status-chip">@(right.Revoked ? "Derecho revocado" : held is null ? "Disponible" : Label(held.Status))</span>
+                </header>
+                <a href="@($"/academy/{AcademyId}/sessions/{right.OriginSessionId}/attendance")" data-enhance-nav="false">Ver sesión original</a>
+                @if (right.Bookings.Count > 0)
+                {
+                    <details>
+                        <summary>Historial de reservas (@right.Bookings.Count)</summary>
+                        <ul>
+                            @foreach (var booking in right.Bookings)
+                            {
+                                <li>
+                                    @When(booking.Start) · @booking.Group · @Label(booking.Status)
+                                    @if (booking.DenialReason is { } reason) { <p>Motivo de denegación: @reason</p> }
+                                </li>
+                            }
+                        </ul>
+                    </details>
+                }
+                @if (!right.Revoked && right.Minutes > 0)
+                {
+                    @if (held is null)
+                    {
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@busy"
+                                   OnClick="() => LoadOptions(right.Id, null)">Buscar sesiones</MudButton>
+                    }
+                    else if (held is { Status: RecoveryBookingStatus.Reserved, CanCancel: true })
+                    {
+                        <MudButton Disabled="@busy" OnClick="() => LoadOptions(right.Id, held.Id)">Reprogramar</MudButton>
+                        <MudButton Disabled="@busy" OnClick="() => BeginChange(right.Id, held.Id, RecoveryAction.Cancel)">Cancelar reserva</MudButton>
+                    }
+                    else if (held.Status == RecoveryBookingStatus.NeedsReview)
+                    {
+                        <MudButton Disabled="@busy" OnClick="() => BeginChange(right.Id, held.Id, RecoveryAction.Reopen)">Rehabilitar derecho</MudButton>
+                        <MudButton Disabled="@busy" OnClick="() => BeginChange(right.Id, held.Id, RecoveryAction.Deny)">Denegar derecho</MudButton>
+                    }
+                }
+                @if (change is { } pending && pending.Credit == right.Id)
+                {
+                    @if (pending.Action == RecoveryAction.Deny)
+                    {
+                        <label for="denial-reason">Motivo de la denegación (obligatorio)</label>
+                        <textarea id="denial-reason" maxlength="500" @bind="denialReason" @bind:event="oninput" disabled="@busy"></textarea>
+                    }
+                    else
+                    {
+                        <p>@(pending.Action == RecoveryAction.Reopen ? "El derecho volverá a estar disponible para reservar." : "Se liberará la plaza y el derecho volverá a estar disponible.")</p>
+                    }
+                    <MudButton Color="Color.Primary" Disabled="@(busy || pending.Action == RecoveryAction.Deny && string.IsNullOrWhiteSpace(denialReason))"
+                               OnClick="ApplyChange">@(pending.Action == RecoveryAction.Deny ? "Confirmar denegación" : "Confirmar")</MudButton>
+                    <MudButton Disabled="@busy" OnClick="Clear">Volver</MudButton>
+                }
+            </MudPaper>
+        }
+    </section>
+    @if (options is not null && rights.SingleOrDefault(r => r.Id == editing) is { } selected)
+    {
+        <MudPaper Outlined="true" Class="recovery-card">
+            <section aria-label="Sesiones compatibles">
+                <h2>@(replacing is null ? "Reservar recuperación" : "Reprogramar recuperación")</h2>
+                <p>@selected.Student · @selected.Minutes min</p>
+                @if (options.Count == 0) { <p>No hay sesiones compatibles con plazas disponibles.</p> }
+                else
+                {
+                    <div class="recovery-options">
+                        <label for="recovery-target">Sesión de recuperación</label>
+                        <select id="recovery-target" @bind="target" disabled="@busy">
+                            <option value="@Guid.Empty">Selecciona una sesión</option>
+                            @foreach (var option in options)
+                            {
+                                <option value="@option.Id">@When(option.Start) · @option.Group · @option.Teacher · @option.Seats @(option.Seats == 1 ? "plaza" : "plazas")</option>
+                            }
+                        </select>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(busy || target == Guid.Empty)"
+                                   OnClick="SaveReservation">Confirmar @(replacing is null ? "reserva" : "cambio")</MudButton>
+                    </div>
+                }
+                <MudButton Disabled="@busy" OnClick="Clear">Volver</MudButton>
+            </section>
+        </MudPaper>
+    }
+    </div>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private List<RecoveryRightView>? rights;
+    private List<RecoveryOption>? options;
+    private Guid editing, target, operation;
+    private Guid? replacing;
+    private enum RecoveryAction { Cancel, Reopen, Deny }
+    private (Guid Credit, Guid Booking, RecoveryAction Action)? change;
+    private string denialReason = "";
+    private string actor = "";
+    private string? error, message;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        rights = null;
+        Clear();
+        await Run(Read);
+    }
+
+    private async Task Read() => rights = await Store.RecoveryRightsAsync(actor, AcademyId, default);
+
+    private Task LoadOptions(Guid credit, Guid? booking) => Run(async () =>
+    {
+        Clear();
+        options = await Store.RecoveryOptionsAsync(actor, AcademyId, credit, booking, default);
+        editing = credit;
+        replacing = booking;
+        operation = Guid.NewGuid();
+    });
+
+    private Task SaveReservation() => Run(async () =>
+    {
+        if (target == Guid.Empty) return;
+        await Store.ReserveRecoveryAsync(actor, AcademyId, editing, target, operation, replacing, default);
+        message = replacing is null ? "Recuperación reservada." : "Recuperación reprogramada.";
+        Clear();
+        await Read();
+    });
+
+    private void BeginChange(Guid credit, Guid booking, RecoveryAction action)
+    {
+        Clear();
+        change = (credit, booking, action);
+    }
+
+    private Task ApplyChange() => Run(async () =>
+    {
+        if (change is not { } pending) return;
+        switch (pending.Action)
+        {
+            case RecoveryAction.Reopen:
+                await Store.ReopenRecoveryAsync(actor, AcademyId, pending.Credit, pending.Booking, default);
+                message = "Derecho rehabilitado.";
+                break;
+            case RecoveryAction.Deny:
+                await Store.DenyRecoveryAsync(actor, AcademyId, pending.Credit, pending.Booking, denialReason, default);
+                message = "Derecho denegado definitivamente.";
+                break;
+            case RecoveryAction.Cancel:
+                await Store.CancelRecoveryAsync(actor, AcademyId, pending.Credit, pending.Booking, default);
+                message = "Reserva cancelada.";
+                break;
+        }
+        Clear();
+        await Read();
+    });
+
+    private void Clear()
+    {
+        options = null;
+        change = null;
+        denialReason = "";
+        editing = target = Guid.Empty;
+        replacing = null;
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { error = "No tienes acceso a esta recuperación."; }
+        catch (RecoveryBookingException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { error = "La recuperación ha cambiado. Recarga la página para ver su estado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static string When(DateTime date) => date.ToString("dd/MM/yyyy HH:mm");
+    private static string Label(RecoveryBookingStatus status) => status switch
+    {
+        RecoveryBookingStatus.Reserved => "Reservada",
+        RecoveryBookingStatus.Completed => "Asistida",
+        RecoveryBookingStatus.Cancelled => "Cancelada",
+        RecoveryBookingStatus.NeedsReview => "Falta pendiente de revisión",
+        RecoveryBookingStatus.ReleasedAfterReview => "Falta con derecho rehabilitado",
+        RecoveryBookingStatus.DeniedAfterReview => "Derecho denegado",
+        _ => ""
+    };
+}

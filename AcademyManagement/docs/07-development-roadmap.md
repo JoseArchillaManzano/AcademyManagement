@@ -1,62 +1,122 @@
 # Roadmap de implementación
 
-Estado inicial: ninguna fase implementada. Cada fase requiere aprobación para comenzar; construir funcionalidades verticales completas. No marcar completado sin evidencia de compilación/pruebas. Los elementos transversales (auditoría, aislamiento, seguridad y tests) se incorporan desde la primera operación relevante, aunque se consoliden al final.
+Estado actual: fundamentos implementados y probados con PostgreSQL local. La aceptación del entorno Docker sigue abierta. Cada fase requiere aprobación para comenzar; construir funcionalidades verticales completas. No marcar completado sin evidencia de compilación/pruebas. Los elementos transversales (auditoría, aislamiento, seguridad y tests) se incorporan desde la primera operación relevante, aunque se consoliden al final.
 
 ## Fase 1 — Fundamentos
-- [ ] Inicializar Git y solución .NET 10; verificar SDK, Docker y paquetes.
-- [ ] Crear Domain, Application, Infrastructure, Web y proyectos de tests; referencias correctas, configuración central, nullable y editorconfig.
+- [x] Inicializar Git y solución .NET 10; verificar SDK, Docker y paquetes.
+- [x] Crear Domain, Application, Infrastructure, Web y proyectos de tests; referencias correctas, configuración central, nullable y editorconfig.
 - [ ] Docker Compose PostgreSQL, configuración mediante secretos, EF Core y migración inicial.
-- [ ] Identity, login/logout, usuarios, academias, membresías y contexto tenant.
-- [ ] Policies por permiso/recurso; pruebas de aislamiento y restricciones de escritura.
-- [ ] Layout MudBlazor, navegación por rol, selector de academia, estados de error.
-- [ ] README ejecución local y bootstrap seguro de primera academia/propietario.
+- [x] Identity, login/logout, usuarios, academias, membresías y contexto tenant.
+- [x] Policies por permiso/recurso; pruebas de aislamiento y restricciones de escritura.
+- [x] Layout MudBlazor, navegación por rol, selector de academia, estados de error.
+- [x] README ejecución local y bootstrap seguro de primera academia/propietario.
 
 **Aceptación:** build/test ejecutados; DB levantada y migrada desde cero; usuario autorizado entra, selecciona academia y ve menú correspondiente; usuario ajeno no lee/escribe datos; sin contraseñas en repo. Revisar antes de Fase 2.
 
-## Fase 2 — Gestión académica
-- [ ] Alumnos y tutores (primera vertical completa tras fundamentos), historial de nivel, baja.
-- [ ] Profesores, tarifa histórica y cuenta opcional.
-- [ ] Catálogos niveles/asignaturas/servicios y tarifas.
-- [ ] Grupos, aulas, franjas, capacidad y conflictos.
-- [ ] Matrículas con horarios fijos y vigencia; validación transaccional.
-- [ ] Calendario de cierres, excepciones y vista semanal.
 
-**Aceptación:** configurar servicios reales, crear un grupo mixto y alumno en dos grupos con días fijos; impedir solapes y exceso de plazas, preservar historial. Sin lógica de cobro ficticia mientras no exista Fase 3.
+**Verificación de Fase 1 (4 de diciembre de 2026).** SDK 10.0.404, ocho proyectos. Restore, build Release (0 advertencias y 0 errores) y ocho pruebas aprobadas en PostgreSQL 16.4 local aislado y Microsoft Edge con Playwright. Las dos migraciones se aplicaron desde cero. Se revisó el SQL de claves y restricciones, y EF confirmó la sincronización de ambos modelos. T33/T34 cubiertos en la configuración y las membresías disponibles en esta fase. El [ADR 010](adr/010-identity-and-tenant-contexts.md) recoge las decisiones aplicadas.
+
+**Pendiente de aceptación.** Docker Desktop informó de Engine 29.10.1 y Compose 5.8.1. La imagen se descargó y Compose creó el volumen y el contenedor. El motor dejó el contenedor en Created y Testcontainers agotó su espera al iniciar Ryuk. La suite pasó después con las mismas pruebas sobre un servidor PostgreSQL local. Falta repetir con el motor de contenedores operativo y comprobar la salud del servicio Compose y la migración en ese volumen.
+
+## Fase 2 — Gestión académica
+
+- [x] Alumnos y tutores. Alta, edición, baja con fecha exclusiva e historial de nivel por curso. Vínculo de tutores compartidos y contactos opcionales de alumno y tutor con autorización de propietario.
+- [x] Profesores, tarifa histórica y cuenta opcional. Alta y edición de fichas, estado y cuenta con membresía docente activa. El historial de tarifas mantiene importes y fechas de vigencia.
+- [x] Catálogos de niveles, asignaturas, servicios y tarifas. El propietario puede crear entradas, editarlas y cambiar su estado. Las tarifas anteriores y las referencias históricas se conservan. Los cursos académicos se crean desde la ficha del alumno.
+- [x] Grupos, aulas, franjas, capacidad y conflictos. El grupo admite varias asignaturas y niveles. Las franjas tienen profesor, aula opcional, capacidad y vigencia. Se comprueba el aforo y se rechazan solapes de profesor o aula cuando comparten al menos una fecha de clase. Los cambios de franja conservan los tramos anteriores.
+- [x] Matrículas con horarios fijos y vigencia. Alta, cambio de franjas desde una fecha efectiva, cierre y anulación antes de empezar. La validación transaccional comprueba vigencia, duplicados, solapes y plazas durante todo el periodo. El cierre libera plazas desde la fecha efectiva y conserva el historial.
+- [x] Calendario semanal de cierres y excepciones. Vista de horarios y plazas matriculadas por fecha, con filtros por grupo, profesor, aula y alumno. Alta y anulación auditada de festivos, vacaciones y cierres con motivo.
+
+**Alcance de la Fase 2.** El calendario proyecta las franjas vigentes y sus matrículas. Los cierres se muestran en la semana correspondiente y la remuneración de una excepción queda pendiente de decisión. La generación de sesiones y participantes, su reconciliación y el motor de cobros corresponden a la Fase 3. Los cambios de una sesión concreta dependen de que esas sesiones estén materializadas. Las tarifas personalizadas por matrícula y la vista previa del primer cargo forman parte del trabajo económico. Para conservar las vigencias se bloquea un cambio de franja o una baja de alumno si dejaría matrículas fuera de vigencia. El propietario puede cambiar o cerrar esas matrículas antes de aplicar el cambio. La compatibilidad educativa de cada academia sigue siendo una decisión pendiente. Los niveles se conservan como configuración y catálogo.
+
+**Aceptación:** configurar servicios reales, crear un grupo mixto y alumno en dos grupos con días fijos, impedir solapes y exceso de plazas, y preservar el historial. La verificación usa únicamente datos sintéticos.
+
+**Verificación (5 de diciembre de 2026).** Compilación Release con cero errores y avisos. Nueve pruebas aprobadas con PostgreSQL 16 y Playwright en Edge. Se volvió a ejecutar la prueba de integración, incluidos el alta simultánea en la última plaza, un alumno en dos grupos, el cambio y el cierre de matrículas, la conservación de los contactos de tutores compartidos y el calendario con festivos.
+
 
 ## Fase 3 — Motor económico
-- [ ] Generación de sesiones/participantes idempotente y reconciliación futura.
-- [ ] Resolver tarifa vigente, duración y festivos; cálculo unitario puro.
-- [ ] Borradores, revisión/emisión mensual, prorrateo de altas y ajustes manuales.
-- [ ] Registro de pagos parciales, aplicaciones, saldo e historial; reversión segura.
-- [ ] Vista mensual y anual, caja por método y justificantes según licencia.
-- [ ] Hangfire, catch-up y pruebas de repetición/concurrencia.
+- [x] Generación de sesiones y participantes y reconciliación futura. El calendario permite ejecutar un mes manualmente. Hangfire prepara el horizonte de 60 días por academia, completando el último mes afectado. Se conservan las sesiones iniciadas y la historia de participantes; los cierres mantienen pendiente la decisión sobre remuneración.
+- [x] Resolver tarifa vigente, duración y festivos; cálculo unitario puro. La vista previa ya calcula por participante y sesión facturable, en minutos y con la tarifa vigente en la fecha local. Una tarifa personalizada de matrícula tiene prioridad. Si falta una tarifa o hay solapes, el total del alumno queda pendiente. Se aplica el redondeo aprobado a dos decimales por línea antes de sumar.
+- [x] Borradores, revisión, emisión mensual, prorrateo de altas y ajustes manuales. La generación manual asegura las sesiones del mes y guarda un borrador por alumno con las líneas y tarifas aplicadas. Los casos con tarifas pendientes quedan en revisión y las ejecuciones repetidas conservan un solo borrador por alumno y mes. El propietario puede emitir el lote manualmente con vencimiento común. Los borradores que cambiaron desde la revisión vuelven a revisión. Las cuotas emitidas conservan sus líneas y fechas. Las cuotas emitidas admiten ajustes manuales positivos y negativos con motivo y auditoría. El importe emitido se conserva y el total ajustado se calcula por separado. Las matrículas registradas después de emitir permiten revisar y confirmar cargos por las sesiones restantes sin cambiar la emisión original ni el vencimiento. El tratamiento del saldo acreedor sigue pendiente.
+- [x] Cobro completo de una cuota emitida, aplicado a su saldo pendiente. Incluye efectivo, transferencia y Bizum, historial y estado de saldo.
+- [x] Anulación auditada de cobros registrados incorrectamente. Se conserva el pago original y su aplicación, se recalcula el saldo, se corrige Caja en el día original y se marca el justificante como anulado.
+- [ ] **Cobros parciales aplazados por el propietario.** Retomar los pagos de importe inferior al saldo y el reparto de un pago entre varias cuotas. Los anticipos y saldos acreedores siguen pendientes de decisión.
+- [x] Vista mensual de cuotas, control anual y caja por método. El control anual permite elegir el mes inicial y consultar doce meses. La caja separa los cobros recibidos por fecha y método.
+- [x] Justificante interno de cobro imprimible desde el historial de la cuota y Caja.
+- [x] Comando de recuperación de sesiones por academia. Completa meses desde un inicio explícito y prepara el horizonte futuro. Verificado con repetición y aislamiento en PostgreSQL.
+- [x] Programación de sesiones con Hangfire. Habilitación por academia, registro persistente del último mes confirmado y recuperación al arrancar.
+- [x] Automatización opcional de borradores según el día local configurado por academia. Recuperación desde el primer mes pendiente y emisión manual.
 
-**Aceptación:** ejemplos COB/TAR pasan, tarifa ausente impide emitir, doble ejecución no duplica, pago parcial y completo correcto, baja no devuelve automáticamente, prueba simultánea de cobros. Resolver flujo de devoluciones/créditos antes de habilitar casos reales que lo requieran.
+**Aceptación:** ejemplos COB/TAR pasan, tarifa ausente impide emitir, doble ejecución no duplica, cobro completo correcto, baja sin devolución automática y prueba simultánea de cobros. El escenario de cobro parcial se mantiene pendiente en el backlog. Resolver flujo de devoluciones/créditos antes de habilitar casos reales que lo requieran.
+
+**Revisión de la fase 3 (6 de diciembre de 2026).** Compilación Release con el SDK 10.0.404, cero avisos y cero errores. Pasaron 14 pruebas con PostgreSQL 16.4 local aislado y Microsoft Edge. La revisión incluyó la actualización de una base con un cobro existente, dos solicitudes simultáneas de anulación, control de permisos y de saldos acreedores, vistas de cobro mensual, control anual y Caja, y justificación anulada. Otra prueba arrancó Hangfire de nuevo con meses pendientes persistidos y comprobó que recuperó una sesión y un borrador sin emitir una cuota. EF confirmó la sincronización entre modelo y migración. La aceptación del flujo Docker continúa abierta. La Fase 4 requiere aprobación.
+
+### Interfaz durante la fase 3
+
+- [x] Tema MudBlazor, pantalla de acceso y navegación responsive por academia y rol.
+- [x] Adaptar los directorios académicos, las fichas, las matrículas, el calendario y las sesiones existentes a los prototipos.
+- [x] Presentar borradores, cuotas emitidas, ajustes, cargos adicionales y cobros completos con datos del mes y del alumno.
+- [x] Actualizar la gestión de profesores según la revisión 1.1 del prototipo. Listado, alta independiente y ficha con historial de tarifas.
+- [x] Dar acceso al profesor desde el alta o la edición de su ficha, con estado de activación visible.
+- [x] Incorporar control anual y caja con sus respectivos casos de uso. Referencia visual en [Layouts](Layouts/README.md).
+- Las decisiones adoptadas durante el desarrollo se registran en [Decisiones y supuestos](10-open-decisions.md#decisiones-adoptadas-durante-la-implementación).
 
 ## Fase 4 — Actividad diaria
-- [ ] Mi jornada y calendario móvil, historial alumnos propios.
-- [ ] Asistencia con acción masiva y excepciones.
-- [ ] Créditos y reservas de recuperación, búsqueda de disponibilidad, cancelación/reprogramación.
-- [ ] Concurrencia de plazas y de consumo del crédito; traslado previo.
+El propietario aprobó el cierre funcional de la fase 3 y el comienzo de esta fase. Se presenta la verificación de cada bloque antes de pasar al siguiente.
+
+- [x] **4.1 Área del profesor.** Mi jornada, agenda semanal, alumnos asignados y navegación responsive. El servidor comprueba la academia, la membresía docente y la ficha vinculada activa en cada consulta.
+- [x] **4.2 Asistencia.** Consulta de listas y registro desde la hora de inicio. Acción masiva de presentes, cuatro estados, historial por alumno y sesión y correcciones por revisión. El propietario gestiona las sesiones de la academia y el profesor las asignadas a su ficha activa.
+- [x] **4.3 Recuperaciones.** Consulta de huecos, reservas, cancelación, reprogramación y consumo tras confirmar asistencia. Validación transaccional de plazas y créditos. Duración exacta en minutos, mismo servicio, nivel compatible, disponibilidad y ausencia de solapamientos. Se aplazan las recuperaciones parciales.
+  - [x] Concesión de derechos por ausencia con política por academia. Automatización de justificadas y autorización manual de no justificadas con la configuración aprobada.
+  - Verificación de concesión. Compilación Release con cero errores y avisos y 15 pruebas aprobadas. Se verificaron la política por academia, las concesiones manuales concurrentes, la autorización, la revocación y restauración del mismo derecho y la regresión del cálculo de cuotas.
+  - [x] Aviso antes del inicio, liberación de la plaza de origen, reserva anticipada, reversión sujeta a aforo y revisión auditada de incidencias.
+- [x] **4.4 Validación de fase.** Pruebas unitarias, integración PostgreSQL, aislamiento, autorización, concurrencia, idempotencia, regresión económica y comprobación en escritorio y móvil.
+
+**Verificación 4.1.** Compilación Release con cero errores y avisos. Pasaron 15 pruebas con PostgreSQL 16.4 local aislado y Microsoft Edge. El recorrido docente se comprobó a 1440 y 390 px. La prueba de integración verifica sesiones y alumnos asignados a cada profesor en un grupo compartido, cruces de academia y revocación de membresía. Este bloque utiliza el esquema existente.
+
+**Verificación 4.2.** Compilación Release con cero avisos y cero errores. Pasaron 15 pruebas con PostgreSQL 16.4 local aislado y Microsoft Edge. Se comprobó el guardado desde el inicio, el historial de correcciones, el reintento simultáneo, el aislamiento entre profesores y academias y la conservación del cálculo de cuotas. El recorrido en Edge incluye la acción masiva y la corrección a 390 px. La migración SessionAttendance se aplicó en las bases temporales de pruebas.
+
+**Verificación 4.3.** Compilación Release con cero avisos y cero errores. EF Core confirmó que el modelo coincide con la migración `RecoveryBookings`, aplicada en PostgreSQL 16.4 local aislado. Pasaron 19 pruebas sin omisiones. Se comprobaron duración, compatibilidad, solapamientos, última plaza concurrente, reintentos, cancelación, reprogramación, aviso previo, reversión sujeta a aforo, corrección auditada y conservación de cuota y remuneración programada. En Microsoft Edge se probó la reserva y cancelación, con la vista comprobada a 390, 768 y 1440 px. La aceptación con Docker para producción sigue pendiente.
+
+**Verificación 4.4 (6 de diciembre de 2026).** `dotnet build -c Release --no-restore` con SDK 10.0.404 terminó con cero avisos y cero errores. EF Core confirmó que el modelo coincide con la última migración de negocio. `dotnet test -c Release --no-build --no-restore` ejecutó 22 pruebas sin fallos ni omisiones (12 de dominio, 5 de aplicación, 3 de integración y 2 de extremo a extremo), con PostgreSQL 16.4 local aislado y Microsoft Edge. La revisión añadió la actualización de derechos existentes, la reserva simultánea del mismo derecho, el reenvío simultáneo de una operación y la conservación de la reserva vigente al rechazar una reprogramación incompatible. El recorrido con una cuenta de profesor comprobó la corrección por teclado y la reserva en móvil, tableta y escritorio. [Cobertura de aceptación](08-testing-strategy.md#aceptación-de-la-fase-4).
+
+**Revisión final de la Fase 4.** Se reprodujeron seis fallos antes de cambiar la aplicación. La regresión final pasó 31 pruebas sin omisiones, incluidas nueve pruebas independientes sobre avisos, matrícula, horario, revisión y denegación. Release terminó sin avisos ni errores. EF Core confirmó que el modelo coincide con `RecoveryReviewResolution`, aplicada en PostgreSQL 16.4 temporal. Se conserva la protección anterior ante un cambio de franja con matrícula activa. La aceptación con Docker sigue pendiente antes del despliegue en producción. [Casos límite](08-testing-strategy.md#casos-límite-de-recuperación)
 
 **Aceptación:** profesor pasa lista propia y reserva hueco, no accede a sesión ajena, una recuperación no cambia cuota ni ausencia original, solo una reserva consigue última plaza.
 
 ## Fase 5 — Finanzas
-- [ ] Liquidaciones por horas programadas, tarifas vigentes, decisiones de cancelación.
-- [ ] Ajustes y registro de pagos docentes.
-- [ ] Gastos recurrentes y puntuales, devengo y caja.
-- [ ] Dashboard económico, margen directo por grupo y estadísticas académicas.
-- [ ] Cierre mensual y correcciones auditadas.
+
+El propietario autorizó los bloques 5.1 a 5.5 y confirmó sus reglas. [Plan técnico de Finanzas](11-phase-5-finance-plan.md)
+
+- [x] **5.1 Liquidaciones docentes.** Minutos programados y tarifa histórica, decisión motivada de festivos y cancelaciones, borradores con ajustes, aprobaciones y revocaciones auditadas. Pago completo mediante efectivo, transferencia o Bizum, con anulación de errores y consulta docente opcional.
+- [x] **5.2 Gastos.** Categorías, gastos puntuales y reglas mensuales versionadas con una ocurrencia por regla y mes. Devengo separado de pagos completos y anulaciones auditadas. Recuperación de ocurrencias pendientes mediante Hangfire.
+- [x] **5.3 Dashboard del propietario.** Indicadores mensuales de actividad, asistencia y recuperaciones, con devengo, borradores, saldo de cuotas y caja por separado.
+- [x] **5.4 Estadísticas.** Evolución mensual, margen conciliado por grupo y servicio, coste y pagos docentes, ocupación, asistencia, alumnos y recuperaciones.
+- [x] **5.5 Cierre mensual.** Revisión de obligaciones pendientes, cierre por el propietario, reapertura motivada, versiones inmutables de devengo, caja y saldos, y protección transaccional de los movimientos.
+
+**Verificación 5.1.** Release con cero errores y avisos. Pasaron 35 pruebas sin omisiones (12 de dominio, 5 de aplicación, 16 de integración y 2 de extremo a extremo). EF Core confirmó la correspondencia del modelo con `TeacherSettlements`, aplicada en PostgreSQL 16.4 temporal. Se verificaron las operaciones concurrentes, la autorización, la tarifa histórica, la revocación y regeneración con histórico, y el recorrido en Edge con pantalla a 390, 768 y 1440 px. La migración no se aplicó a la base de desarrollo del usuario. La aceptación con Docker sigue pendiente antes del despliegue. [Casos de aceptación](08-testing-strategy.md#aceptación-de-liquidaciones-docentes)
+
+**Verificación 5.2.** Compilación Release con cero avisos y errores. Pasaron 39 pruebas sin omisiones (12 de dominio, 5 de aplicación, 20 de integración y 2 de extremo a extremo). EF Core confirmó que el modelo coincide con `Expenses`, aplicada en PostgreSQL 16.4 temporal. Se comprobó el reinicio de Hangfire con ocurrencias pendientes, la conservación de gastos ya generados al cambiar la vigencia, la separación de devengo y pago, la anulación auditada y la interfaz en Edge a 390, 768 y 1440 px. La migración queda por aplicar a la base de desarrollo del usuario. La aceptación con Docker sigue pendiente antes del despliegue. [Casos de aceptación](08-testing-strategy.md#aceptación-de-gastos)
+
+**Verificación 5.3.** Release con cero errores y avisos. Pasaron 42 pruebas sin omisiones (12 de dominio, 5 de aplicación, 23 de integración y 2 de extremo a extremo), en PostgreSQL 16.4 temporal y Edge. Se conciliaron cuotas, saldos y flujos de caja en meses distintos. Se verificaron cambios de matrícula, cierres, asistencia sin registrar, avisos previos, recuperaciones reprogramadas y confirmaciones en meses posteriores, así como el aislamiento. Edge comprobó el selector, el enlace a Caja y la interfaz a 390, 768 y 1440 px. EF Core confirmó que el bloque no requiere nuevas migraciones. [Fórmulas](02-business-rules.md#indicadores-del-resumen-del-propietario) · [Pruebas](08-testing-strategy.md#aceptación-del-dashboard-del-propietario)
+
+**Verificación 5.4.** Release con cero errores y avisos. Pasaron 43 pruebas sin omisiones (12 de dominio, 5 de aplicación, 24 de integración y 2 de extremo a extremo), en PostgreSQL 16.4 temporal y Edge. Se conciliaron resultados del Resumen y Estadísticas, grupos y servicios, ajustes sin atribución y gastos generales. También se verificaron los filtros, el periodo vacío, el cobro de deuda de meses anteriores, la actualización de líneas existentes con la migración `StatisticsServiceAttribution`, la estabilidad ante cambios posteriores de servicio y la interfaz a 390, 768 y 1440 px. La migración queda por aplicar a la base de desarrollo del usuario. [Fórmulas](02-business-rules.md#estadísticas-y-margen-directo) · [Pruebas](08-testing-strategy.md#aceptación-de-estadísticas)
+
+**Verificación 5.5.** Release con cero errores y avisos. Pasaron 47 pruebas sin fallos ni omisiones (12 de dominio, 5 de aplicación, 28 de integración y 2 de extremo a extremo). EF Core confirmó que el modelo coincide con `FinancialPeriodClosing`, aplicada en PostgreSQL 16.4 temporal. Se comprobaron permisos, concurrencia, idempotencia, obligaciones sin borrador, reapertura, inmutabilidad y conciliación entre meses. Hangfire recuperó trabajo pendiente tras el reinicio saltando el mes cerrado. En Edge se verificó la interfaz a 390, 768 y 1440 px. La migración queda por aplicar a la base de desarrollo del usuario. La aceptación con Docker sigue pendiente antes del despliegue. [Casos de aceptación](08-testing-strategy.md#aceptación-del-cierre-económico-mensual) · [ADR 013](adr/013-financial-period-closing.md)
+
+**Revisión final de la Fase 5.** Completada y verificada. Se añadieron la corrección y anulación auditadas del gasto, la protección de sesiones liquidadas, el desglose de horas y la conservación de obligaciones recurrentes vencidas durante una interrupción. Release compiló con cero errores y avisos. Pasaron 58 pruebas sin omisiones (12 de dominio, 5 de aplicación, 39 de integración y 2 de extremo a extremo), en PostgreSQL 16.4 temporal y Edge. EF Core confirmó que el modelo coincide con `ExpenseCorrections`. Se verificó la actualización del esquema con gastos y pagos existentes. La migración queda por aplicar a la base de desarrollo del usuario. La aceptación con Docker queda en el bloque 6.4. [Casos de aceptación](08-testing-strategy.md#revisión-final-de-finanzas)
 
 **Aceptación:** profesor cobra aunque no asista nadie; cancelación sin decisión bloquea aprobación; recuperación no duplica coste; totales conciliables, separación devengo/caja y gastos docentes no duplicados.
 
 ## Fase 6 — Preparación y despliegue piloto
-- [ ] Revisión de seguridad multi-tenant, concurrencia y permisos; MFA propietario.
-- [ ] Importación/exportación con vista previa y validación; plan de migración desde cuadernos.
-- [ ] PWA, accesibilidad y pruebas móvil/escritorio; reconexión.
-- [ ] Backups externos cifrados, restauración probada y monitorización.
-- [ ] Revisión privacidad de menores, licencias y alojamiento.
-- [ ] Despliegue autorizado, pruebas de aceptación y formación de usuarios.
+
+La implementación queda pendiente de la aprobación del [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).
+- [ ] **6.1 Seguridad y autorización.** Aislamiento, permisos, MFA de propietario, autenticación, sesiones y secretos.
+- [ ] **6.2 Importación y exportación.** Plantillas Excel, validación, vista previa, exportación y conciliación con cuadernos.
+- [ ] **6.3 Usabilidad y PWA.** Comparación con prototipos, accesibilidad, adaptación, reconexión e instalación.
+- [ ] **6.4 Infraestructura.** Aceptación Docker, despliegue reproducible, proxy HTTPS, secretos y migraciones.
+- [ ] **6.5 Copias y monitorización.** Copias externas cifradas, restauración probada, alertas y recuperación.
+- [ ] **6.6 Piloto.** Datos sintéticos, aceptación, formación, privacidad de menores, licencias y puesta en producción autorizada.
 
 **Aceptación:** restauración comprobada, pruebas de uso real aprobadas por propietario y profesores, datos iniciales conciliados, sin acceso cruzado. No introducir datos reales hasta cumplir seguridad y privacidad.
 

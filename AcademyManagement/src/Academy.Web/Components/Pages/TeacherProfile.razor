@@ -1,0 +1,299 @@
+@page "/academy/{AcademyId:guid}/teachers/new"
+@page "/academy/{AcademyId:guid}/teachers/{TeacherId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Application.Academies
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.ComponentModel.DataAnnotations
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>@Title</PageTitle>
+@if (IsNew)
+{
+    <div class="view-heading teacher-create-heading">
+        <div>
+            <p class="eyebrow">Academia / Profesores</p>
+            <h1>@Title</h1>
+            <p>Registra sus datos y configura su remuneración inicial.</p>
+        </div>
+        <a class="teacher-secondary" href="@ListHref" data-enhance-nav="false">Volver al listado</a>
+    </div>
+}
+else
+{
+    <ViewHeading Title="@Title" BackHref="@ListHref" BackText="Volver al listado" />
+}
+@if (error is not null)
+{
+    <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+    @if (canRetry) { <button @onclick="Load">Reintentar</button> }
+}
+@if (message is not null) { <p role="status">@message</p> }
+@if (loading) { <p role="status">Cargando ficha…</p> }
+@if (ready)
+{
+    @if (teacher is not null) { <h2>@teacher.Name</h2> }
+    @if (IsNew)
+    {
+        <div class="teacher-create-grid">
+            <section class="teacher-create-card">
+                <fieldset disabled="@busy" aria-labelledby="teacher-details-heading">
+                    <h2 id="teacher-details-heading">Datos personales</h2>
+                    <div class="validated-field">
+                        <label>Nombre y apellidos<input maxlength="160" autocomplete="name" required @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+                    </div>
+                    <label>Teléfono<input type="tel" maxlength="40" autocomplete="tel" @bind="phone" /></label>
+                    <div class="validated-field">
+                        <label>Correo de contacto<input type="email" maxlength="256" autocomplete="email" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(email)" />
+                    </div>
+                    <label>Estado<select @bind="status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></label>
+                </fieldset>
+                <p>Los grupos y horarios se asignan desde su módulo de gestión.</p>
+            </section>
+            <section class="teacher-create-card">
+                <fieldset disabled="@busy" aria-labelledby="teacher-rate-heading">
+                    <h2 id="teacher-rate-heading">Remuneración</h2>
+                    <div class="validated-field">
+                        <label>Tarifa inicial por hora (opcional)<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(price))" @bind="price" @bind:after="() => fieldErrors.Clear(nameof(price))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(price)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                    </div>
+                </fieldset>
+                <p>Si indicas una tarifa inicial, introduce también su fecha de inicio.</p>
+                <fieldset disabled="@busy" aria-labelledby="teacher-account-heading">
+                    <h2 id="teacher-account-heading">Cuenta de acceso</h2>
+                    <label>Usuario de la aplicación
+                        <select @bind="linkAccount">
+                            <option value="false">Sin cuenta por ahora</option>
+                            <option value="true">Dar acceso al profesor</option>
+                        </select>
+                    </label>
+                    @if (linkAccount == "true")
+                    {
+                        <div class="validated-field">
+                            <label>Correo de inicio de sesión<input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:after="() => fieldErrors.Clear(nameof(account))" /></label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(account)" />
+                        </div>
+                    }
+                </fieldset>
+                <p>Usa el correo con el que iniciará sesión. Si necesita activar la cuenta, verás las indicaciones en su ficha.</p>
+            </section>
+            <section class="teacher-create-card teacher-create-actions">
+                <a class="teacher-secondary" href="@ListHref" data-enhance-nav="false">Cancelar</a>
+                <button class="primary-action" disabled="@busy" @onclick="Save">Guardar profesor</button>
+            </section>
+        </div>
+    }
+    else
+    {
+        <div class="form-pair">
+            <div>
+                <fieldset disabled="@busy">
+                    <legend>Datos personales</legend>
+                    <div class="validated-field">
+                        <label>Nombre del profesor<input maxlength="160" autocomplete="name" @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+                    </div>
+                    <label>Teléfono de contacto<input type="tel" maxlength="40" autocomplete="tel" @bind="phone" /></label>
+                    <div class="validated-field">
+                        <label>Correo de contacto<input type="email" maxlength="256" autocomplete="email" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(email)" />
+                    </div>
+                    <label>Estado<select @bind="status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></label>
+                </fieldset>
+                <fieldset disabled="@busy">
+                    <legend>Cuenta de acceso</legend>
+                    @if (teacher is { } current)
+                    {
+                        <div>
+                            <TeacherAccessLabel Status="@current.Access" />
+                            @if (current.AccountEmail is { } login) { <p>@login</p> }
+                        </div>
+                        @if (current.Access == TeacherAccessStatus.PendingActivation)
+                        {
+                            <p>Pide al operador que prepare un código privado para este correo. El profesor debe usarlo en «Activar o recuperar mi cuenta» para establecer su contraseña. El código es válido durante una hora.</p>
+                        }
+                        @if (current.Access == TeacherAccessStatus.None)
+                        {
+                            <div class="validated-field">
+                                <label>Correo de inicio de sesión (opcional)
+                                    <input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:after="() => fieldErrors.Clear(nameof(account))" />
+                                </label>
+                                <FieldError Errors="fieldErrors" Field="@nameof(account)" />
+                            </div>
+                            <p>Indica un correo y guarda la ficha para dar acceso al profesor a esta academia.</p>
+                        }
+                    }
+                </fieldset>
+                <button class="primary-action" disabled="@busy" @onclick="Save">Guardar ficha</button>
+            </div>
+            <div>
+                <h2>Tarifas por hora</h2>
+                <RecordsTable TItem="TeacherRateRow" Label="Historial de tarifas" Columns="@(new[] { "Vigencia", "Precio" })"
+                              Items="rates" EmptyText="Este profesor todavía no tiene tarifas.">
+                    <Row Context="rate">
+                        <td>@rate.From.ToString("dd/MM/yyyy") – @(rate.To?.ToString("dd/MM/yyyy") ?? "sin fin")</td>
+                        <td>@rate.Price.ToString("0.####", Spanish) por hora</td>
+                    </Row>
+                </RecordsTable>
+                <fieldset disabled="@busy">
+                    <legend>Añadir tarifa</legend>
+                    <div class="validated-field">
+                        <label>Importe por hora<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(price))" @bind="price" @bind:after="() => fieldErrors.Clear(nameof(price))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(price)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+                    </div>
+                    <p>Una nueva tarifa cierra la anterior sin fecha de fin desde el día en que entra en vigor.</p>
+                    <button class="primary-action" @onclick="AddRate">Guardar tarifa</button>
+                </fieldset>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid? TeacherId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private bool IsNew => TeacherId is null;
+    private string Title => IsNew ? "Nuevo profesor" : "Ficha del profesor";
+    private string ListHref => $"/academy/{AcademyId}/teachers";
+    private string actor = "", name = "", email = "", phone = "", account = "", price = "";
+    private string? message, error;
+    private string status = "active", linkAccount = "false";
+    private bool busy, loading, ready, canRetry;
+    private DateOnly? from, to;
+    private TeacherRow? teacher;
+    private List<TeacherRateRow> rates = [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        loading = true;
+        ready = false;
+        canRetry = false;
+        try
+        {
+            await Run(async () =>
+            {
+                if (TeacherId is Guid id)
+                {
+                    await ReadTeacher(id);
+                    rates = await Store.TeacherRatesAsync(actor, AcademyId, id, default);
+                }
+                else if (!await Store.IsAllowedAsync(actor, AcademyId, "teachers.manage", default))
+                {
+                    throw new UnauthorizedAccessException();
+                }
+                ready = true;
+            });
+            canRetry = !ready && error != "Acceso denegado.";
+        }
+        finally { loading = false; }
+    }
+
+    private async Task ReadTeacher(Guid id)
+    {
+        teacher = await Store.TeacherAsync(actor, AcademyId, id, default);
+        name = teacher.Name;
+        email = teacher.Email ?? "";
+        phone = teacher.Phone ?? "";
+        status = teacher.IsActive ? "active" : "inactive";
+        account = "";
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(name)) fieldErrors.Add(nameof(name), "Introduce el nombre del profesor.");
+        if (!string.IsNullOrWhiteSpace(email) && !new EmailAddressAttribute().IsValid(email.Trim()))
+            fieldErrors.Add(nameof(email), "Introduce un correo de contacto válido.");
+        if (fieldErrors.Any && !IsNew) return;
+        if (teacher is { } current)
+        {
+            await Store.SaveTeacherAsync(actor, AcademyId, current.Id, current.Version, name, email, phone,
+                status == "active", account, default);
+            await ReadTeacher(current.Id);
+            message = "Ficha guardada.";
+            return;
+        }
+
+        TeacherRateRow? initialRate = null;
+        if (from.HasValue || !string.IsNullOrWhiteSpace(price))
+        {
+            var amount = ValidateRate();
+            if (amount.HasValue && from is DateOnly start) initialRate = new(amount.Value, start, null);
+        }
+        if (linkAccount == "true" && string.IsNullOrWhiteSpace(account))
+        {
+            fieldErrors.Add(nameof(account), "Introduce el correo de inicio de sesión de el profesor.");
+        }
+        if (fieldErrors.Any) return;
+        var accountEmail = linkAccount == "true" ? account : "";
+        var id = await Store.CreateTeacherAsync(actor, AcademyId, name, email, phone, status == "active", accountEmail, initialRate, default);
+        Navigation.NavigateTo($"{ListHref}/{id}", forceLoad: true);
+    });
+
+    private Task AddRate() => Run(async () =>
+    {
+        if (teacher is null) return;
+        var amount = ValidateRate();
+        if (fieldErrors.Any || from is not DateOnly start || amount is not decimal value) return;
+        var added = await Store.AddTeacherRateAsync(actor, AcademyId, teacher.Id, value, start, to, default);
+        rates = await Store.TeacherRatesAsync(actor, AcademyId, teacher.Id, default);
+        price = "";
+        from = to = null;
+        message = added ? "Tarifa guardada." : "La tarifa ya estaba registrada.";
+    });
+
+    private decimal? ValidateRate()
+    {
+        if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio de la tarifa.");
+        if (to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (decimal.TryParse(price.Trim(), NumberStyles.AllowDecimalPoint, Spanish, out var amount) &&
+            amount <= 99999999.9999m && decimal.Round(amount, 4) == amount) return amount;
+        fieldErrors.Add(nameof(price), "Introduce un importe válido. Usa coma para los decimales.");
+        return null;
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { ready = false; error = "Acceso denegado."; }
+        catch (TeacherAccountException ex) { fieldErrors.Add(nameof(account), ex.Message); }
+        catch (ArgumentException) { error = "Revisa los datos y las fechas de vigencia."; }
+        catch (DbUpdateConcurrencyException) { error = "La ficha ha cambiado. Vuelve a abrirla para consultar los datos actuales."; }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or DbUpdateException)
+        {
+            error = "No se ha podido completar la operación. Revisa los datos antes de volver a intentarlo.";
+        }
+        finally { busy = false; }
+    }
+}

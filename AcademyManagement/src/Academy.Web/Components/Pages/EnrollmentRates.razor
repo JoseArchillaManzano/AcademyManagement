@@ -1,0 +1,110 @@
+@page "/academy/{AcademyId:guid}/enrollments/{EnrollmentId:guid}/rates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Tarifa personalizada</PageTitle>
+<ViewHeading Title="Tarifa personalizada" BackHref="@($"/academy/{AcademyId}/enrollments")" BackText="Volver a matrículas" />
+<p role="status">@message</p>
+@if (overview is { } view)
+{
+    <h2>@view.Student · @view.Group</h2>
+    <p>Durante su vigencia, esta tarifa se aplica en lugar de la tarifa del servicio.</p>
+    @if (view.Rates.Count == 0) { <p>Todavía no hay precios personalizados.</p> }
+    <ul>
+        @foreach (var item in view.Rates)
+        {
+            <li>@item.Price.ToString("0.00##", Spanish) @view.Currency/h · @item.From.ToString("dd/MM/yyyy") – @(item.To?.ToString("dd/MM/yyyy") ?? "sin fecha de fin") · @item.Reason</li>
+        }
+    </ul>
+    @if (!view.Cancelled)
+    {
+        <fieldset disabled="@busy">
+            <legend>Nueva tarifa de matrícula</legend>
+            <div class="validated-field">
+                <label>Importe personalizado por hora<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(price))" @bind="price" @bind:after="() => fieldErrors.Clear(nameof(price))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(price)" />
+            </div>
+            <div class="validated-field">
+                <label>Tarifa válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+            </div>
+            <div class="validated-field">
+                <label>Tarifa válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+            </div>
+            <div class="validated-field">
+                <label>Motivo de la tarifa<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
+            </div>
+            <button class="primary-action" @onclick="Save">Guardar tarifa personalizada</button>
+        </fieldset>
+    }
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando tarifas…</p>
+}
+
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid EnrollmentId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private EnrollmentRateView? overview;
+    private DateOnly? from, to;
+    private bool busy;
+    private string actor = "", message = "", price = "", reason = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(async () =>
+        {
+            await Load();
+            from = overview?.From;
+            to = overview?.To;
+            price = reason = "";
+        });
+    }
+
+    private async Task Load() => overview = await Store.EnrollmentRatesAsync(actor, AcademyId, EnrollmentId, default);
+
+    private Task Save() => Run(async () =>
+    {
+        if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio de la tarifa.");
+        if (to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (!decimal.TryParse(price, System.Globalization.NumberStyles.AllowDecimalPoint, Spanish, out var hourly))
+            fieldErrors.Add(nameof(price), "Introduce un importe válido. Usa coma para los decimales.");
+        if (string.IsNullOrWhiteSpace(reason)) fieldErrors.Add(nameof(reason), "Introduce el motivo de la tarifa.");
+        if (fieldErrors.Any || from is not DateOnly first) return;
+
+        var added = await Store.AddEnrollmentRateAsync(actor, AcademyId, EnrollmentId, hourly, first, to, reason, default);
+        await Load();
+        message = added ? "Tarifa personalizada guardada." : "La tarifa ya estaba registrada.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        fieldErrors.Clear();
+        message = "";
+        try { await action(); }
+        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (ArgumentException) { message = "Revisa el importe, el motivo y la vigencia. Las tarifas deben quedar dentro de la matrícula y sus fechas no pueden solaparse."; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: "23505" } })
+        {
+            await Load();
+            message = "Las tarifas han cambiado. Revisa las vigencias.";
+        }
+        finally { busy = false; }
+    }
+}

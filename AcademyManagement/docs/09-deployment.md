@@ -1,7 +1,7 @@
 # Despliegue y operación
 
 ## Desarrollo local
-Windows/Visual Studio y .NET 10 SDK, Docker con PostgreSQL. Código ejecutable desde IDE; base de datos en contenedor con volumen. Codex debe verificar `dotnet --info`, `docker version`, `docker compose version`, y crear instrucciones exactas tras generar solución. Comandos orientativos: `docker compose up -d postgres`, `dotnet restore`, `dotnet build`, `dotnet test`, `dotnet run --project src/Academy.Web`. Nombres y parámetros se validarán en Fase 1; todavía no existen servicios ni proyectos ejecutables. Usar user-secrets/env para credenciales; archivo .env.example sin secretos.
+El [README](../README.md) contiene las instrucciones de la Fase 1 para .NET 10, PostgreSQL, configuración local mediante secretos, migraciones, bootstrap y ejecución de pruebas. El proyecto Compose de desarrollo publica PostgreSQL únicamente en el bucle local, puerto 5433.
 
 ## Producción
 Alojamiento no decidido. VPS europeo recomendado para acceso remoto y futuras academias, o mini-PC Linux local si se prefiere acceso LAN y tolerancia a caída de Internet. Misma aplicación Docker Compose; acceso remoto local mediante VPN si necesario, no abrir PostgreSQL a Internet. Un VPS de 2 vCPU/4 GB RAM y 10–20 EUR/mes como estimación de piloto no verificada; dimensionar con carga real. Proveedores a comparar al decidir, no contratar automáticamente.

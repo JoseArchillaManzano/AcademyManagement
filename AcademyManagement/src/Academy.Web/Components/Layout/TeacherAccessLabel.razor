@@ -1,0 +1,13 @@
+@using Academy.Infrastructure.Persistence
+
+<span class="status-chip">@(Status switch
+{
+    TeacherAccessStatus.PendingActivation => "Pendiente de activación",
+    TeacherAccessStatus.Active => "Acceso activo",
+    TeacherAccessStatus.Disabled => "Acceso desactivado",
+    _ => "Sin acceso"
+})</span>
+
+@code {
+    [Parameter] public TeacherAccessStatus Status { get; set; }
+}

@@ -1,0 +1,60 @@
+@page "/academy/{AcademyId:guid}/teaching/students"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Mis alumnos</PageTitle>
+<ViewHeading Title="Mis alumnos" />
+@if (view is { HasTeacher: true } roster)
+{
+    <RecordsTable TItem="AssignedStudentView" Label="Alumnos asignados" Items="roster.Students"
+                  Columns="@Columns" SearchText="@(student => $"{student.Name} {student.Group}")"
+                  EmptyText="Actualmente no tienes alumnos asignados.">
+        <Row Context="student">
+            <td><a href="@($"/academy/{AcademyId}/students/{student.Id}/attendance")" data-enhance-nav="false">@student.Name</a></td>
+            <td>@(student.Level ?? "Sin nivel registrado")</td>
+            <td>@student.Group</td>
+        </Row>
+    </RecordsTable>
+}
+else if (view is not null)
+{
+    <p>Tu cuenta debe estar vinculada a una ficha activa de profesor. Contacta con el propietario.</p>
+}
+else if (error is null)
+{
+    <p role="status">Cargando alumnos…</p>
+}
+else
+{
+    <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+    @if (canRetry) { <button @onclick="Load">Reintentar</button> }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly string[] Columns = ["Alumno", "Nivel", "Grupo"];
+    private TeacherStudentsView? view;
+    private string? error;
+    private bool canRetry;
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        view = null;
+        error = null;
+        canRetry = false;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            view = await Store.AssignedStudentsAsync(actor, AcademyId, default);
+        }
+        catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se han podido cargar los alumnos."; canRetry = true; }
+    }
+}

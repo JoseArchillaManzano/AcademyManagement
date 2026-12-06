@@ -1,0 +1,236 @@
+@page "/academy/{AcademyId:guid}/billing/preview"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
+@inject AcademyStore Store
+
+<PageTitle>Vista previa de cuotas</PageTitle>
+<ViewHeading Title="Vista previa de cuotas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<p>Los borradores se calculan por sesión. Al guardar, se generan las sesiones que falten y se incorporan los cambios de las sesiones futuras.</p>
+<p role="status">@message</p>
+@if (overview is { } view)
+{
+    <fieldset disabled="@busy">
+        <legend>Mes de cálculo</legend>
+        <label>Fecha del mes de cuotas<input type="date" @bind="date" /></label>
+        <button class="primary-action" @onclick="Load">Calcular vista previa</button>
+        <button class="primary-action" @onclick="SaveDrafts">Generar borradores</button>
+    </fieldset>
+    <h2>@view.Month.ToString("MMMM yyyy", Spanish)</h2>
+    <h3>Borradores guardados</h3>
+    @if (view.Drafts.Count == 0) { <p>Todavía no hay borradores guardados para este mes.</p> }
+    <ul>
+        @foreach (var draft in view.Drafts)
+        {
+            <li>@draft.Student · @(draft.Total is decimal total ? $"{Money(total)} {view.Currency}" : "Requiere revisión")</li>
+        }
+    </ul>
+    @if (view.Drafts.Any(x => !x.RequiresReview && x.Total.HasValue))
+    {
+        <fieldset disabled="@busy">
+            <legend>Emitir borradores listos</legend>
+            <label>Vencimiento común<input type="date" min="@view.Today.ToString("yyyy-MM-dd")" @bind="dueDate" @bind:after="ResetConfirmation" /></label>
+            @if (confirmIssue)
+            {
+                <p>Se emitirán los borradores listos de @view.Month.ToString("MMMM yyyy", Spanish) que sigan coincidiendo con el cálculo vigente.</p>
+                <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
+                <button @onclick="ResetConfirmation">Cancelar emisión</button>
+            }
+            else
+            {
+                <button class="primary-action" @onclick="PrepareIssue">Emitir borradores listos</button>
+            }
+        </fieldset>
+    }
+    <h3>Cuotas emitidas</h3>
+    @if (view.Issued.Count > 0)
+    {
+        <div class="metric-strip">
+            <MetricCard Label="Total de las cuotas">@Money(view.Issued.Sum(x => x.AdjustedTotal)) @view.Currency</MetricCard>
+            <MetricCard Label="Cobrado para las cuotas del mes">@Money(view.Issued.Sum(x => x.Paid)) @view.Currency</MetricCard>
+            <MetricCard Label="Pendiente">@Money(view.Issued.Sum(x => x.Balance)) @view.Currency</MetricCard>
+        </div>
+    }
+    @if (view.Issued.Count == 0) { <p>Todavía no hay cuotas emitidas para este mes.</p> }
+    @foreach (var issued in view.Issued)
+    {
+        <details>
+            <summary>
+                <span>@issued.Student · @Money(issued.AdjustedTotal) @view.Currency</span>
+                <span class="status-chip">@(issued.Balance == 0 ? "Saldada" : issued.DueOn < view.Today ? "Vencida" : "Pendiente")</span>
+            </summary>
+            <p>Emitida el @issued.IssuedOn.ToString("dd/MM/yyyy") · Vence el @issued.DueOn.ToString("dd/MM/yyyy")</p>
+            <p>Importe original: @Money(issued.Total) @view.Currency</p>
+            <p>Saldo pendiente: @Money(issued.Balance) @view.Currency</p>
+            <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/payments")" data-enhance-nav="false">@(issued.Balance > 0 ? "Registrar cobro completo" : "Historial de cobros")</a>
+            <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/adjustments")" data-enhance-nav="false">Ajustes de cuota</a>
+            @if (issued.AdditionalTotal != 0) { <p>Cargos por altas posteriores: @Money(issued.AdditionalTotal) @view.Currency</p> }
+            <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/supplement")" data-enhance-nav="false">Cargos por altas posteriores</a>
+            <ul>
+                @foreach (var line in issued.Lines)
+                {
+                    <li>@line.Date.ToString("dd/MM/yyyy") · @line.Description · @line.Minutes min · @Money(line.Amount) @view.Currency
+                        @if (line.SupplementalAt.HasValue) { <span> · Alta posterior</span> }
+                    </li>
+                }
+            </ul>
+        </details>
+    }
+    <h3>Detalle del cálculo</h3>
+    @if (view.Students.Count == 0) { <p>No hay participantes facturables en las sesiones guardadas para este mes.</p> }
+    @foreach (var entry in view.Students)
+    {
+        <section>
+            <h3>@entry.Student</h3>
+            @if (entry.Total is decimal total)
+            {
+                <p>Total provisional: @Money(total) @view.Currency</p>
+            }
+            else
+            {
+                <p role="status">Total pendiente. Revisa las líneas sin importe.</p>
+            }
+            <div class="lines-scroll" tabindex="0" aria-label="Detalle de líneas"><table>
+                <thead><tr><th>Fecha</th><th>Grupo y servicio</th><th>Minutos</th><th>Tarifa por hora</th><th>Importe provisional</th></tr></thead>
+                <tbody>
+                    @foreach (var line in entry.Lines)
+                    {
+                        <tr>
+                            <td>@line.Date.ToString("dd/MM/yyyy")</td><td>@line.Group · @line.Service</td>
+                            <td>@(line.Minutes?.ToString() ?? "—")</td>
+                            <td>
+                                @if (line.HourlyRate is decimal price)
+                                {
+                                    @($"{price.ToString("0.00##", Spanish)} {view.Currency} · {(line.Source == PreviewRateSource.Enrollment ? "Matrícula" : "Servicio")}")
+                                }
+                                else
+                                {
+                                    @Problem(line.Source)
+                                }
+                            </td>
+                            <td>@(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "—")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        </section>
+    }
+}
+else if (message.Length == 0)
+{
+    <p role="status">Cargando vista previa…</p>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private MonthlyBillingPreview? overview;
+    private DateOnly? date, dueDate;
+    private bool busy, confirmIssue;
+    private string actor = "", message = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        overview = null;
+        dueDate = null;
+        date = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var selected) ? selected : null;
+        ResetConfirmation();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private Task Load() => Run(LoadPreview);
+
+    private Task SaveDrafts() => Run(async () =>
+    {
+        if (date is not DateOnly month)
+        {
+            message = "Indica una fecha del mes.";
+            return;
+        }
+
+        var saved = await Store.GenerateMonthlyDraftsAsync(actor, AcademyId, month, default);
+        await LoadPreview();
+        message = $"Borradores listos: {saved.Ready}. Para revisar: {saved.RequiresReview}. Retirados: {saved.Removed}.";
+    });
+
+    private void ResetConfirmation() => confirmIssue = false;
+
+    private void PrepareIssue()
+    {
+        if (date is not DateOnly selected || overview is not { } view ||
+            selected.Year != view.Month.Year || selected.Month != view.Month.Month)
+        {
+            message = "Muestra el mes que quieres emitir antes de continuar.";
+            return;
+        }
+        if (dueDate is not DateOnly due || due < view.Today)
+        {
+            message = "Indica un vencimiento igual o posterior a la fecha de emisión.";
+            return;
+        }
+
+        message = "";
+        confirmIssue = true;
+    }
+
+    private Task IssueDrafts() => Run(async () =>
+    {
+        if (!confirmIssue || dueDate is not DateOnly due || date is not DateOnly month || overview is not { } view ||
+            month.Year != view.Month.Year || month.Month != view.Month.Month)
+        {
+            ResetConfirmation();
+            message = "Revisa el mes y el vencimiento antes de emitir.";
+            return;
+        }
+
+        var reviewed = view.Drafts.Where(x => !x.RequiresReview && x.Total.HasValue)
+            .Select(x => new DraftForIssue(x.Id, x.Version)).ToList();
+        var result = await Store.IssueMonthlyDraftsAsync(actor, AcademyId, view.Month, due, reviewed, default);
+        await LoadPreview();
+        message = $"Cuotas emitidas: {result.Issued}. Borradores que requieren revisión: {result.RequiresReview}.";
+    });
+
+    private async Task LoadPreview()
+    {
+        ResetConfirmation();
+        overview = await Store.PreviewBillingAsync(actor, AcademyId, date, default);
+        date ??= overview.Month;
+    }
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        message = "";
+        try { await action(); }
+        catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (FinancialPeriodClosedException ex) { message = ex.Message; }
+        catch (ChargeDueDateException) { ResetConfirmation(); message = "El vencimiento no puede ser anterior a la fecha de emisión."; }
+        catch (ArgumentOutOfRangeException) { message = "Indica una fecha de mes válida."; }
+        catch (RecoveryReviewRequiredException ex) { message = ex.Message + " Revisa las sesiones futuras antes de reintentar."; }
+        catch (RecoveryBookingException ex) { message = ex.Message; }
+        catch (SessionLocalTimeException ex)
+        {
+            message = $"La hora {ex.Time:HH:mm} del {ex.Date:dd/MM/yyyy} requiere revisar la franja antes de generar los borradores.";
+        }
+        catch (DbUpdateConcurrencyException) { message = "Los horarios o borradores han cambiado. Vuelve a intentarlo."; }
+        finally { busy = false; }
+    }
+
+    private static string Money(decimal value) => value.ToString("0.00", Spanish);
+
+    private static string Problem(PreviewRateSource source) => source switch
+    {
+        PreviewRateSource.Overlapping => "Tarifas solapadas",
+        PreviewRateSource.InvalidDuration => "Duración inválida",
+        _ => "Sin tarifa vigente"
+    };
+}

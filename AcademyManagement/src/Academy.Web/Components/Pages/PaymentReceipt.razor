@@ -1,0 +1,88 @@
+@page "/academy/{AcademyId:guid}/billing/payments/{PaymentId:guid}/receipt"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Billing
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject IJSRuntime JS
+
+<PageTitle>Justificante interno de cobro</PageTitle>
+@if (receipt is { } view)
+{
+    <div class="view-heading receipt-controls">
+        <a class="view-back" href="@CashHref" data-enhance-nav="false">Ir a caja</a>
+        @if (view.Status == PaymentStatus.Posted)
+        {
+            <MudBlazor.MudButton Variant="MudBlazor.Variant.Filled" Color="MudBlazor.Color.Primary"
+                                 OnClick="Print">Imprimir</MudBlazor.MudButton>
+        }
+    </div>
+    <article class="payment-receipt" aria-labelledby="receipt-title">
+        <p class="eyebrow">@view.Academy</p>
+        <h1 id="receipt-title">@(view.Status == PaymentStatus.Voided ? "Justificante anulado" : "Justificante interno de cobro")</h1>
+        @if (view.Status == PaymentStatus.Voided)
+        {
+            <p class="status-chip charge-overdue">Cobro anulado</p>
+            @if (view.Reversal is { } reversal)
+            {
+                <p>Anulado el @reversal.Date.ToString("dd/MM/yyyy"). Motivo: @reversal.Reason</p>
+            }
+        }
+        <dl>
+            <div><dt>Alumno</dt><dd>@view.Student</dd></div>
+            <div><dt>Fecha de cobro</dt><dd>@view.Date.ToString("dd/MM/yyyy")</dd></div>
+            <div><dt>Método</dt><dd>@PaymentMethodText.Label(view.Method)</dd></div>
+            <div><dt>@(view.Status == PaymentStatus.Voided ? "Importe del registro anulado" : "Importe recibido")</dt><dd class="receipt-amount">@view.Amount.ToString("N2", Spanish) @view.Currency</dd></div>
+        </dl>
+        <p class="receipt-reference">Referencia del cobro <span>@view.Id.ToString("D")</span></p>
+    </article>
+}
+else
+{
+    <ViewHeading Title="Justificante interno de cobro" BackHref="@CashHref" BackText="Ir a caja" />
+    @if (error is null)
+    {
+        <p role="status">Cargando justificante…</p>
+    }
+    else
+    {
+        <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+        @if (canRetry) { <button @onclick="Load">Reintentar</button> }
+    }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid PaymentId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private PaymentReceiptView? receipt;
+    private string? error;
+    private bool canRetry;
+    private string CashHref => $"/academy/{AcademyId}/billing/cash";
+
+    protected override Task OnParametersSetAsync()
+    {
+        receipt = null;
+        return Load();
+    }
+
+    private async Task Load()
+    {
+        error = null;
+        canRetry = false;
+        var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        try { receipt = await Store.PaymentReceiptAsync(actor, AcademyId, PaymentId, default); }
+        catch (UnauthorizedAccessException) { receipt = null; error = "El justificante no está disponible."; }
+        catch (Npgsql.NpgsqlException) { receipt = null; error = "No se ha podido cargar el justificante."; canRetry = true; }
+    }
+
+    private async Task Print()
+    {
+        await Load();
+        if (receipt?.Status == PaymentStatus.Posted) await JS.InvokeVoidAsync("print");
+    }
+}

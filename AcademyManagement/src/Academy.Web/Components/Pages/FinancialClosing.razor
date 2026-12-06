@@ -1,0 +1,194 @@
+@page "/academy/{AcademyId:guid}/closing"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Cierre mensual</PageTitle>
+<ViewHeading Title="Cierre mensual" BackHref="@($"/academy/{AcademyId}")" BackText="Volver al resumen" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <MudAlert Severity="Severity.Success" role="status">@message</MudAlert> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Consultando periodo" /> }
+<fieldset disabled="@busy" class="statistics-filters">
+    <legend>Periodo económico</legend>
+    <label>Mes a consultar <input type="month" @bind="selectedMonth" @bind:format="yyyy-MM" max="@view?.Today.ToString("yyyy-MM")" /></label>
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Load">Consultar periodo</MudButton>
+</fieldset>
+
+@if (view is { } data)
+{
+    <h2>@data.Month.ToString("MMMM yyyy", Spanish)</h2>
+    <p role="status">@(data.IsClosed ? "Periodo cerrado" : "Periodo abierto")</p>
+    <div class="form-pair statistics-panel">
+        <MudPaper Outlined="true" Class="dashboard-section">
+            <h3>Incidencias bloqueantes</h3>
+            @if (data.Issues.BlocksClosing)
+            {
+                <ul>
+                    @foreach (var issue in Issues(data))
+                    {
+                        <li>@issue.Count · <a href="@($"/academy/{AcademyId}/{issue.Path}")">@issue.Label</a></li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p>No hay incidencias bloqueantes.</p>
+            }
+            @if (data.Today.Year == data.Month.Year && data.Today.Month == data.Month.Month)
+            {
+                <p>El periodo en curso se puede cerrar a partir del primer día del mes siguiente.</p>
+            }
+        </MudPaper>
+        <MudPaper Outlined="true" Class="dashboard-section">
+            <h3>Avisos informativos</h3>
+            <ul>
+                <li>Asistencias sin registrar: @data.UnrecordedAttendance</li>
+                <li>Derechos de recuperación pendientes a la fecha de referencia: @data.RecoveriesPending</li>
+            </ul>
+            <p>La deuda de alumnos y los pagos pendientes a profesores y proveedores se muestran en los saldos vivos. Estos avisos permiten cerrar el periodo.</p>
+        </MudPaper>
+    </div>
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h3>Saldos vivos actuales</h3>
+        <p>Los cobros y pagos posteriores actualizan el saldo pendiente de este mes y se reflejan en Caja en su fecha efectiva.</p>
+        <FinancialClosingAmounts Snapshot="data.Current" />
+        @if (reopen is bool reopening)
+        {
+            <MudTextField T="string" Label="Motivo obligatorio" @bind-Value="reason" MaxLength="500" Lines="2"
+                          Required="true" Error="@reasonError" ErrorText="Indica un motivo de entre 1 y 500 caracteres." Disabled="@busy" />
+            <MudButton Disabled="@busy" OnClick="Cancel">Cancelar</MudButton>
+            <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="Confirm">
+                @(reopening ? "Confirmar reapertura" : "Confirmar cierre")
+            </MudButton>
+        }
+        else if (data.IsClosed)
+        {
+            <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Outlined" OnClick="() => Begin(true)">Reabrir periodo</MudButton>
+        }
+        else
+        {
+            <MudButton Disabled="@(busy || data.Issues.BlocksClosing || data.Month.AddMonths(1) > data.Today)"
+                       Color="Color.Primary" Variant="Variant.Filled" OnClick="() => Begin(false)">Cerrar periodo</MudButton>
+        }
+    </MudPaper>
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h3>Historial de cierres</h3>
+        @if (data.History.Count == 0) { <p>Todavía no hay cierres registrados.</p> }
+        @foreach (var entry in data.History)
+        {
+            <details @key="entry.Id">
+                <summary>@(entry.Closed ? $"Cierre {entry.Number}" : $"Reapertura del cierre {entry.Number}") · @entry.OccurredAt.ToString("g", Spanish)</summary>
+                <p>Registrado por @entry.Actor</p>
+                <p>Motivo: @entry.Reason</p>
+                @if (entry.Snapshot is { } snapshot)
+                {
+                    <h4>Valores al cierre @entry.Number</h4>
+                    <FinancialClosingAmounts Snapshot="snapshot" />
+                }
+            </details>
+        }
+    </MudPaper>
+}
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = default!;
+    private FinancialPeriodView? view;
+    private DateTime? selectedMonth;
+    private string actor = "", reason = "";
+    private string? error, message;
+    private bool busy, reasonError;
+    private bool? reopen;
+    private Guid operation;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        selectedMonth = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private Task Load() => Run(async () =>
+    {
+        Cancel();
+        await ReadPeriod(selectedMonth is DateTime date ? DateOnly.FromDateTime(date) : null);
+    });
+
+    private async Task ReadPeriod(DateOnly? month)
+    {
+        view = await Store.FinancialPeriodAsync(actor, AcademyId, month, default);
+        selectedMonth = view.Month.ToDateTime(TimeOnly.MinValue);
+    }
+
+    private void Begin(bool reopening)
+    {
+        reopen = reopening;
+        operation = Guid.NewGuid();
+        reason = "";
+        reasonError = false;
+        error = message = null;
+    }
+
+    private void Cancel()
+    {
+        reopen = null;
+        reasonError = false;
+    }
+
+    private Task Confirm() => Run(async () =>
+    {
+        if (view is not { } current || reopen is not bool reopening) return;
+        var justification = reason?.Trim() ?? "";
+        reasonError = justification.Length is < 1 or > 500;
+        if (reasonError) return;
+        if (reopening)
+            await Store.ReopenFinancialPeriodAsync(actor, AcademyId, current.Month, current.Version, operation, justification, default);
+        else
+            await Store.CloseFinancialPeriodAsync(actor, AcademyId, current.Month, current.Version, operation, justification, default);
+        Cancel();
+        message = reopening ? "Periodo reabierto. El próximo cierre deberá confirmarse." : "Periodo cerrado y versión histórica guardada.";
+        await ReadPeriod(current.Month);
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Cierre mensual no disponible."; }
+        catch (FinancialPeriodValidationException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { Cancel(); error = "El periodo ha cambiado. Consulta el periodo antes de volver a confirmar."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static IEnumerable<(int Count, string Label, string Path)> Issues(FinancialPeriodView data)
+    {
+        var month = data.Month.ToString("yyyy-MM-dd");
+        var issues = data.Issues;
+        (int Count, string Label, string Path)[] items =
+        [
+            (issues.MissingSessions, "Sesiones pendientes de generar", $"sessions?month={month}"),
+            (issues.UnissuedCharges, "Cuotas pendientes de emitir", $"billing/preview?month={month}"),
+            (issues.PendingSupplementalCharges, "Líneas pendientes de facturación complementaria", $"billing/preview?month={month}"),
+            (issues.ChargeTariffIssues, "Líneas con incidencias de tarifa", $"billing/preview?month={month}"),
+            (issues.UnapprovedSettlements, "Liquidaciones pendientes de aprobar", $"settlements?month={month}"),
+            (issues.TeacherPayDecisions, "Decisiones de remuneración pendientes", $"settlements?month={month}"),
+            (issues.TeacherRateIssues, "Tarifas docentes pendientes de resolver", $"settlements?month={month}"),
+            (issues.InconsistentApprovedSessions, "Sesiones que difieren de su liquidación aprobada", $"settlements?month={month}"),
+            (issues.RecurringExpenses, "Gastos recurrentes pendientes de generar", "expenses/recurring")
+        ];
+        return items.Where(i => i.Count > 0);
+    }
+}

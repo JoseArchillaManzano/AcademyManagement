@@ -1,0 +1,16 @@
+@page "/login"
+@using MudBlazor
+<PageTitle>Acceso</PageTitle>
+<MudPaper Elevation="0" Outlined="true" Class="login-card">
+    <AcademyBrand />
+    <h1>Acceso a la academia</h1>
+    @if (Failed) { <MudAlert Severity="Severity.Error" role="alert">No se ha podido iniciar sesión. Revisa tus datos o inténtalo más tarde.</MudAlert> }
+    <form method="post" action="/account/login">
+        <AntiforgeryToken />
+        <label>Correo electrónico<input name="email" type="email" autocomplete="username" required /></label>
+        <label>Contraseña<input name="password" type="password" autocomplete="current-password" required /></label>
+        <MudButton FullWidth="true" ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled">Entrar</MudButton>
+    </form>
+    <a href="/recover">Activar o recuperar mi cuenta</a>
+</MudPaper>
+@code { [SupplyParameterFromQuery] public bool Failed { get; set; } }

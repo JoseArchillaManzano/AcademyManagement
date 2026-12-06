@@ -1,0 +1,25 @@
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using MudBlazor
+
+<MudPaper Outlined="true" Elevation="0" Class="teacher-session-card">
+    <p class="teacher-session-time">@Session.Start.ToString("HH:mm")–@Session.End.ToString("HH:mm")</p>
+    <h3>@Session.Group</h3>
+    @if (Session.Status == ClassSessionStatus.Cancelled)
+    {
+        <span class="status-chip">Cancelada</span>
+    }
+    else
+    {
+        <p>@Session.Students alumnos previstos</p>
+    }
+    @if (Session.Room is { } room) { <p>@room</p> }
+    <a class="teacher-attendance-link" href="@($"/academy/{AcademyId}/sessions/{Session.Id}/attendance")" data-enhance-nav="false">
+        @(Session.Status == ClassSessionStatus.Scheduled ? "Pasar lista" : "Ver asistencia")
+    </a>
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public Guid AcademyId { get; set; }
+    [Parameter, EditorRequired] public TeacherSessionView Session { get; set; } = null!;
+}

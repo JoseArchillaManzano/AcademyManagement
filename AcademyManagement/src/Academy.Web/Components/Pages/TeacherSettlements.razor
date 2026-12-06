@@ -1,0 +1,111 @@
+@page "/academy/{AcademyId:guid}/settlements"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Liquidaciones</PageTitle>
+<ViewHeading Title="@(view?.IsOwner == false ? "Mis liquidaciones" : "Liquidaciones de profesores")" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando liquidaciones" /> }
+@if (view is { } month)
+{
+    <fieldset disabled="@busy">
+        <legend>Periodo</legend>
+        <label>Fecha del mes<input type="date" @bind="selected" /></label>
+        <button @onclick="() => Run(Read)">Mostrar liquidaciones</button>
+        @if (month.IsOwner)
+        {
+            <button type="button" class="primary-action" disabled="@(selected is null)" @onclick="Generate">Generar o actualizar borradores</button>
+        }
+    </fieldset>
+
+    @if (month.IsOwner && visibility is not null)
+    {
+        <MudPaper Outlined="true" Class="recovery-card">
+            <label><input type="checkbox" @bind="allowTeacher" disabled="@busy" /> Permitir a los profesores consultar sus liquidaciones aprobadas</label>
+            <button type="button" disabled="@(busy || visibility.Allowed == allowTeacher)" @onclick="SaveVisibility">Guardar acceso docente</button>
+        </MudPaper>
+    }
+
+    <RecordsTable TItem="TeacherSettlementSummary" Label="Liquidaciones del mes" Columns="@Columns" Items="month.Rows"
+                  EmptyText="No hay liquidaciones para este mes.">
+        <Row Context="row">
+            <td><a href="@($"/academy/{AcademyId}/settlements/{row.Id}")" data-enhance-nav="false">@row.Teacher</a></td>
+            <td>@TeacherSettlementText.Duration(row.PlannedMinutes)</td>
+            <td>@TeacherSettlementText.Duration(row.PayableMinutes)</td>
+            <td>@TeacherSettlementText.Duration(row.NonPayableMinutes)</td>
+            <td>@TeacherSettlementText.Duration(row.UndecidedMinutes)</td>
+            <td>@TeacherSettlementText.Money(row.Total, row.Currency)</td>
+            <td><span class="status-chip">@TeacherSettlementText.Status(row)</span></td>
+        </Row>
+    </RecordsTable>
+}
+
+@code {
+    private static readonly string[] Columns = ["Profesor", "Horas programadas", "Horas remunerables", "Horas no remunerables", "Horas por decidir", "Importe", "Estado"];
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private TeacherSettlementMonth? view;
+    private TeacherSettlementVisibility? visibility;
+    private DateOnly? selected;
+    private string actor = "";
+    private string? error, message;
+    private bool busy, allowTeacher;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        view = null;
+        selected = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var date) ? date : null;
+        await Run(Read);
+    }
+
+    private async Task Read()
+    {
+        view = await Store.TeacherSettlementsAsync(actor, AcademyId, selected, default);
+        selected = view.Month;
+        visibility = view.IsOwner ? await Store.TeacherSettlementVisibilityAsync(actor, AcademyId, default) : null;
+        allowTeacher = visibility?.Allowed == true;
+    }
+
+    private Task Generate() => Run(async () =>
+    {
+        if (selected is not DateOnly month) return;
+        await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, month, default);
+        await Read();
+        message = "Borradores actualizados.";
+    });
+
+    private Task SaveVisibility() => Run(async () =>
+    {
+        if (visibility is null) return;
+        await Store.ChangeTeacherSettlementVisibilityAsync(actor, AcademyId, visibility.Version, allowTeacher, default);
+        await Read();
+        message = "Acceso docente actualizado.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Liquidaciones no disponibles."; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (RecoveryBookingException ex) { error = ex.Message; }
+        catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
+        catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }
+        catch (ArgumentOutOfRangeException) { error = "Indica un mes válido."; }
+        catch (DbUpdateConcurrencyException) { error = "Los datos han cambiado. Vuelve a cargar el mes."; }
+        catch (Npgsql.NpgsqlException) { error = "No se han podido cargar o guardar las liquidaciones."; }
+        finally { busy = false; }
+    }
+}

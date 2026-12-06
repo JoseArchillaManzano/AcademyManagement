@@ -1,0 +1,194 @@
+@page "/academy/{AcademyId:guid}/statistics"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Estadísticas</PageTitle>
+<ViewHeading Title="Estadísticas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver al resumen" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando estadísticas" /> }
+<fieldset disabled="@busy" class="statistics-filters">
+    <legend>Periodo</legend>
+    <label>Mes inicial<input type="date" @bind="from" max="@view?.Today.ToString("yyyy-MM-dd")" /></label>
+    <label>Mes final<input type="date" @bind="through" max="@view?.Today.ToString("yyyy-MM-dd")" /></label>
+    <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Load">Mostrar estadísticas</MudButton>
+</fieldset>
+
+@if (view is { } data)
+{
+    var currencies = data.Months.SelectMany(m => m.Finance).Select(m => m.Currency).Distinct().Order().ToArray();
+    var monthly = data.Months.Select(m => FinanceRow(m, currency)).ToList();
+    <p role="status">@MonthLabel(data.First) – @MonthLabel(data.Last)</p>
+    @if (currencies.Length > 1)
+    {
+        <label>Moneda<select @bind="currency">
+            @foreach (var currencyCode in currencies) { <option value="@currencyCode">@currencyCode</option> }
+        </select></label>
+    }
+    <div class="metric-strip">
+        <MetricCard Label="Cuotas emitidas">@Money(monthly.Sum(r => r.Amounts.IssuedCharges))</MetricCard>
+        <MetricCard Label="Cobros recibidos">@Money(monthly.Sum(r => r.Amounts.Receipts))</MetricCard>
+        <MetricCard Label="Gastos y coste docente">@Money(monthly.Sum(r => r.Cost))</MetricCard>
+        <MetricCard Label="Resultado operativo registrado">@Money(monthly.Sum(r => r.Amounts.RecordedOperatingResult))</MetricCard>
+        <MetricCard Label="Flujo de caja neto">@Money(monthly.Sum(r => r.Amounts.CashFlow))</MetricCard>
+    </div>
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h2>Ingresos y gastos</h2>
+        @if (monthly.Any(r => r.Amounts.IssuedCharges != 0 || r.Cost != 0))
+        {
+            var maximum = monthly.Max(r => Math.Max(Math.Abs(r.Amounts.IssuedCharges), r.Cost));
+            <div class="statistics-legend" aria-hidden="true"><span>Cuotas emitidas</span><span>Gastos y coste docente</span></div>
+            <div class="statistics-chart" aria-hidden="true">
+                @foreach (var row in monthly)
+                {
+                    <div class="statistics-chart-row" @key="row.Month">
+                        <span>@row.Month.ToString("MMM yyyy", Spanish)</span>
+                        <div>
+                            <div class="statistics-bar statistics-income" style="@BarWidth(Math.Abs(row.Amounts.IssuedCharges), maximum)"></div>
+                            <div class="statistics-bar statistics-cost" style="@BarWidth(row.Cost, maximum)"></div>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+        <RecordsTable TItem="MonthlyFinance" Label="Evolución económica mensual" Columns="@FinanceColumns" Items="monthly">
+            <Row Context="row">
+                <td>@MonthLabel(row.Month)</td>
+                <td>@Money(row.Amounts.IssuedCharges)</td>
+                <td>@Money(row.Amounts.DraftCharges)</td>
+                <td>@Money(row.Amounts.GeneralExpenses)</td>
+                <td>@Money(row.Amounts.ApprovedTeacherCost)</td>
+                <td>@Money(row.Amounts.DraftTeacherCost)</td>
+                <td>@Money(row.Amounts.RecordedOperatingResult)</td>
+                <td>@Money(row.Amounts.Receipts)</td>
+                <td>@Money(row.Amounts.GeneralPayments + row.Amounts.TeacherPayments)</td>
+                <td>@Money(row.Amounts.CashFlow)</td>
+            </Row>
+        </RecordsTable>
+    </MudPaper>
+
+    <div class="form-pair statistics-panel">
+        <MudPaper Outlined="true" Class="dashboard-section">
+            <h2>Margen directo por servicio</h2>
+            <StatisticsMarginTable Label="Rentabilidad por servicio" Heading="Servicio" Currency="@currency"
+                                   Items="data.Services.Where(r => r.Currency == currency).ToArray()" />
+        </MudPaper>
+        <MudPaper Outlined="true" Class="dashboard-section">
+            <h2>Margen directo por grupo</h2>
+            <StatisticsMarginTable Label="Rentabilidad por grupo" Heading="Grupo" Currency="@currency"
+                                   Items="data.Groups.Where(r => r.Currency == currency).ToArray()" />
+        </MudPaper>
+    </div>
+
+    @if (data.Reconciliation.SingleOrDefault(r => r.Currency == currency) is { } unassigned)
+    {
+        <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+            <h3>Importes fuera del margen directo</h3>
+            <dl>
+                <dt>Ajustes de cuotas sin atribuir</dt><dd>@Money(unassigned.ChargeAdjustments)</dd>
+                <dt>Ajustes docentes sin atribuir</dt><dd>@Money(unassigned.TeacherAdjustments)</dd>
+                <dt>Gastos generales</dt><dd>@Money(unassigned.GeneralExpenses)</dd>
+            </dl>
+        </MudPaper>
+    }
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h2>Coste del profesorado</h2>
+        <RecordsTable TItem="StatisticsTeacherCost" Label="Coste y pagos docentes" Columns="@TeacherColumns"
+                      Items="data.TeacherCosts.Where(r => r.Currency == currency).ToArray()" EmptyText="No hay importes docentes en el periodo.">
+            <Row Context="row"><td>@row.Name</td><td>@Money(row.ApprovedCost)</td><td>@Money(row.Paid)</td></Row>
+        </RecordsTable>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h2>Ocupación</h2>
+        <RecordsTable TItem="StatisticsMonth" Label="Ocupación mensual" Columns="@OccupancyColumns" Items="data.Months">
+            <Row Context="row">
+                <td>@MonthLabel(row.Month)</td><td>@row.Activity.ScheduledSessions</td><td>@row.Activity.CancelledSessions</td>
+                <td>@row.Activity.AssignedSeats</td><td>@row.Activity.Capacity</td><td>@Percent(row.Activity.OccupancyRate)</td>
+            </Row>
+        </RecordsTable>
+    </MudPaper>
+
+    <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
+        <h2>Actividad académica</h2>
+        <RecordsTable TItem="StatisticsMonth" Label="Alumnos y asistencia mensual" Columns="@ActivityColumns" Items="data.Months">
+            <Row Context="row">
+                <td>@MonthLabel(row.Month)</td><td>@row.Activity.ActiveStudents</td><td>@row.Activity.Admissions</td><td>@row.Activity.Departures</td>
+                <td>@Percent(row.Activity.AttendanceRate)</td><td>@Percent(row.Activity.RegistrationCoverage)</td><td>@row.Activity.Unrecorded</td>
+            </Row>
+        </RecordsTable>
+        <RecordsTable TItem="StatisticsMonth" Label="Recuperaciones por mes" Columns="@RecoveryColumns" Items="data.Months">
+            <Row Context="row">
+                <td>@MonthLabel(row.Month)</td><td>@row.Recoveries.Available</td><td>@row.Recoveries.Reserved</td><td>@row.Recoveries.NeedsReview</td>
+                <td>@row.Recoveries.Pending</td><td>@row.Recoveries.CompletedInMonth</td>
+            </Row>
+        </RecordsTable>
+    </MudPaper>
+}
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly string[] FinanceColumns = ["Mes", "Cuotas emitidas", "Borradores de cuotas", "Gastos devengados", "Coste docente aprobado",
+        "Borradores docentes", "Resultado", "Cobros", "Pagos", "Flujo neto"];
+    private static readonly string[] TeacherColumns = ["Profesor", "Coste aprobado", "Pagos efectivos"];
+    private static readonly string[] OccupancyColumns = ["Mes", "Programadas", "Canceladas", "Plazas asignadas", "Capacidad", "Ocupación"];
+    private static readonly string[] ActivityColumns = ["Mes", "Alumnos activos", "Altas", "Bajas", "Asistencia", "Cobertura", "Sin registrar"];
+    private static readonly string[] RecoveryColumns = ["Mes", "Disponibles", "Reservadas", "En revisión", "Pendientes a la fecha", "Completadas"];
+    private sealed record MonthlyFinance(DateOnly Month, DashboardCurrencyTotals Amounts)
+    {
+        public decimal Cost => Amounts.GeneralExpenses + Amounts.ApprovedTeacherCost;
+    }
+
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private AcademyStatisticsView? view;
+    private DateOnly? from, through;
+    private string? error;
+    private string currency = "";
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        from = DateOnly.TryParseExact(FromQuery, "yyyy-MM-dd", out var first) ? first : null;
+        through = DateOnly.TryParseExact(ThroughQuery, "yyyy-MM-dd", out var last) ? last : null;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            view = await Store.AcademyStatisticsAsync(actor, AcademyId, from, through, default);
+            from = view.First;
+            through = view.Last;
+            if (!view.Months.Any(m => m.Finance.Any(f => f.Currency == currency)))
+                currency = view.Months[0].Finance[0].Currency;
+        }
+        catch (UnauthorizedAccessException) { view = null; error = "No tienes acceso a las estadísticas de esta academia."; }
+        catch (ArgumentOutOfRangeException) { error = "Elige un periodo válido que termine en el mes en curso o antes."; }
+        catch (Npgsql.NpgsqlException) { error = "No se han podido cargar las estadísticas."; }
+        finally { busy = false; }
+    }
+
+    private static MonthlyFinance FinanceRow(StatisticsMonth month, string code) => new(month.Month,
+        month.Finance.SingleOrDefault(m => m.Currency == code) ?? new DashboardCurrencyTotals(code, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+    private static string MonthLabel(DateOnly date) => date.ToString("MMMM yyyy", Spanish);
+    private string Money(decimal amount) => amount.ToString("N2", Spanish) + " " + currency;
+    private static string Percent(decimal? value) => value is decimal rate ? $"{rate.ToString("0.#", Spanish)} %" : "Sin datos";
+    private static string BarWidth(decimal value, decimal maximum) =>
+        "width:" + (value / maximum * 100m).ToString("0.##", CultureInfo.InvariantCulture) + "%";
+}

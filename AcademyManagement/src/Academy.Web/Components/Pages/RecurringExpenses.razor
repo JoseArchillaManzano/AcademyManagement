@@ -1,0 +1,201 @@
+@page "/academy/{AcademyId:guid}/expenses/recurring"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Billing
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Gastos recurrentes</PageTitle>
+<ViewHeading Title="Gastos recurrentes" BackHref="@($"/academy/{AcademyId}/expenses")" BackText="Volver a gastos" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando gastos recurrentes" /> }
+@if (view is { } data)
+{
+    <button class="primary-action" disabled="@busy" @onclick="Generate">Generar gastos pendientes</button>
+    <div class="form-pair">
+        <section>
+            <h2>Reglas mensuales</h2>
+            @if (data.Rules.Count == 0) { <p>Todavía no hay reglas recurrentes.</p> }
+            @foreach (var rule in data.Rules)
+            {
+                var current = rule.Versions.FirstOrDefault(v => v.EffectiveFrom <= data.Today) ?? rule.Versions.Last();
+                <MudPaper Outlined="true" Class="recovery-card" @key="rule.Id">
+                    <h3>@current.Description</h3>
+                    <p>@current.CategoryName · @Money(current) · Día @current.DayOfMonth</p>
+                    @if (rule.EndsOn is DateOnly end)
+                    {
+                        <p>@(end <= data.Today ? "Finalizada" : "Finaliza") · @end.ToString("dd/MM/yyyy")</p>
+                    }
+                    <details>
+                        <summary>Historial de versiones (@rule.Versions.Count)</summary>
+                        <ul>
+                            @foreach (var entry in rule.Versions)
+                            {
+                                <li>Desde @entry.EffectiveFrom.ToString("dd/MM/yyyy") · @entry.Description · @Money(entry) · Día @entry.DayOfMonth</li>
+                            }
+                        </ul>
+                    </details>
+                    @if (rule.EndsOn is null || rule.EndsOn > data.Today)
+                    {
+                        <button disabled="@busy" @onclick="() => Edit(rule, current)">Programar cambio</button>
+                        @if (rule.EndsOn is null)
+                        {
+                            <button disabled="@busy" @onclick="() => StartEnd(rule)">Finalizar regla</button>
+                        }
+                    }
+                </MudPaper>
+            }
+        </section>
+
+        <section>
+            @if (ending is { } closing)
+            {
+                <fieldset disabled="@busy">
+                    <legend>Finalizar regla</legend>
+                    <label>Primer día sin recurrencia<input type="date" @bind="endDate" min="@data.Today.ToString("yyyy-MM-dd")" /></label>
+                    <p>Se conservan los gastos que ya se generaron.</p>
+                    <button class="primary-action" disabled="@(endDate is null)" @onclick="ConfirmEnd">Confirmar finalización</button>
+                    <button @onclick="() => ending = null">Cancelar</button>
+                </fieldset>
+            }
+            <fieldset disabled="@busy">
+                <legend>@(editing is null ? "Nueva regla mensual" : "Programar una nueva versión")</legend>
+                <label>Categoría de la regla
+                    <select @bind="categoryId">
+                        <option value="">Selecciona una categoría</option>
+                        @foreach (var category in categories)
+                        {
+                            <option value="@category.Id">@category.Name</option>
+                        }
+                    </select>
+                </label>
+                <label>Concepto recurrente<input maxlength="240" @bind="description" /></label>
+                <label>Importe recurrente<input type="number" step="0.01" min="0.01" @bind="amount" /></label>
+                <label>Día del mes<input type="number" min="1" max="31" @bind="day" /></label>
+                <label>Fecha de entrada en vigor<input type="date" @bind="effective" /></label>
+                <p>En los meses más cortos se usa su último día.</p>
+                <button class="primary-action" @onclick="Save">@(editing is null ? "Crear regla mensual" : "Guardar nueva versión")</button>
+                @if (editing is not null) { <button @onclick="Reset">Cancelar edición</button> }
+            </fieldset>
+        </section>
+    </div>
+}
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private RecurringExpenseView? view;
+    private List<ExpenseCategory> categories = [];
+    private RecurringExpense? editing, ending;
+    private Guid? categoryId;
+    private Guid operation;
+    private string actor = "", description = "";
+    private decimal? amount;
+    private int day = 1;
+    private DateOnly? effective, endDate;
+    private bool busy;
+    private string? message, error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(async () => { await Read(); Reset(); });
+    }
+
+    private async Task Read()
+    {
+        view = await Store.RecurringExpensesAsync(actor, AcademyId, default);
+        categories = (await Store.ExpenseCategoriesAsync(actor, AcademyId, default)).Where(c => c.IsActive).ToList();
+    }
+
+    private void Reset()
+    {
+        editing = ending = null;
+        categoryId = null;
+        amount = null;
+        description = "";
+        day = 1;
+        effective = view?.Today;
+        operation = Guid.NewGuid();
+    }
+
+    private void Edit(RecurringExpense rule, RecurringExpenseVersion current)
+    {
+        Reset();
+        editing = rule;
+        categoryId = categories.Any(c => c.Id == current.CategoryId) ? current.CategoryId : null;
+        amount = current.Amount;
+        description = current.Description;
+        day = current.DayOfMonth;
+        effective = current.EffectiveFrom > view!.Today ? current.EffectiveFrom : view.Today.AddDays(1);
+    }
+
+    private void StartEnd(RecurringExpense rule)
+    {
+        ending = rule;
+        endDate = view?.Today;
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        if (categoryId is not Guid category || amount is not decimal value || effective is not DateOnly date)
+        {
+            error = "Indica la categoría, el importe y la fecha efectiva.";
+            return;
+        }
+        var input = new RecurringExpenseInput(category, description, value, day, date);
+        if (editing is { } rule)
+            await Store.ChangeRecurringExpenseAsync(actor, AcademyId, rule.Id, rule.Version, operation, input, default);
+        else
+            await Store.AddRecurringExpenseAsync(actor, AcademyId, operation, input, default);
+        await Read();
+        Reset();
+        message = "Regla guardada.";
+    });
+
+    private Task ConfirmEnd() => Run(async () =>
+    {
+        if (ending is not { } rule || endDate is not DateOnly date) return;
+        await Store.EndRecurringExpenseAsync(actor, AcademyId, rule.Id, rule.Version, date, default);
+        await Read();
+        Reset();
+        message = "Finalización guardada.";
+    });
+
+    private Task Generate() => Run(async () =>
+    {
+        var result = await Store.GenerateDueExpensesReportAsync(actor, AcademyId, default);
+        message = result.Added switch
+        {
+            0 => "No hay gastos pendientes de generar.",
+            1 => "Se ha generado 1 gasto pendiente de pago.",
+            _ => $"Se han generado {result.Added} gastos pendientes de pago."
+        };
+        if (result.ClosedMonths.Count > 0)
+            message += " Periodos cerrados pendientes de revisión: " + string.Join(", ", result.ClosedMonths.Select(d => d.ToString("MM/yyyy"))) + ".";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { view = null; error = "Reglas recurrentes no disponibles."; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (ExpenseValidationException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { error = "La regla ha cambiado. Recarga la vista para volver a intentarlo."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        finally { busy = false; }
+    }
+
+    private static string Money(RecurringExpenseVersion version) => version.Amount.ToString("N2", Spanish) + " " + version.Currency;
+}

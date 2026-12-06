@@ -1,0 +1,18 @@
+@page "/recover"
+<PageTitle>Recuperar cuenta</PageTitle>
+<MudBlazor.MudPaper Elevation="0" Outlined="true" Class="login-card">
+<AcademyBrand />
+<h1>Activar o recuperar cuenta</h1>
+<p>Solicita al administrador un código privado para tu cuenta. Es válido durante una hora.</p>
+@if (Failed) { <p role="alert">Comprueba el código, el correo y los requisitos de la contraseña.</p> }
+<form method="post" action="/account/reset">
+    <AntiforgeryToken />
+    <label>Correo electrónico<input name="email" type="email" required autocomplete="username" /></label>
+    <label>Código privado<input name="token" required autocomplete="off" /></label>
+    <label>Nueva contraseña<input type="password" name="password" required autocomplete="new-password" /></label>
+    <p>Usa al menos seis caracteres con mayúscula, minúscula, número y símbolo.</p>
+    <button>Guardar contraseña</button>
+</form>
+<a href="/login">Volver al acceso</a>
+</MudBlazor.MudPaper>
+@code { [SupplyParameterFromQuery] public bool Failed { get; set; } }

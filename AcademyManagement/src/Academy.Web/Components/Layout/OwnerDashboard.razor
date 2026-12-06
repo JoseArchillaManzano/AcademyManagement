@@ -1,0 +1,164 @@
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Globalization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<section class="owner-dashboard" aria-labelledby="owner-dashboard-title">
+    <div class="dashboard-title">
+        <h2 id="owner-dashboard-title">Resumen de la academia</h2>
+        <div class="dashboard-period">
+            <label>Fecha del mes del resumen<input type="date" @bind="selected" max="@view?.Today.ToString("yyyy-MM-dd")" disabled="@busy" /></label>
+            <MudButton Color="Color.Primary" Variant="Variant.Outlined" OnClick="Load" Disabled="@busy">Mostrar resumen</MudButton>
+        </div>
+    </div>
+
+    @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+    @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando resumen" /> }
+    @if (view is { } data)
+    {
+        <p role="status">@data.Month.ToString("MMMM yyyy", Spanish)</p>
+        <a href="@PeriodLink("statistics", data.Month)">Ver estadísticas del mes</a>
+        <div class="metric-strip">
+            <MetricCard Label="Alumnos activos">
+                @data.Activity.ActiveStudents
+                <small class="dashboard-note">Con matrícula vigente a @data.Reference.ToString("dd/MM/yyyy")</small>
+            </MetricCard>
+            <MetricCard Label="Altas del mes">@data.Activity.Admissions</MetricCard>
+            <MetricCard Label="Bajas del mes">@data.Activity.Departures</MetricCard>
+            <MetricCard Label="Sesiones programadas">
+                @data.Activity.ScheduledSessions
+                <small class="dashboard-note">@data.Activity.CancelledSessions canceladas</small>
+            </MetricCard>
+            <MetricCard Label="Ocupación programada">
+                @Percent(data.Activity.OccupancyRate)
+                <small class="dashboard-note">@data.Activity.AssignedSeats de @data.Activity.Capacity plazas</small>
+            </MetricCard>
+            <MetricCard Label="Asistencia">
+                @Percent(data.Activity.AttendanceRate)
+                <small class="dashboard-note">@data.Activity.Present presentes · @data.Activity.Absent ausencias · @data.Activity.Excused justificadas</small>
+            </MetricCard>
+            <MetricCard Label="Cobertura del registro">
+                @Percent(data.Activity.RegistrationCoverage)
+                <small class="dashboard-note">@data.Activity.Unrecorded asistencias sin registrar</small>
+            </MetricCard>
+            <MetricCard Label="Recuperaciones pendientes">
+                @data.Recoveries.Pending
+                <small class="dashboard-note">@data.Recoveries.Available disponibles · @data.Recoveries.Reserved reservadas · @data.Recoveries.NeedsReview en revisión</small>
+                <small class="dashboard-note">A @data.Reference.ToString("dd/MM/yyyy")</small>
+            </MetricCard>
+        </div>
+        <p>@data.Recoveries.CompletedInMonth recuperaciones completadas en el mes.</p>
+
+        @foreach (var totals in data.Finance.Currencies)
+        {
+            <div class="form-pair dashboard-finance" @key="totals.Currency">
+                <MudPaper Outlined="true" Class="dashboard-section">
+                    <h3>Devengo y deuda · @totals.Currency</h3>
+                    <dl>
+                        <dt>Cuotas emitidas</dt><dd>@Money(totals.IssuedCharges)</dd>
+                        <dt>Cobros aplicados a estas cuotas</dt><dd>@Money(totals.AppliedReceipts)</dd>
+                        <dt>Saldo actual pendiente</dt><dd>@Money(totals.Outstanding)</dd>
+                        <dt>Gastos generales devengados</dt><dd>@Money(totals.GeneralExpenses)</dd>
+                        <dt>Coste docente aprobado</dt><dd>@Money(totals.ApprovedTeacherCost)</dd>
+                        <dt>Resultado operativo registrado</dt><dd><strong>@Money(totals.RecordedOperatingResult)</strong></dd>
+                        <dt>Borradores de cuotas calculados</dt><dd>@Money(totals.DraftCharges)</dd>
+                        <dt>Borradores docentes calculados</dt><dd>@Money(totals.DraftTeacherCost)</dd>
+                    </dl>
+                    <p class="dashboard-note">El resultado resta los gastos generales y el coste docente aprobado de las cuotas emitidas. Los borradores se muestran aparte.</p>
+                    <a href="@MonthLink("billing/preview", data.Month)">Ver cuotas del mes</a> ·
+                    <a href="@MonthLink("settlements", data.Month)">Ver liquidaciones del mes</a>
+                </MudPaper>
+                <MudPaper Outlined="true" Class="dashboard-section">
+                    <h3>Flujo de caja · @totals.Currency</h3>
+                    <dl>
+                        <dt>Cobros recibidos</dt><dd>@Money(totals.Receipts)</dd>
+                        <dt>Pagos de gastos generales</dt><dd>@Money(totals.GeneralPayments)</dd>
+                        <dt>Pagos al profesorado</dt><dd>@Money(totals.TeacherPayments)</dd>
+                        <dt>Flujo de caja neto</dt><dd><strong>@Money(totals.CashFlow)</strong></dd>
+                    </dl>
+                    <a href="@PeriodLink("billing/cash", data.Month)">Ver cobros de Caja</a> ·
+                    <a href="@PeriodLink("expenses", data.Month)">Ver gastos del mes</a>
+                </MudPaper>
+            </div>
+        }
+
+        <div class="form-pair">
+            <MudPaper Outlined="true" Class="dashboard-section">
+                <h3>Tareas pendientes</h3>
+                <ul>
+                    @if (data.Finance.Debtors > 0) { <li>@data.Finance.Debtors alumnos con saldo pendiente en cuotas del mes (@data.Finance.OverdueDebtors con vencimientos superados)</li> }
+                    @if (data.Finance.ChargeDrafts > 0) { <li><a href="@MonthLink("billing/preview", data.Month)">@data.Finance.ChargeDrafts borradores de cuotas</a> · @data.Finance.ChargeDraftsForReview requieren revisión</li> }
+                    @if (data.Finance.TeacherDrafts > 0) { <li><a href="@MonthLink("settlements", data.Month)">@data.Finance.TeacherDrafts borradores docentes</a> · @data.Finance.TeacherDraftsForReview requieren revisión</li> }
+                    @if (data.Finance.UnpaidGeneralExpenses > 0) { <li><a href="@PeriodLink("expenses", data.Month)">@data.Finance.UnpaidGeneralExpenses gastos devengados sin pagar</a></li> }
+                    @if (data.Activity.Unrecorded > 0) { <li><a href="@MonthLink("sessions", data.Month)">@data.Activity.Unrecorded asistencias sin registrar</a> · @data.Activity.SessionsWithoutRegister sesiones sin pasar lista</li> }
+                    @if (data.Recoveries.NeedsReview > 0) { <li><a href="@($"{Root}/recoveries")">@data.Recoveries.NeedsReview recuperaciones pendientes de revisión</a></li> }
+                </ul>
+                @if (data.Finance.Debtors + data.Finance.ChargeDrafts + data.Finance.TeacherDrafts +
+                    data.Finance.UnpaidGeneralExpenses + data.Activity.Unrecorded + data.Recoveries.NeedsReview == 0)
+                { <p>No hay tareas pendientes en el resumen.</p> }
+            </MudPaper>
+            <MudPaper Outlined="true" Class="dashboard-section">
+                <h3>Próximas sesiones</h3>
+                @if (data.Upcoming.Count == 0) { <p>No hay próximas sesiones programadas.</p> }
+                else
+                {
+                    <ul>
+                        @foreach (var session in data.Upcoming)
+                        {
+                            <li><a href="@($"{Root}/sessions/{session.Id}/attendance")">@session.LocalStart.ToString("dd/MM HH:mm") · @session.Group</a> · @session.Teacher</li>
+                        }
+                    </ul>
+                }
+            </MudPaper>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private OwnerDashboardView? view;
+    private DateOnly? selected;
+    private Guid lastAcademy;
+    private string? error;
+    private bool busy;
+    private string Root => $"/academy/{AcademyId}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (lastAcademy == AcademyId) return;
+        lastAcademy = AcademyId;
+        view = null;
+        selected = null;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        var academy = AcademyId;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            var result = await Store.OwnerDashboardAsync(actor, academy, selected, default);
+            if (academy != AcademyId) return;
+            view = result;
+            selected = result.Month;
+        }
+        catch (UnauthorizedAccessException) { view = null; error = "No tienes acceso al resumen."; }
+        catch (ArgumentOutOfRangeException) { error = "Elige el mes en curso o un mes anterior."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el resumen."; }
+        finally { busy = false; }
+    }
+
+    private string MonthLink(string path, DateOnly month) => $"{Root}/{path}?month={month:yyyy-MM-dd}";
+    private string PeriodLink(string path, DateOnly month) =>
+        $"{Root}/{path}?from={month:yyyy-MM-dd}&through={month.AddMonths(1).AddDays(-1):yyyy-MM-dd}";
+    private static string Money(decimal amount) => amount.ToString("N2", Spanish);
+    private static string Percent(decimal? value) => value is decimal rate ? $"{rate.ToString("0.#", Spanish)} %" : "Sin datos";
+}

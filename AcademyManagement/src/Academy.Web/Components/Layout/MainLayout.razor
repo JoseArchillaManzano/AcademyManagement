@@ -1,0 +1,66 @@
+@inherits LayoutComponentBase
+@using MudBlazor
+@using Academy.Application.Academies
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@inject IAcademyAccess Access
+
+<MudThemeProvider Theme="@AcademyTheme.Default" />
+<a class="skip-link" href="#main">Ir al contenido</a>
+@if (profile is not null)
+{
+    <MudLayout Class="@(profile.CanManage ? "academy-shell" : "academy-shell teacher-shell")">
+        <MudDrawer Variant="DrawerVariant.Persistent" Open="true" Elevation="0" Class="academy-sidebar">
+            <AcademyMenu Root="@root" CanManage="profile.CanManage" CanTeach="profile.CanTeach" CanReadOwnSettlements="profile.CanReadOwnSettlements" />
+        </MudDrawer>
+        <MudAppBar Fixed="false" Elevation="0" Class="academy-bar">
+            <button type="button" class="menu-toggle" popovertarget="phone-menu" aria-label="Abrir menú"><MudIcon Icon="@Icons.Material.Filled.Menu" /></button>
+            <strong class="tenant-name">@(Route?.PageType == typeof(Pages.Workspace) ? "Mi academia" : profile.Name)</strong>
+            <MudSpacer />
+            <span class="role-name">@(profile.CanManage ? "Propietario" : "Profesor")</span>
+            <a class="academy-switch" href="/">Cambiar de academia</a>
+            <LogoutButton />
+        </MudAppBar>
+        <aside popover id="phone-menu" class="mobile-drawer">
+            <button class="close-menu" popovertarget="phone-menu" aria-label="Cerrar menú"><MudIcon Icon="@Icons.Material.Filled.Close" /></button>
+            <AcademyMenu Root="@root" CanManage="profile.CanManage" CanTeach="profile.CanTeach" CanReadOwnSettlements="profile.CanReadOwnSettlements" />
+        </aside>
+        <main id="main" class="academy-content">@Body</main>
+        @if (!profile.CanManage && profile.CanTeach)
+        {
+            <nav class="teacher-bottom" aria-label="Accesos del profesor">
+                <NavLink href="@root" Match="NavLinkMatch.All" data-enhance-nav="false"><MudIcon Icon="@Icons.Material.Filled.Today" />Mi jornada</NavLink>
+                <NavLink href="@($"{root}/teaching/week")" data-enhance-nav="false"><MudIcon Icon="@Icons.Material.Filled.CalendarMonth" />Mi horario</NavLink>
+                <NavLink href="@($"{root}/teaching/students")" data-enhance-nav="false"><MudIcon Icon="@Icons.Material.Filled.People" />Mis alumnos</NavLink>
+                <NavLink href="@($"{root}/recoveries")" data-enhance-nav="false"><MudIcon Icon="@Icons.Material.Filled.EventRepeat" />Recuperaciones</NavLink>
+            </nav>
+        }
+    </MudLayout>
+}
+else
+{
+    <AuthorizeView><Authorized><header class="account-bar"><a href="/" aria-label="Mis academias"><AcademyBrand /></a><LogoutButton /></header></Authorized></AuthorizeView>
+    <main id="main" class="account-content">@Body</main>
+}
+<div id="blazor-error-ui" role="alert">La conexión se ha interrumpido. <a href="" class="reload">Volver a cargar</a></div>
+
+@code {
+    [CascadingParameter] private RouteData? Route { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private ProfileView? profile;
+    private string root = "";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        profile = null;
+        if (Route?.RouteValues.TryGetValue("AcademyId", out var value) != true || value is not Guid id) return;
+        var user = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (user is null) return;
+        try
+        {
+            profile = await Access.ReadAsync(user, id, default);
+            root = $"/academy/{id}";
+        }
+        catch (UnauthorizedAccessException) { /* The requested page handles denied access. */ }
+    }
+}

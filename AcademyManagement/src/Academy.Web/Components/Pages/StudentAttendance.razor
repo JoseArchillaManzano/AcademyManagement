@@ -1,0 +1,56 @@
+@page "/academy/{AcademyId:guid}/students/{StudentId:guid}/attendance"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Historial de asistencia</PageTitle>
+<ViewHeading Title="Historial de asistencia" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+@if (view is { } history)
+{
+    <h2>@history.Student</h2>
+    <RecordsTable TItem="StudentAttendanceEntry" Label="Asistencia por sesión" Columns="@Columns" Items="history.Sessions"
+                  EmptyText="Todavía no hay sesiones iniciadas en este historial.">
+        <Row Context="entry">
+            <td>@entry.StartsAt.ToString("dd/MM/yyyy HH:mm")</td>
+            <td>@entry.Group</td>
+            <td><span class="status-chip">@AttendanceText.Label(entry.Attendance.Status)</span></td>
+            <td><a href="@($"/academy/{AcademyId}/sessions/{entry.SessionId}/attendance")" data-enhance-nav="false">Ver sesión</a>
+                <AttendanceHistory Revisions="entry.Attendance.History" /></td>
+        </Row>
+    </RecordsTable>
+}
+else if (error is null)
+{
+    <p role="status">Cargando historial…</p>
+}
+else
+{
+    <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
+    @if (canRetry) { <button @onclick="Load">Reintentar</button> }
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid StudentId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly string[] Columns = ["Fecha", "Grupo", "Estado", "Trazabilidad"];
+    private StudentAttendanceView? view;
+    private string? error;
+    private bool canRetry;
+
+    protected override Task OnParametersSetAsync() => Load();
+
+    private async Task Load()
+    {
+        view = null;
+        error = null;
+        canRetry = false;
+        var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        try { view = await Store.StudentAttendanceAsync(actor, AcademyId, StudentId, default); }
+        catch (UnauthorizedAccessException) { error = "Historial no disponible."; }
+        catch (Npgsql.NpgsqlException) { canRetry = true; error = "No se ha podido cargar el historial."; }
+    }
+}
