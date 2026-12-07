@@ -50,7 +50,7 @@ public sealed partial class AcademyStore
             }).ToListAsync(token);
         var serviceIds = candidates.Select(x => x.TeachingServiceId).Distinct().ToArray();
         var enrollmentIds = candidates.Select(x => x.EnrollmentId).Distinct().ToArray();
-        var serviceRates = (await db.Set<HourlyRate>().Where(x => serviceIds.Contains(x.TeachingServiceId) &&
+        var serviceRates = (await db.Set<HourlyRate>().Where(x => !x.IsArchived && serviceIds.Contains(x.TeachingServiceId) &&
             x.ValidFrom < monthEnd && (x.ValidTo == null || x.ValidTo > monthStart)).ToListAsync(token))
             .ToLookup(x => x.TeachingServiceId);
         var enrollmentRates = (await db.Set<EnrollmentRateOverride>().Where(x => enrollmentIds.Contains(x.EnrollmentId) &&

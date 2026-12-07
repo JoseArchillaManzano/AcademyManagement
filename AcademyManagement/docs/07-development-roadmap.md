@@ -108,6 +108,8 @@ El propietario autorizó los bloques 5.1 a 5.5 y confirmó sus reglas. [Plan té
 
 **Aceptación:** profesor cobra aunque no asista nadie; cancelación sin decisión bloquea aprobación; recuperación no duplica coste; totales conciliables, separación devengo/caja y gastos docentes no duplicados.
 
+**Revisión de Profesores y Catálogos.** El listado separa correo y teléfono. La edición del catálogo y las tarifas usan pantallas propias. Añadir, corregir y retirar tarifas conserva el histórico y protege cuotas emitidas y periodos cerrados. Release compiló con cero errores y avisos y pasaron 58 pruebas en PostgreSQL 16.4 y Edge. La migración `ServiceRateCorrections` se aplicó y verificó en la base local de desarrollo. [Diseño de interfaz](06-ui-design.md#profesores-y-catálogos)
+
 ## Fase 6 — Preparación y despliegue piloto
 
 El bloque 6.1 está en curso conforme al [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).

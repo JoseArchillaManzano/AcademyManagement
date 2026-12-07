@@ -1,0 +1,129 @@
+@page "/academy/{AcademyId:guid}/catalog/edit/{Kind}/{EntryId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>Editar entrada de catálogo</PageTitle>
+<ViewHeading Title="@($"Editar {entryLabel}")" BackHref="@CatalogUrl" BackText="Volver a catálogos" />
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Procesando la entrada" /> }
+@if (save is not null)
+{
+    <fieldset disabled="@busy" class="catalog-editor">
+        <legend>@originalName</legend>
+        <div class="validated-field">
+            <label>Nombre de la entrada<input maxlength="120" @bind="name" @attributes="fieldErrors.Attributes(nameof(name))"
+                    @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
+            <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+        </div>
+        @if (Kind == "service")
+        {
+            <label>Descripción del servicio<textarea maxlength="500" @bind="description"></textarea></label>
+        }
+        @if (Kind == "level")
+        {
+            <label>Categoría de la entrada
+                <select @bind="category">
+                    <option value="@LevelCategory.School">Escolar</option>
+                    <option value="@LevelCategory.Language">Idioma</option>
+                    <option value="@LevelCategory.Other">Otro</option>
+                </select>
+            </label>
+        }
+        <label><input type="checkbox" @bind="active" /> Entrada activa</label>
+        <p>Al desactivarla deja de estar disponible para nuevas asignaciones y sigue apareciendo en el historial.</p>
+        <div class="catalog-actions">
+            <button type="button" class="primary-action" @onclick="Save">Guardar cambios</button>
+            <a class="catalog-action" href="@CatalogUrl">Cancelar</a>
+        </div>
+    </fieldset>
+}
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid EntryId { get; set; }
+    [Parameter] public string Kind { get; set; } = "";
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private readonly FieldErrors fieldErrors = new();
+    private string actor = "", name = "", originalName = "", description = "", entryLabel = "entrada";
+    private string? error;
+    private LevelCategory category;
+    private bool active, busy;
+    private Func<Task<bool>>? save;
+    private string CatalogUrl => $"/academy/{AcademyId}/catalog";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        busy = true;
+        save = null;
+        error = null;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        try
+        {
+            var view = await Store.CatalogAsync(actor, AcademyId, default);
+            switch (Kind)
+            {
+                case "subject" when view.Subjects.SingleOrDefault(x => x.Id == EntryId) is { } subject:
+                    SetEntry("asignatura", subject.Name, subject.IsActive,
+                        () => Store.UpdateSubjectAsync(actor, AcademyId, subject.Id, subject.Version, name, active, default));
+                    break;
+                case "service" when view.Services.SingleOrDefault(x => x.Id == EntryId) is { } service:
+                    description = service.Description ?? "";
+                    SetEntry("servicio", service.Name, service.IsActive,
+                        () => Store.UpdateServiceAsync(actor, AcademyId, service.Id, service.Version, name, description, active, default));
+                    break;
+                case "level" when view.Levels.SingleOrDefault(x => x.Id == EntryId) is { } level:
+                    category = level.Category;
+                    SetEntry("nivel educativo", level.Name, level.IsActive,
+                        () => Store.UpdateEducationLevelAsync(actor, AcademyId, level.Id, level.Version, name, category, active, default));
+                    break;
+                default:
+                    error = "La entrada no está disponible.";
+                    break;
+            }
+        }
+        catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo cargar la entrada. Vuelve a abrirla."; }
+        finally { busy = false; }
+    }
+
+    private void SetEntry(string label, string entryName, bool isActive, Func<Task<bool>> persist)
+    {
+        entryLabel = label;
+        name = originalName = entryName;
+        active = isActive;
+        save = persist;
+    }
+
+    private async Task Save()
+    {
+        if (busy || save is null) return;
+        error = null;
+        fieldErrors.Clear();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            fieldErrors.Add(nameof(name), "Introduce el nombre de la entrada.");
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            var changed = await save();
+            Navigation.NavigateTo(changed ? CatalogUrl + "?saved=true" : CatalogUrl);
+        }
+        catch (UnauthorizedAccessException) { save = null; error = "Acceso denegado."; }
+        catch (DbUpdateConcurrencyException) { save = null; error = "La entrada ha cambiado. Vuelve a abrirla."; }
+        catch (DbUpdateException) { error = "No se pudo guardar. Comprueba si ya existe una entrada con ese nombre."; }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo guardar. Vuelve a intentarlo."; }
+        catch (ArgumentException) { error = "Revisa los datos de la entrada."; }
+        finally { busy = false; }
+    }
+}

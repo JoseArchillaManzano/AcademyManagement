@@ -1,0 +1,203 @@
+@page "/academy/{AcademyId:guid}/catalog/services/{ServiceId:guid}/rates"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>@Title</PageTitle>
+<ViewHeading Title="@Title" BackHref="@($"/academy/{AcademyId}/catalog")" BackText="Volver a catálogos" />
+@if (message is not null) { <MudAlert Severity="Severity.Success" role="status">@message</MudAlert> }
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Procesando tarifas" /> }
+@if (service is { } item)
+{
+    @if (removing is { } obsolete)
+    {
+        <fieldset disabled="@busy" class="catalog-editor">
+            <legend>Eliminar tarifa</legend>
+            <p>@Price(obsolete) por hora · @Period(obsolete)</p>
+            <p>La tarifa dejará de aplicarse y quedará en el historial de tarifas retiradas.</p>
+            <div class="catalog-actions">
+                <button type="button" class="primary-action" @onclick="Remove">Confirmar eliminación</button>
+                <button type="button" @onclick="Cancel">Cancelar</button>
+            </div>
+        </fieldset>
+    }
+    else if (editing)
+    {
+        <fieldset disabled="@busy" class="catalog-editor">
+            <legend>@(rateToEdit is null ? "Nueva tarifa" : "Editar tarifa")</legend>
+            <div class="validated-field">
+                <label>Importe por hora<input inputmode="decimal" @bind="price"
+                    @attributes="fieldErrors.Attributes(nameof(price))" @bind:after="() => fieldErrors.Clear(nameof(price))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(price)" />
+            </div>
+            <div class="validated-field">
+                <label>Válida desde<input type="date" @bind="from"
+                    @attributes="fieldErrors.Attributes(nameof(from))" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+            </div>
+            <div class="validated-field">
+                <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @bind="to"
+                    @attributes="fieldErrors.Attributes(nameof(to))" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+            </div>
+            @if (rateToEdit is null)
+            {
+                <p>Si la tarifa anterior tiene vigencia abierta, termina al comenzar la nueva.</p>
+            }
+            <div class="catalog-actions">
+                <button type="button" class="primary-action" @onclick="Save">Guardar tarifa</button>
+                <button type="button" @onclick="Cancel">Cancelar</button>
+            </div>
+        </fieldset>
+    }
+    else
+    {
+        <div class="catalog-actions">
+            @if (item.IsActive) { <button type="button" class="primary-action" disabled="@busy" @onclick="() => BeginEdit(null)">Nueva tarifa</button> }
+            else { <p>Activa el servicio en Catálogos para poder guardar tarifas.</p> }
+        </div>
+        <RecordsTable TItem="ServiceRateRow" Label="Tarifas del servicio" Columns="@Columns"
+            Items="@(rates.Where(r => !r.Archived).ToList())" EmptyText="Este servicio aún no tiene tarifa.">
+            <Row Context="rate">
+                <td>@Price(rate) por hora</td>
+                <td>@Period(rate)</td>
+                <td>
+                    @if (rate.Used)
+                    {
+                        <span class="status-chip">Con cuotas emitidas</span>
+                    }
+                    else
+                    {
+                        <div class="catalog-actions">
+                            @if (item.IsActive)
+                            {
+                                <button type="button" disabled="@busy" aria-label="@($"Editar tarifa {Price(rate)}")" @onclick="() => BeginEdit(rate)">Editar</button>
+                            }
+                            <button type="button" disabled="@busy" aria-label="@($"Eliminar tarifa {Price(rate)}")" @onclick="() => BeginRemove(rate)">Eliminar</button>
+                        </div>
+                    }
+                </td>
+            </Row>
+        </RecordsTable>
+        @if (rates.Any(r => r.Archived))
+        {
+            <details class="catalog-editor">
+                <summary>Tarifas retiradas</summary>
+                <ul>
+                    @foreach (var archived in rates.Where(r => r.Archived))
+                    {
+                        <li>@Price(archived) por hora · @Period(archived)</li>
+                    }
+                </ul>
+            </details>
+        }
+    }
+}
+
+@code {
+    private static readonly string[] Columns = ["Importe", "Vigencia", "Estado y acciones"];
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid ServiceId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private readonly FieldErrors fieldErrors = new();
+    private CatalogService? service;
+    private List<ServiceRateRow> rates = [];
+    private ServiceRateRow? rateToEdit, removing;
+    private string actor = "", price = "";
+    private string? message, error;
+    private DateOnly? from, to;
+    private bool busy, editing;
+    private string Title => service is { } item ? $"Tarifas de {item.Name}" : "Tarifas del servicio";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        service = null;
+        Cancel();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Run(Load);
+    }
+
+    private async Task Load()
+    {
+        service = (await Store.CatalogAsync(actor, AcademyId, default)).Services.SingleOrDefault(s => s.Id == ServiceId);
+        if (service is null) throw new UnauthorizedAccessException();
+        rates = await Store.ServiceRatesAsync(actor, AcademyId, ServiceId, default);
+    }
+
+    private void BeginEdit(ServiceRateRow? rate)
+    {
+        Cancel();
+        editing = true;
+        rateToEdit = rate;
+        price = rate is { } current ? Price(current) : "";
+        from = rate?.From;
+        to = rate?.To;
+    }
+
+    private void BeginRemove(ServiceRateRow rate)
+    {
+        Cancel();
+        removing = rate;
+    }
+
+    private void Cancel()
+    {
+        editing = false;
+        rateToEdit = removing = null;
+        fieldErrors.Clear();
+        message = error = null;
+    }
+
+    private Task Save() => Run(async () =>
+    {
+        var input = price.Trim().TrimEnd('€').Trim().Replace(',', '.');
+        if (!decimal.TryParse(input, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
+            amount > 99999999.9999m || decimal.Round(amount, 4) != amount)
+            fieldErrors.Add(nameof(price), "Introduce un importe válido con hasta cuatro decimales.");
+        if (from is null) fieldErrors.Add(nameof(from), "Indica cuándo empieza la vigencia.");
+        if (to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (fieldErrors.Any || from is not DateOnly starts) return;
+
+        var changed = rateToEdit is { } saved
+            ? await Store.UpdateServiceRateAsync(actor, AcademyId, ServiceId, saved.Id, saved.Version, amount, starts, to, default)
+            : await Store.AddServiceRateAsync(actor, AcademyId, ServiceId, amount, starts, to, default);
+        Cancel();
+        await Load();
+        message = changed ? "Tarifa guardada." : "La tarifa ya tenía esos datos.";
+    });
+
+    private Task Remove() => Run(async () =>
+    {
+        if (removing is not { } rate) return;
+        await Store.ArchiveServiceRateAsync(actor, AcademyId, ServiceId, rate.Id, rate.Version, default);
+        Cancel();
+        await Load();
+        message = "Tarifa retirada.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        message = error = null;
+        fieldErrors.Clear();
+        try { await action(); }
+        catch (UnauthorizedAccessException) { service = null; error = "Acceso denegado."; }
+        catch (CatalogRateException ex) { error = ex.Message; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (DbUpdateException) { error = "Las tarifas han cambiado. Cancela y vuelve a cargar la página."; }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo completar la operación. Vuelve a intentarlo."; }
+        finally { busy = false; }
+    }
+
+    private static string Price(ServiceRateRow rate) => rate.Price.ToString("0.####", Spanish);
+    private static string Period(ServiceRateRow rate) => $"{rate.From:dd/MM/yyyy} – {rate.To?.ToString("dd/MM/yyyy") ?? "sin fin"}";
+}

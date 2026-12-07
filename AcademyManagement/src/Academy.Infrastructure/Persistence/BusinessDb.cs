@@ -121,7 +121,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         service.HasOne<Organization>().WithMany().HasForeignKey(x => x.AcademyId).OnDelete(DeleteBehavior.Restrict);
         var serviceRate = builder.Entity<HourlyRate>();
         serviceRate.HasQueryFilter(x => x.AcademyId == TenantId);
-        serviceRate.HasIndex(x => new { x.AcademyId, x.TeachingServiceId, x.ValidFrom }).IsUnique();
+        serviceRate.HasIndex(x => new { x.AcademyId, x.TeachingServiceId, x.ValidFrom }).HasFilter("NOT \"IsArchived\"").IsUnique();
+        serviceRate.Property<uint>("Version").IsRowVersion();
         serviceRate.Property(x => x.PricePerHour).HasPrecision(12, 4);
         serviceRate.HasOne<TeachingService>().WithMany().HasForeignKey(x => new { x.AcademyId, x.TeachingServiceId })
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);

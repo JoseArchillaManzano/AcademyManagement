@@ -540,6 +540,9 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<Guid>("AcademyId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("PricePerHour")
                         .HasPrecision(12, 4)
                         .HasColumnType("numeric(12,4)");
@@ -553,10 +556,17 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<DateOnly?>("ValidTo")
                         .HasColumnType("date");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AcademyId", "TeachingServiceId", "ValidFrom")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("NOT \"IsArchived\"");
 
                     b.ToTable("HourlyRate", t =>
                         {

@@ -148,12 +148,39 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Asignatura añadida.", new() { Exact = true }).WaitForAsync();
             await page.GetByLabel("Nombre del servicio").FillAsync("Servicio ficticio");
             await page.GetByRole(AriaRole.Button, new() { Name = "Añadir servicio" }).ClickAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Ver tarifas de Servicio ficticio" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Ver tarifas de Servicio ficticio" }).ClickAsync();
             await page.GetByText("Este servicio aún no tiene tarifa.", new() { Exact = true }).WaitForAsync();
-            await page.GetByLabel("Importe por hora").FillAsync("15,25");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva tarifa" }).ClickAsync();
+            await page.GetByLabel("Importe por hora").FillAsync("15,25 €");
             await page.GetByLabel("Válida desde").FillAsync("2026-09-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
-            await page.GetByText("15,25 por hora · 01/09/2026 – sin fin", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("01/09/2026 – sin fin", new() { Exact = true }).WaitForAsync();
+            Assert.Equal(0, await page.GetByLabel("Importe por hora").CountAsync());
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a catálogos" }).ClickAsync();
+            await page.GetByLabel("Nombre del servicio").FillAsync("Tarifas de prueba");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Añadir servicio" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Ver tarifas de Tarifas de prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva tarifa" }).ClickAsync();
+            await page.GetByLabel("Importe por hora").FillAsync("4,50€");
+            await page.GetByLabel("Válida desde").FillAsync("2027-01-01");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva tarifa" }).ClickAsync();
+            await page.GetByLabel("Importe por hora").FillAsync("5");
+            await page.GetByLabel("Válida desde").FillAsync("2027-01-01");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await page.GetByRole(AriaRole.Alert).GetByText("La vigencia coincide", new() { Exact = false }).WaitForAsync();
+            await page.GetByLabel("Válida desde").FillAsync("2027-02-01");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await page.GetByText("01/01/2027 – 01/02/2027", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Editar tarifa 5", Exact = true }).ClickAsync();
+            await page.GetByLabel("Importe por hora").FillAsync("6");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Eliminar tarifa 6", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar eliminación" }).ClickAsync();
+            await page.GetByText("Tarifa retirada.", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("Tarifas retiradas", new() { Exact = true }).ClickAsync();
+            await page.GetByText("6 por hora · 01/02/2027 – sin fin", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a catálogos" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Grupos y aulas" }).ClickAsync();
             await page.GetByLabel("Nombre del grupo").FillAsync("Grupo ficticio");
@@ -167,14 +194,16 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Aula ficticia · 12 plazas", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Catálogos", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Ver tarifas de Servicio ficticio" }).ClickAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Editar servicio Servicio ficticio" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Editar servicio Servicio ficticio" }).ClickAsync();
             await page.GetByLabel("Nombre de la entrada").FillAsync("Servicio anterior");
             await page.GetByLabel("Entrada activa").UncheckAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar cambios" }).ClickAsync();
             await page.GetByText("Servicio anterior · Inactivo", new() { Exact = false }).WaitForAsync();
-            await page.GetByText("15,25 por hora · 01/09/2026 – sin fin", new() { Exact = true }).WaitForAsync();
-            Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).IsDisabledAsync());
+            Assert.Equal(0, await page.GetByLabel("Nombre de la entrada").CountAsync());
+            await page.GetByRole(AriaRole.Link, new() { Name = "Ver tarifas de Servicio anterior" }).ClickAsync();
+            await page.GetByText("01/09/2026 – sin fin", new() { Exact = true }).WaitForAsync();
+            Assert.Equal(0, await page.GetByRole(AriaRole.Button, new() { Name = "Nueva tarifa" }).CountAsync());
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a catálogos" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Profesores", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Nuevo profesor" }).ClickAsync();
@@ -703,14 +732,6 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Acceso denegado.", new() { Exact = false }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Salir" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Acceso a la academia" }).WaitForAsync();
-        }
-        finally
-        {
-            if (!server.HasExited) server.Kill(entireProcessTree: true);
-            await server.WaitForExitAsync();
-        }
-    }
-}
 
             membership.IsActive = true;
             await db.SaveChangesAsync();
@@ -878,6 +899,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 () => Array.from(document.querySelectorAll('button'))
                     .find(button => button.textContent.trim() === 'Guardar nombre')?.click()
                 """);
+        }
+        finally
+        {
+            if (!server.HasExited) server.Kill(entireProcessTree: true);
+            await server.WaitForExitAsync();
+        }
+    }
 
     private static string AuthenticatorCode(string key)
     {
@@ -899,3 +927,4 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         var code = BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(hash[^1] & 15, 4)) & int.MaxValue;
         return (code % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
     }
+}

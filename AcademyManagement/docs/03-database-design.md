@@ -111,6 +111,8 @@ erDiagram
     MONTHLY_CHARGE ||--o{ PAYMENT_ALLOCATION : recibe
 ```
 
+Las tarifas de servicio conservan las versiones retiradas mediante `HourlyRate.IsArchived`. El índice por academia, servicio y fecha inicial se aplica solo a las tarifas no retiradas. Las revisiones usan `xmin` para rechazar una edición que quedó desactualizada.
+
 ## Liquidaciones y gastos
 | Entidad | Campos propios | Restricciones/índices |
 |---|---|---|
