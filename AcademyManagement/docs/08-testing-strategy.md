@@ -108,5 +108,11 @@ PostgreSQL comprueba la conciliación de grupos con servicios, el tratamiento se
 - Se verifica que una ocurrencia recurrente anulada conserva su clave y los meses siguientes siguen generándose. Al recuperar una ejecución atrasada se conserva la obligación vencida con la versión anterior, y el mes siguiente usa la versión nueva.
 - La migración preserva gastos y pagos previos. En Edge se verifica la corrección y anulación del propio gasto con sus motivos e historial y el desglose de horas de ambos roles.
 
+## Seguridad del piloto
+
+Edge y PostgreSQL comprueban que una cuenta de propietario recién autenticada con contraseña solo puede configurar el autenticador. Se comprueba el rechazo de solicitudes de cierre de sesión sin token antifalsificación, la revocación en dos pestañas del mismo navegador y la conservación de un inicio de sesión separado de la misma cuenta. Una revocación por cambio del sello de Identity impide guardar desde una pestaña abierta.
+
+El recorrido de MFA ejecuta el comando con una academia en la que el usuario solo es profesor, cancela un restablecimiento antes de confirmarlo, comprueba los datos de auditoría y vuelve a entrar con otro autenticador. Se comprueban las sesiones revocadas, el bloqueo de la academia hasta el alta nueva y el rechazo de los códigos de recuperación anteriores. El ensayo usa cuentas y claves sintéticas.
+
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.

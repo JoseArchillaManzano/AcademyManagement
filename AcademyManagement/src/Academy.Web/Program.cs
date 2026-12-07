@@ -3,18 +3,26 @@ using Academy.Infrastructure.Persistence;
 using Academy.Web;
 using Academy.Web.Components;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Components.Server.Circuits;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+var ownerMfa = new OwnerMfaPolicy(!builder.Environment.IsDevelopment() ||
+    builder.Configuration.GetValue("Authentication:RequireMfaInDevelopment", true));
+builder.Services.AddSingleton(ownerMfa);
 var connection = builder.Configuration.GetConnectionString("Academy")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Academy.");
 builder.Services.AddDbContextFactory<DirectoryDb>(o => o.UseNpgsql(connection));
 builder.Services.AddIdentityCore<ApplicationUser>(o => o.User.RequireUniqueEmail = true)
     .AddEntityFrameworkStores<DirectoryDb>().AddSignInManager().AddDefaultTokenProviders();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
-builder.Services.ConfigureApplicationCookie(o => o.LoginPath = "/login");
+builder.Services.ConfigureApplicationCookie(o => AccountSession.Configure(o, builder.Environment.IsDevelopment()));
+builder.Services.AddScoped<CircuitHandler, AccountSessionCircuit>();
+builder.Services.Configure<CookieAuthenticationOptions>(IdentityConstants.TwoFactorUserIdScheme,
+    o => OwnerMfa.ConfigureChallenge(o, builder.Environment.IsDevelopment()));
 builder.Services.Configure<DataProtectionTokenProviderOptions>(o => o.TokenLifespan = TimeSpan.FromHours(1));
 builder.Services.AddAuthorization(o => o.AddPolicy(AcademyRoles.ManageUsers,
     p => p.AddRequirements(new AcademyPermission(AcademyRoles.ManageUsers))));
@@ -25,7 +33,7 @@ builder.Services.AddScoped<Provisioning>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddMudServices();
-var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "issue-token" or "catch-up-sessions";
+var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "issue-token" or "catch-up-sessions" or "reset-owner-mfa";
 if (!maintenanceCommand) builder.AddSessionAutomation(connection);
 var app = builder.Build();
 
@@ -51,6 +59,8 @@ if (maintenanceCommand)
         var user = await users.FindByEmailAsync(args[1]) ?? throw new InvalidOperationException("Unknown account.");
         Console.WriteLine(await users.GeneratePasswordResetTokenAsync(user));
     }
+    else if (args[0] == "reset-owner-mfa")
+        Environment.ExitCode = await OwnerMfaRecoveryCommand.RunAsync(services, args, Console.In, Console.Out);
     else if (args[0] == "catch-up-sessions")
     {
         using var cancellation = new CancellationTokenSource();
@@ -90,9 +100,11 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseHttpsRedirection();
 app.UseAuthentication();
+app.Use(OwnerMfa.RequireForOwners);
 app.UseAuthorization();
 app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapAccountEndpoints();
+if (ownerMfa.Required) app.MapOwnerMfa();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.Run();

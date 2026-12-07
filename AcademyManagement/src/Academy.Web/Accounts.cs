@@ -4,6 +4,7 @@ using Academy.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Web;
 
@@ -23,15 +24,29 @@ public static class Accounts
 {
     public static void MapAccountEndpoints(this WebApplication app)
     {
-        app.MapPost("/account/login", async ([FromForm] string email, [FromForm] string password, SignInManager<ApplicationUser> signin) =>
+        app.MapPost("/account/login", async ([FromForm] string email, [FromForm] string password,
+            SignInManager<ApplicationUser> signin, OwnerMfaPolicy mfa) =>
         {
-            var result = await signin.PasswordSignInAsync(email.Trim(), password, false, lockoutOnFailure: true);
-            return Results.LocalRedirect(result.Succeeded ? "/" : "/login?failed=true");
+            var name = email.Trim();
+            if (!mfa.Required)
+            {
+                var user = await signin.UserManager.FindByNameAsync(name);
+                if (user is null || !(await signin.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
+                    return Results.LocalRedirect("/login?failed=true");
+                if (signin.UserManager.SupportsUserLockout && !(await signin.UserManager.ResetAccessFailedCountAsync(user)).Succeeded)
+                    return Results.LocalRedirect("/login?failed=true");
+                await signin.SignInAsync(user, isPersistent: false);
+                return Results.LocalRedirect("/");
+            }
+
+            var result = await signin.PasswordSignInAsync(name, password, false, lockoutOnFailure: true);
+            return Results.LocalRedirect(result.Succeeded ? "/" : result.RequiresTwoFactor ? OwnerMfa.ChallengePath : "/login?failed=true");
         });
         app.MapPost("/account/logout", async (SignInManager<ApplicationUser> signin, HttpContext context,
-            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery) =>
+            Microsoft.AspNetCore.Antiforgery.IAntiforgery antiforgery, IDbContextFactory<DirectoryDb> directory) =>
         {
-            await antiforgery.ValidateRequestAsync(context);
+            if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
+            await AccountSession.RevokeAsync(context.User, directory, context.RequestAborted);
             await signin.SignOutAsync();
             return Results.LocalRedirect("/login");
         }).RequireAuthorization();

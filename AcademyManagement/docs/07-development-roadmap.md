@@ -110,8 +110,12 @@ El propietario autorizó los bloques 5.1 a 5.5 y confirmó sus reglas. [Plan té
 
 ## Fase 6 — Preparación y despliegue piloto
 
-La implementación queda pendiente de la aprobación del [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).
-- [ ] **6.1 Seguridad y autorización.** Aislamiento, permisos, MFA de propietario, autenticación, sesiones y secretos.
+El bloque 6.1 está en curso conforme al [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).
+
+**Primer incremento de 6.1.** Validación del sello de seguridad y de la caducidad tanto en HTTP como en acciones de Blazor. Release compiló con cero errores y avisos y pasaron 58 pruebas con PostgreSQL 16.4 temporal y Edge. La prueba web verifica el bloqueo de la escritura con un sello revocado y el rechazo de un cierre de sesión sin token antifalsificación. No requiere migración. MFA y recuperación operativa siguen pendientes. [ADR 014](adr/014-interactive-session-validation.md)
+**Sesiones y MFA en 6.1.** La revocación distingue pestañas de un mismo inicio de sesión de los inicios independientes. El MFA es obligatorio para cuentas de propietario y su restablecimiento local exige verificación previa, academia, cuenta, referencia, motivo y confirmación. Release terminó con cero errores y avisos. Pasaron 58 pruebas en PostgreSQL 16.4 y Edge, con rechazo de academia incorrecta, cancelación, auditoría, revocación y alta obligatoria de otro autenticador. Los dos modelos EF coinciden con sus migraciones. La validación del comando dentro del Compose de producción se integra en 6.4. [Procedimiento operativo](13-owner-mfa-recovery.md)
+
+- [ ] **6.1 Seguridad y autorización.** Sesiones y MFA verificados. Quedan la revisión final de accesos operativos, secretos y protección frente a intentos de autenticación.
 - [ ] **6.2 Importación y exportación.** Plantillas Excel, validación, vista previa, exportación y conciliación con cuadernos.
 - [ ] **6.3 Usabilidad y PWA.** Comparación con prototipos, accesibilidad, adaptación, reconexión e instalación.
 - [ ] **6.4 Infraestructura.** Aceptación Docker, despliegue reproducible, proxy HTTPS, secretos y migraciones.

@@ -1,6 +1,6 @@
 # Fase 6 — Preparación y despliegue piloto
 
-Estado pendiente de aprobación. Cada bloque termina con una revisión del alcance, compilación Release, pruebas de su funcionalidad y registro de las decisiones. La preparación emplea datos sintéticos. El piloto con datos reales requiere aprobación tras la aceptación operativa, de seguridad y de privacidad.
+Fase aprobada para comenzar por el bloque 6.1. Cada bloque termina con una revisión del alcance, compilación Release, pruebas de su funcionalidad y registro de las decisiones. La preparación emplea datos sintéticos. El piloto con datos reales requiere aprobación tras la aceptación operativa, de seguridad y de privacidad.
 
 ## 6.1 Seguridad y autorización
 
@@ -9,7 +9,7 @@ Estado pendiente de aprobación. Cada bloque termina con una revisión del alcan
 3. Revisar cookies, caducidad e invalidación de sesiones, bloqueo y limitación de intentos, formularios, antifalsificación, tokens de activación y reconexión de Blazor. Verificar que los registros excluyen secretos y datos innecesarios.
 4. Inventariar secretos, rotación y accesos operativos, incluidas migraciones, Hangfire y Data Protection. Validar elevación de privilegios, revocación y separación de credenciales por entorno.
 
-Aceptación mediante pruebas de servidor y navegador, con evidencias de aislamiento, revocación y MFA. Acordar responsable y procedimiento de recuperación del último propietario antes de activar la exigencia en producción.
+Aceptación mediante pruebas de servidor y navegador, con evidencias de aislamiento, revocación y MFA. Antes del piloto, cada academia debe identificar al operador y el canal de comprobación de identidad conforme al [procedimiento de recuperación de MFA](13-owner-mfa-recovery.md).
 
 ## 6.2 Importación y exportación
 

@@ -37,6 +37,12 @@ dotnet run -c Release --no-build --project src/Academy.Web --launch-profile http
 
 Abre la dirección HTTPS que muestra el host. Usa el correo y la contraseña del bootstrap y elige una academia. El propietario puede editar su nombre y asignar profesores. Repetir el bootstrap con la misma academia y propietario preserva la contraseña.
 
+## Sesiones de acceso
+
+La sesión dura ocho horas desde que se inicia. El botón «Salir» revoca ese inicio de sesión en las pestañas que lo comparten. Recuperar la contraseña invalida los inicios de sesión anteriores de la cuenta. Ambos cambios se aplican en la siguiente petición o acción de cada pestaña. Antes de actualizar, aplica las migraciones `AccountSignIns` y `OwnerMfaRecoveryAudit` con el comando habitual `migrate`, e inicia sesión de nuevo. Fuera de desarrollo, las cookies de acceso requieren HTTPS.
+
+En Development, el acceso usa correo y contraseña para facilitar las pruebas. Para probar también el autenticador en Development, activa `Authentication__RequireMfaInDevelopment=true` antes de arrancar la aplicación. En los demás entornos, el propietario debe configurar un autenticador y guardar sus códigos de recuperación. Si pierde ambos, un operador local autorizado puede iniciar el restablecimiento según el [procedimiento operativo de MFA](docs/13-owner-mfa-recovery.md).
+
 ## Activación y recuperación
 
 El operador local verifica la identidad del destinatario, ejecuta el comando siguiente en una terminal privada y entrega el código por el canal privado acordado. La emisión es una operación sobre la identidad global y requiere acceso local de operador. El código caduca en una hora y queda invalidado tras un cambio de contraseña. El usuario abre **Activar o recuperar mi cuenta** en la página de acceso. Evita redirigir la salida del comando a registros.

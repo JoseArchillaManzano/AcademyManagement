@@ -17,3 +17,4 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [011](011-payment-record-corrections.md) | Correcciones de cobros registrados por error |
 | [012](012-expenses-and-recurring-rules.md) | Gastos, recurrencia mensual y pagos |
 | [013](013-financial-period-closing.md) | Cierre económico mensual y reaperturas |
+| [014](014-interactive-session-validation.md) | Validación de sesiones HTTP y de Blazor |

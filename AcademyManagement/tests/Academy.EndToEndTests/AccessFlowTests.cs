@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Globalization;
 using System.Diagnostics;
 using Academy.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -22,14 +25,17 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         var password = Guid.NewGuid().ToString("N") + "aA!";
         const string email = "owner@example.invalid";
         Guid? scheduledAcademy = null;
+        var requireMfa = true;
 
         Process Start(params string[] args)
         {
             var info = new ProcessStartInfo("dotnet") { WorkingDirectory = web, UseShellExecute = false,
-                RedirectStandardOutput = true, CreateNoWindow = true };
+                RedirectStandardOutput = true, RedirectStandardInput = args.FirstOrDefault() == "reset-owner-mfa", CreateNoWindow = true };
             info.ArgumentList.Add(Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
             foreach (var arg in args) info.ArgumentList.Add(arg);
             info.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+            if (requireMfa) info.Environment["Authentication__RequireMfaInDevelopment"] = "true";
+            else info.Environment.Remove("Authentication__RequireMfaInDevelopment");
             info.Environment["ConnectionStrings__Academy"] = container.ConnectionString;
             info.Environment["Bootstrap__Password"] = password;
             if (scheduledAcademy is { } academy && args.FirstOrDefault() == "--urls")
@@ -105,13 +111,18 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             {
                 Channel = Environment.GetEnvironmentVariable("ACADEMY_BROWSER_CHANNEL")
             });
-            var page = await browser.NewPageAsync();
+            await using var sharedBrowser = await browser.NewContextAsync();
+            var page = await sharedBrowser.NewPageAsync();
             page.PageError += (_, error) => output.WriteLine(error);
             page.Console += (_, message) => { if (message.Type == "error") output.WriteLine(message.Text); };
             await page.GotoAsync(url);
-            await page.GetByLabel("Correo electrónico").FillAsync(email);
-            await page.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
-            await page.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
+            await SubmitOwnerPassword(page);
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Configurar autenticador" }).WaitForAsync();
+            await page.GotoAsync(url + $"/academy/{north.Id}");
+            Assert.EndsWith("/account/security", page.Url);
+            var (ownerKey, oldRecoveryCode) = await EnrollOwnerAsync(page);
+            await page.GotoAsync(url + "/login");
+            await SignInOwnerAsync(page, ownerKey);
             await page.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Academia Norte" }).WaitForAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Devengo y deuda · EUR" }).WaitForAsync();
@@ -700,3 +711,191 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         }
     }
 }
+
+            membership.IsActive = true;
+            await db.SaveChangesAsync();
+            await SignInOwnerAsync(page, ownerKey);
+            await page.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
+            var saveName = page.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" });
+            await saveName.WaitForAsync();
+            var invalidLogout = await page.APIRequest.PostAsync(url + "/account/logout");
+            Assert.Equal(400, invalidLogout.Status);
+
+            var academyUrl = url + $"/academy/{north.Id}";
+            var sameSession = await page.Context.NewPageAsync();
+            await using var separateBrowser = await browser.NewContextAsync();
+            var separateSession = await separateBrowser.NewPageAsync();
+            await separateSession.GotoAsync(url);
+            await SignInOwnerAsync(separateSession, ownerKey);
+            await separateSession.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
+            await separateSession.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).WaitForAsync();
+
+            await sameSession.GotoAsync(academyUrl);
+            var browserTitle = sameSession.GetByLabel("Nombre de la academia");
+            await browserTitle.FillAsync("Nombre desde sesión cerrada");
+            await browserTitle.BlurAsync();
+            var activeBefore = await db.AccountSignIns.CountAsync(s => s.UserId == membership.UserId);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Salir" }).ClickAsync();
+            await WaitForLogin(page);
+            Assert.Equal(activeBefore - 1, await db.AccountSignIns.CountAsync(s => s.UserId == membership.UserId));
+            await TrySaveFromRevokedPage(sameSession);
+            await WaitForLogin(sameSession);
+            await using var verify = AcademyStore.ForTenant(db, north.Id);
+            Assert.Equal("Centro Norte", await verify.Profiles.Select(p => p.Name).SingleAsync());
+
+            var independentTitle = separateSession.GetByLabel("Nombre de la academia");
+            await independentTitle.FillAsync("Centro Norte desde otra sesión");
+            await separateSession.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).ClickAsync();
+            await separateSession.GetByRole(AriaRole.Heading, new() { Name = "Centro Norte desde otra sesión" }).WaitForAsync();
+
+            await independentTitle.FillAsync("Nombre desde sesión revocada");
+            await independentTitle.BlurAsync();
+            // The account recovery flow changes this same Identity stamp.
+            await db.Users.Where(u => u.Id == membership.UserId).ExecuteUpdateAsync(setters =>
+                setters.SetProperty(u => u.SecurityStamp, Guid.NewGuid().ToString("N")));
+            await TrySaveFromRevokedPage(separateSession);
+            await WaitForLogin(separateSession);
+            Assert.Equal("Centro Norte desde otra sesión", await verify.Profiles.Select(p => p.Name).SingleAsync());
+            await separateSession.GotoAsync(academyUrl);
+            await WaitForLogin(separateSession);
+
+            await SignInOwnerAsync(separateSession, ownerKey);
+            await separateSession.GotoAsync(academyUrl);
+            await separateSession.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).WaitForAsync();
+            Assert.Equal(1, await ResetMfaAsync("sur"));
+            Assert.Equal(1, await ResetMfaAsync("norte", "CANCELAR"));
+            Assert.Empty(await db.OwnerMfaResets.ToListAsync());
+
+            Assert.Equal(0, await ResetMfaAsync("norte"));
+            var audit = await db.OwnerMfaResets.SingleAsync();
+            Assert.Equal(north.Id, audit.AcademyId);
+            Assert.Equal(membership.UserId, audit.UserId);
+            Assert.Equal("CASE-TEST-1", audit.VerificationReference);
+            Assert.Equal("Pérdida del autenticador", audit.Reason);
+            Assert.False(string.IsNullOrWhiteSpace(audit.Operator));
+            Assert.False(await db.AccountSignIns.AnyAsync(s => s.UserId == membership.UserId));
+            await TrySaveFromRevokedPage(separateSession);
+            await WaitForLogin(separateSession);
+
+            await SubmitOwnerPassword(separateSession);
+            await separateSession.GetByRole(AriaRole.Heading, new() { Name = "Configurar autenticador" }).WaitForAsync();
+            await separateSession.GotoAsync(academyUrl);
+            Assert.EndsWith("/account/security", separateSession.Url);
+            var (freshKey, _) = await EnrollOwnerAsync(separateSession);
+            Assert.False(freshKey == ownerKey);
+            await separateSession.GotoAsync(url + "/login");
+            await SubmitOwnerPassword(separateSession);
+            await separateSession.GetByLabel("Código de verificación").FillAsync(oldRecoveryCode);
+            await separateSession.GetByLabel("Usar un código de recuperación").CheckAsync();
+            await separateSession.GetByRole(AriaRole.Button, new() { Name = "Verificar acceso" }).ClickAsync();
+            await separateSession.GetByRole(AriaRole.Alert).WaitForAsync();
+            await separateSession.GetByLabel("Código de verificación").FillAsync(AuthenticatorCode(freshKey));
+            await separateSession.GetByLabel("Usar un código de recuperación").UncheckAsync();
+            await separateSession.GetByRole(AriaRole.Button, new() { Name = "Verificar acceso" }).ClickAsync();
+            await separateSession.GetByRole(AriaRole.Link, new() { Name = "norte" }).WaitForAsync();
+
+            requireMfa = false;
+            scheduledAcademy = null;
+            using (var localServer = Start("--urls", "http://127.0.0.1:0"))
+            {
+                Task<string>? localDrain = null;
+                try
+                {
+                    using var localTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+                    string? localUrl = null;
+                    const string marker = "Now listening on: ";
+                    while (await localServer.StandardOutput.ReadLineAsync(localTimeout.Token) is string line)
+                    {
+                        var index = line.IndexOf(marker, StringComparison.Ordinal);
+                        if (index >= 0) { localUrl = line[(index + marker.Length)..].Trim(); break; }
+                    }
+                    Assert.NotNull(localUrl);
+                    localDrain = localServer.StandardOutput.ReadToEndAsync();
+                    await using var localBrowser = await browser.NewContextAsync();
+                    var localPage = await localBrowser.NewPageAsync();
+                    await localPage.GotoAsync(localUrl + "/login");
+                    await SubmitOwnerPassword(localPage);
+                    await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
+                    await localPage.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).WaitForAsync();
+                    await localPage.GotoAsync(localUrl + "/account/security");
+                    await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).WaitForAsync();
+                    await localPage.GetByRole(AriaRole.Button, new() { Name = "Salir" }).ClickAsync();
+                    await localPage.GetByLabel("Correo electrónico").FillAsync("other@example.invalid");
+                    await localPage.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
+                    await localPage.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
+                    await localPage.GetByRole(AriaRole.Link, new() { Name = "sur" }).ClickAsync();
+                    await localPage.GetByRole(AriaRole.Heading, new() { Name = "Academia Sur" }).WaitForAsync();
+                }
+                finally
+                {
+                    if (!localServer.HasExited) localServer.Kill(entireProcessTree: true);
+                    await localServer.WaitForExitAsync();
+                    if (localDrain is not null) await localDrain;
+                }
+            }
+
+            async Task<int> ResetMfaAsync(string academy, string confirmation = "VERIFICADO Y RESTABLECER")
+            {
+                using var process = Start("reset-owner-mfa", academy, email);
+                if (academy == "norte")
+                    await process.StandardInput.WriteAsync($"CASE-TEST-1\nPérdida del autenticador\n{confirmation}\n");
+                process.StandardInput.Close();
+                await process.StandardOutput.ReadToEndAsync();
+                await process.WaitForExitAsync();
+                return process.ExitCode;
+            }
+
+            async Task SubmitOwnerPassword(IPage tab)
+            {
+                await tab.GetByLabel("Correo electrónico").FillAsync(email);
+                await tab.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
+                await tab.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
+            }
+
+            async Task SignInOwnerAsync(IPage tab, string key)
+            {
+                await SubmitOwnerPassword(tab);
+                await tab.GetByLabel("Código de verificación").FillAsync(AuthenticatorCode(key));
+                await tab.GetByRole(AriaRole.Button, new() { Name = "Verificar acceso" }).ClickAsync();
+            }
+
+            async Task<(string Key, string RecoveryCode)> EnrollOwnerAsync(IPage tab)
+            {
+                await tab.GetByLabel("Confirma tu contraseña").FillAsync(password);
+                await tab.GetByRole(AriaRole.Button, new() { Name = "Preparar autenticador" }).ClickAsync();
+                var key = await tab.GetByLabel("Clave del autenticador").InnerTextAsync();
+                await tab.GetByLabel("Código de alta").FillAsync(AuthenticatorCode(key));
+                await tab.GetByRole(AriaRole.Button, new() { Name = "Activar verificación en dos pasos" }).ClickAsync();
+                var codes = tab.GetByRole(AriaRole.List, new() { Name = "Códigos de recuperación" }).GetByRole(AriaRole.Listitem);
+                await Assertions.Expect(codes).ToHaveCountAsync(10);
+                return (key, await codes.First.InnerTextAsync());
+            }
+
+            static Task WaitForLogin(IPage tab) =>
+                tab.GetByRole(AriaRole.Heading, new() { Name = "Acceso a la academia" }).WaitForAsync();
+
+            static Task TrySaveFromRevokedPage(IPage tab) => tab.EvaluateAsync("""
+                () => Array.from(document.querySelectorAll('button'))
+                    .find(button => button.textContent.trim() === 'Guardar nombre')?.click()
+                """);
+
+    private static string AuthenticatorCode(string key)
+    {
+        const string alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        var bytes = new List<byte>();
+        var value = 0;
+        var bits = 0;
+        foreach (var character in key.ToUpperInvariant().TrimEnd('='))
+        {
+            value = (value << 5) | alphabet.IndexOf(character);
+            bits += 5;
+            if (bits < 8) continue;
+            bits -= 8;
+            bytes.Add((byte)(value >> bits));
+        }
+        Span<byte> counter = stackalloc byte[8];
+        BinaryPrimitives.WriteInt64BigEndian(counter, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        var hash = HMACSHA1.HashData(bytes.ToArray(), counter);
+        var code = BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(hash[^1] & 15, 4)) & int.MaxValue;
+        return (code % 1_000_000).ToString("D6", CultureInfo.InvariantCulture);
+    }

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Alta del autenticador</title><link rel="stylesheet" href="/app.css" /></head>
+<body>
+<main class="account-content"><section class="login-card">
+    <h1>Alta del autenticador</h1>
+    <p>En tu aplicación de autenticación añade una cuenta basada en tiempo e introduce esta clave manualmente.</p>
+    <p><code aria-label="Clave del autenticador">@Key</code></p>
+    <form method="post" action="/account/mfa/enable">
+        <AntiforgeryToken />
+        <label>Código de alta<input name="code" autocomplete="one-time-code" inputmode="numeric" maxlength="12" required /></label>
+        <button type="submit">Activar verificación en dos pasos</button>
+    </form>
+</section></main>
+</body>
+</html>
+@code { [Parameter, EditorRequired] public string Key { get; set; } = ""; }

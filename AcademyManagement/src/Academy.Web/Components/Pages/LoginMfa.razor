@@ -1,0 +1,25 @@
+@page "/login/mfa"
+@inject Academy.Web.OwnerMfaPolicy Mfa
+@inject NavigationManager Navigation
+
+<PageTitle>Verificación en dos pasos</PageTitle>
+<section class="login-card">
+    <AcademyBrand />
+    <h1>Verificación en dos pasos</h1>
+    @if (Failed) { <p role="alert">No se pudo comprobar el código. Revisa el valor o vuelve a identificarte.</p> }
+    <form method="post" action="/account/login/mfa" data-enhance="false">
+        <AntiforgeryToken />
+        <label>Código de verificación<input name="code" autocomplete="one-time-code" maxlength="24" required /></label>
+        <label><input name="recovery" type="checkbox" value="true" /> Usar un código de recuperación</label>
+        <button type="submit">Verificar acceso</button>
+    </form>
+    <a href="/login">Volver al acceso</a>
+</section>
+@code {
+    [SupplyParameterFromQuery] public bool Failed { get; set; }
+
+    protected override void OnInitialized()
+    {
+        if (!Mfa.Required) Navigation.NavigateTo("/login", replace: true);
+    }
+}
