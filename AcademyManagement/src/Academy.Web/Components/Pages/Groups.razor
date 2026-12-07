@@ -6,11 +6,16 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
+@using MudBlazor
 @inject AcademyStore Store
 
 <PageTitle>Grupos y aulas</PageTitle>
-<ViewHeading Title="Grupos y aulas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
-<a href="@($"/academy/{AcademyId}/schedules")" data-enhance-nav="false">Franjas semanales</a>
+<ViewHeading Title="Grupos y aulas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
+    <MudButton Href="@($"/academy/{AcademyId}/schedules")" Variant="Variant.Filled" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.CalendarViewWeek" data-enhance-nav="false">
+        Franjas semanales
+    </MudButton>
+</ViewHeading>
 <p role="status">@message</p>
 @if (reviewRequired)
 {

@@ -19,11 +19,12 @@
         <label>Buscar por nombre<input type="search" @bind="search" /></label>
         <button disabled="@loading" @onclick="Search">Buscar</button>
     </div>
-    <RecordsTable TItem="TeacherRow" Label="Profesores" Columns="@(new[] { "Profesor", "Contacto", "Estado", "Cuenta" })"
+    <RecordsTable TItem="TeacherRow" Label="Profesores" Columns="@(new[] { "Profesor", "Correo electrónico", "Teléfono", "Estado", "Cuenta" })"
                   Items="teachers" EmptyText="No hay profesores que coincidan.">
         <Row Context="teacher">
             <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}")" data-enhance-nav="false">@teacher.Name</a></td>
-            <td>@teacher.Email @teacher.Phone</td>
+            <td>@(string.IsNullOrWhiteSpace(teacher.Email) ? "—" : teacher.Email)</td>
+            <td>@(string.IsNullOrWhiteSpace(teacher.Phone) ? "—" : teacher.Phone)</td>
             <td><span class="status-chip">@(teacher.IsActive ? "Activo" : "Inactivo")</span></td>
             <td><TeacherAccessLabel Status="@teacher.Access" /></td>
         </Row>

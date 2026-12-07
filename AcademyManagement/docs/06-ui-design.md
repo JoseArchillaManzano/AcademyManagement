@@ -89,6 +89,14 @@ El propietario abre «Cierre mensual» desde el menú económico. La vista propo
 ## Interacciones generales
 Confirmación de acciones económicas, aviso de cambios no guardados, errores de validación cercanos a campo, reintento seguro, estado de reconexión Blazor y formularios que no dupliquen operaciones. Tablas paginadas, scroll horizontal o tarjetas en móvil. Calendario muestra solapes y plazas libres. Dashboard distingue ingresos previstos de caja y resultado antes de impuestos. Mockups son guías, no diseños pixel-perfect ni componentes ya implementados.
 
+## Grupos y aulas
+
+La cabecera ofrece «Franjas semanales» como acción principal, acompañada por un icono de calendario. El acceso abre la pantalla de horarios recurrentes.
+
+## Profesores y catálogos
+
+El listado de profesores separa el correo electrónico y el teléfono. Catálogos mantiene los formularios de alta de entradas. La edición de una entrada tiene su propia pantalla y vuelve a Catálogos al guardar. Desde cada servicio se accede a su historial de tarifas. Crear, editar y confirmar la retirada sustituyen temporalmente el listado y vuelven a él tras guardar. Los mensajes de validación quedan junto al formulario abierto. Las tarifas retiradas conservan un historial separado y las que afectan a cuotas emitidas muestran el estado histórico.
+
 ## Aplicación de los prototipos
 
 La referencia visual está en [Layouts/README.md](Layouts/README.md). Cada incremento adapta las pantallas de su fase usando los casos de uso y los permisos vigentes. El tema compartido está en `AcademyTheme.cs`. El menú se construye a partir del acceso del usuario en la academia seleccionada. A partir de 701 px se muestra el panel lateral. En móvil se abre desde la barra superior y el profesor dispone también de accesos inferiores a Mi jornada, Mi horario y Mis alumnos.
