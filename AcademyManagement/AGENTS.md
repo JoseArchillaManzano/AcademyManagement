@@ -13,6 +13,14 @@ Leer README.md y docs/ antes de implementar. Las reglas con identificadores de d
 - No hacer cobros, reservas ni generación de cuotas mediante check-then-insert sin protección concurrente. Usar restricciones únicas, transacciones y bloqueos/reintentos cuando proceda.
 - No guardar secretos, datos reales de menores ni credenciales en Git. No registrar información personal innecesaria en logs. Migraciones revisables; nunca borrar DB ni ejecutar migraciones destructivas en producción sin autorización.
 
+## Control de versiones
+- Antes de empezar una funcionalidad, comprobar el estado del repositorio y la rama activa con `git status --short --branch`. Revisar los cambios locales antes de crear o cambiar de rama.
+- Reservar `main` para versiones estables y verificadas y `develop` para integrar trabajo en desarrollo. Usar `feature/*` para nuevas funcionalidades y `fix/*` para correcciones.
+- Preparar commits pequeños y coherentes con mensajes descriptivos en inglés según Conventional Commits. Revisar el contenido preparado antes de confirmar cada commit.
+- Excluir del repositorio credenciales, secretos, información personal y copias de bases de datos.
+- Compilar, ejecutar las pruebas correspondientes y actualizar la documentación y los ADR afectados antes de dar por completada una funcionalidad.
+- Requerir autorización explícita para hacer push o merge a `main`. El force push está prohibido.
+
 ## Flujo de trabajo
 1. Leer documentación y código relevante; identificar fase y reglas afectadas.
 2. Presentar plan y supuestos; pedir decisión si una regla pendiente afecta a dinero o permisos. Esperar aprobación de fase.
