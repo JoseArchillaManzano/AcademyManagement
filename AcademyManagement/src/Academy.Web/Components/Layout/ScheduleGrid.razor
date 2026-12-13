@@ -1,0 +1,95 @@
+@using Academy.Infrastructure.Persistence
+@using System.Globalization
+
+<div class="planner-scroll" tabindex="0" role="region" aria-label="@Label">
+    <div class="planner-grid" style="@GridStyle">
+        <div class="planner-corner">Hora</div>
+        @foreach (var entry in columns)
+        {
+            <div class="planner-head">@entry.Column.Label</div>
+        }
+        <div class="planner-axis">
+            @foreach (var tick in ticks)
+            {
+                <span class="planner-time" style="@($"top:{Pixels(tick - first)}")">@Clock(tick)</span>
+            }
+        </div>
+        @foreach (var entry in columns)
+        {
+            <div class="planner-day">
+                @foreach (var tick in ticks)
+                {
+                    @if (tick % 60 == 0)
+                    {
+                        <div class="planner-hour" style="@($"top:{Pixels(tick - first)}")" aria-hidden="true"></div>
+                    }
+                    @if (CanCreate && !entry.Items.Any(x => Minutes(x.Row.Start) < tick + 30 && Minutes(x.Row.End) > tick))
+                    {
+                        <button class="planner-opening" type="button" tabindex="-1"
+                            aria-label="@($"Nueva franja, {entry.Column.Label} a las {Clock(tick)}")"
+                            style="@($"top:{Pixels(tick - first)}")"
+                            @onclick="() => OpenSlot.InvokeAsync(new ScheduleOpening(entry.Column, TimeOnly.FromTimeSpan(TimeSpan.FromMinutes(tick))))"></button>
+                    }
+                }
+                @foreach (var placement in entry.Items)
+                {
+                    var item = placement.Row;
+                    <button class="planner-slot" type="button" @key="item.Id" aria-label="@Description(item)"
+                            style="@SlotStyle(placement)" @onclick="() => SelectSlot.InvokeAsync(item)">
+                        <strong>@item.Group</strong>
+                        <span>@item.Start.ToString("HH:mm")–@item.End.ToString("HH:mm")</span>
+                        <span>@item.Teacher</span>
+                        <span>@(item.Room ?? "Sin aula") · @item.Capacity plazas</span>
+                    </button>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    private static readonly string[] Accents = ["#245cb6", "#087276", "#8147a8", "#955020", "#436519", "#a1335a", "#374588", "#176449", "#a13232", "#786020", "#455b6d", "#8d3b80"];
+    private static readonly string[] Tints = ["#e7f0ff", "#e0f5f2", "#f2e8fb", "#f9eddf", "#eaf2dc", "#f9e7ef", "#ebedfd", "#e0f3e8", "#fce9e7", "#faf1d5", "#e5f0f3", "#f8e9f6"];
+    [Parameter, EditorRequired] public IReadOnlyList<ScheduleColumn> Columns { get; set; } = [];
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public bool CanCreate { get; set; }
+    [Parameter] public EventCallback<ScheduleRow> SelectSlot { get; set; }
+    [Parameter] public EventCallback<ScheduleOpening> OpenSlot { get; set; }
+
+    private sealed record ColumnLayout(ScheduleColumn Column, IReadOnlyList<SchedulePlacement> Items, int Minimum);
+    private ColumnLayout[] columns = [];
+    private int[] ticks = [];
+    private int first, last;
+
+    private string GridStyle => $"--grid-width:{columns.Sum(x => x.Minimum) + 60}px;--grid-height:{Pixels(last - first)};" +
+        $"--planner-columns:{string.Join(" ", columns.Select(c => $"minmax({c.Minimum}px,1fr)"))}";
+
+    protected override void OnParametersSet()
+    {
+        columns = Columns.Select(column =>
+        {
+            var items = SchedulePlannerLayout.Arrange(column.Rows);
+            return new ColumnLayout(column, items, Math.Max(138, items.Select(p => p.LaneCount).DefaultIfEmpty(1).Max() * 101));
+        }).ToArray();
+        var rows = Columns.SelectMany(c => c.Rows).ToArray();
+        first = rows.Length == 0 ? 900 : Math.Max(0, (int)Minutes(rows.Min(x => x.Start)) / 60 * 60 - 30);
+        last = rows.Length == 0 ? 1200 : Math.Min(1440, (int)Math.Ceiling(Minutes(rows.Max(x => x.End)) / 60) * 60 + 30);
+        ticks = Enumerable.Range(0, (last - first) / 30).Select(i => first + 30 * i).ToArray();
+    }
+
+    private string SlotStyle(SchedulePlacement p)
+    {
+        var color = p.Row.TeacherId.ToByteArray().Aggregate(0, (hash, value) => (hash * 31 + value) % Accents.Length);
+        var left = Percent(100d * p.Lane / p.LaneCount);
+        var width = Percent(100d / p.LaneCount);
+        return $"top:{Pixels(Minutes(p.Row.Start) - first, 1)};height:{Pixels(Minutes(p.Row.End) - Minutes(p.Row.Start), -2)};" +
+            $"left:calc({left} + 2px);width:calc({width} - 4px);--slot-accent:{Accents[color]};--slot-tint:{Tints[color]}";
+    }
+
+    private static double Minutes(TimeOnly time) => time.ToTimeSpan().TotalMinutes;
+    private static string Pixels(double minutes, int offset = 0) => Math.Max(0, minutes * 1.2 + offset).ToString("0.##", CultureInfo.InvariantCulture) + "px";
+    private static string Percent(double value) => value.ToString("0.####", CultureInfo.InvariantCulture) + "%";
+    private static string Clock(int minute) => $"{minute / 60:00}:{minute % 60:00}";
+    private static string Description(ScheduleRow row) =>
+        $"{row.Group}, {SchedulePlannerLayout.DayName(row.Day)}, {row.Start:HH:mm} a {row.End:HH:mm}, {row.Teacher}, {row.Room ?? "sin aula"}, {row.Capacity} plazas";
+}

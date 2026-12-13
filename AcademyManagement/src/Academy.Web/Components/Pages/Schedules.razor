@@ -6,138 +6,391 @@
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
 @inject AcademyStore Store
+@inject IJSRuntime JS
+@implements IAsyncDisposable
 
-<PageTitle>Franjas semanales</PageTitle>
-<ViewHeading Title="Franjas semanales" BackHref="@($"/academy/{AcademyId}/groups")" BackText="Volver a grupos y aulas" />
-<p role="status">@message</p>
+<PageTitle>Horario semanal</PageTitle>
+<ViewHeading Title="Horario semanal" BackHref="@($"/academy/{AcademyId}/groups")" BackText="Volver a grupos y aulas">
+    @if (overview is { Groups.Count: > 0, Teachers.Count: > 0 })
+    {
+        <button type="button" class="primary-action" disabled="@busy" @onclick="() => NewSlot(null)">Nueva franja</button>
+    }
+</ViewHeading>
+<p class="schedule-help">Consulta el horario semanal recurrente. Las sesiones de fechas concretas se gestionan en el calendario de clases.</p>
+@if (message.Length > 0)
+{
+    <p role="status">@message</p>
+}
 @if (overview is { } view)
 {
-    <RecordsTable TItem="ScheduleRow" Label="Franjas semanales" Columns="@(new[] { "Grupo", "Horario", "Profesor y aula", "Vigencia", "Acciones" })"
-                  Items="view.Schedules" EmptyText="Todavía no hay franjas semanales." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")">
-        <Row Context="slot">
-            <td><strong>@slot.Group</strong></td>
-            <td>@DayName(slot.Day) @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</td>
-            <td>@slot.Teacher<div>@(slot.Room ?? "Sin aula") · @slot.Capacity plazas</div></td>
-            <td>@slot.From.ToString("dd/MM/yyyy") – @(slot.To?.ToString("dd/MM/yyyy") ?? "sin fecha de fin")</td>
-            <td>@if (slot.To == null || slot.To > view.Today)
-                            {
-                                <button disabled="@busy" aria-label="@($"Cambiar franja de {slot.Group}, {DayName(slot.Day)} a las {slot.Start.ToString("HH:mm")}")"
-                                        @onclick="() => Edit(slot, view.Today)">Cambiar franja</button>
-                            }</td>
-        </Row>
-    </RecordsTable>
+    <section class="planner-controls" aria-label="Opciones de planificación">
+        <div class="planner-views" role="group" aria-label="Vista">
+            @foreach (var option in Views)
+            {
+                <button type="button" aria-pressed="@(activeView == option.View ? "true" : "false")"
+                        @onclick="() => activeView = option.View">@option.Label</button>
+            }
+        </div>
+        <div class="planner-filters">
+            <label>Fecha de referencia<input type="date" @bind="reference" /></label>
+            <label>Filtrar por profesor
+                <select @bind="teacherFilter">
+                    <option value="">Todos los profesores</option>
+                    @foreach (var item in TeacherOptions) { <option value="@item.Id">@item.Name</option> }
+                </select>
+            </label>
+            <label>Filtrar por grupo
+                <select @bind="groupFilter">
+                    <option value="">Todos los grupos</option>
+                    @foreach (var item in GroupOptions) { <option value="@item.Id">@item.Name</option> }
+                </select>
+            </label>
+            <label>Filtrar por aula
+                <select @bind="roomFilter">
+                    <option value="">Todas las aulas</option>
+                    <option value="none">Sin aula</option>
+                    @foreach (var item in RoomOptions) { <option value="@item.Id">@item.Name</option> }
+                </select>
+            </label>
+        </div>
+        @if (activeView == PlannerView.List)
+        {
+            <label class="planner-toggle"><input type="checkbox" @bind="allDates" /> Incluir otras vigencias</label>
+        }
+        else
+        {
+            <div class="@(activeView == PlannerView.Week ? "planner-mobile" : null)">
+                <label>Día mostrado
+                    <select @bind="shownDay">
+                        @foreach (var value in Days) { <option value="@value">@DayName(value)</option> }
+                    </select>
+                </label>
+            </div>
+            @if (activeView == PlannerView.Week)
+            {
+                <label class="planner-toggle planner-desktop"><input type="checkbox" @bind="weekend" /> Mostrar fin de semana</label>
+            }
+        }
+    </section>
     @if (view.Groups.Count == 0 || view.Teachers.Count == 0)
     {
         <p>Para crear una franja necesitas un grupo y un profesor activos.</p>
     }
+    var rows = FilteredRows(view);
+    if (activeView == PlannerView.List)
+    {
+        <RecordsTable TItem="ScheduleRow" Label="Horario semanal" Columns="@(new[] { "Grupo", "Horario", "Profesor y aula", "Vigencia", "Acciones" })"
+                      Items="rows" EmptyText="No hay franjas que coincidan con los filtros." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")">
+            <Row Context="slot">
+                <td><strong>@slot.Group</strong></td>
+                <td>@DayName(slot.Day) @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</td>
+                <td>@slot.Teacher<div>@(slot.Room ?? "Sin aula") · @slot.Capacity plazas</div></td>
+                <td>@Vigency(slot)<div>@VigencyStatus(slot)</div></td>
+                <td><button type="button" aria-label="@($"Ver detalles de {slot.Group}, {DayName(slot.Day)} a las {slot.Start:HH:mm}")"
+                            @onclick="() => SelectSlot(slot)">Ver detalles</button></td>
+            </Row>
+        </RecordsTable>
+    }
+    else if (activeView == PlannerView.Week)
+    {
+        <div class="planner-desktop">
+            <ScheduleGrid Columns="@WeekColumns(rows, Days.Take(weekend ? 7 : 5))" Label="Calendario semanal"
+                          CanCreate="@CanCreate" SelectSlot="SelectSlot" OpenSlot="OpenSlot" />
+        </div>
+        <div class="planner-mobile">
+            <ScheduleGrid Columns="@WeekColumns(rows, [shownDay])" Label="Horario recurrente del día"
+                          CanCreate="@CanCreate" SelectSlot="SelectSlot" OpenSlot="OpenSlot" />
+        </div>
+    }
     else
     {
-        <fieldset disabled="@busy">
-            <legend>@(editing == null ? "Nueva franja semanal" : "Cambiar franja semanal")</legend>
-            <div class="validated-field">
-                <label>Grupo
-                <select aria-label="Grupo" disabled="@(editing != null)" @attributes="fieldErrors.Attributes(nameof(group))" @bind="group" @bind:after="() => fieldErrors.Clear(nameof(group))">
-                    <option value="">Selecciona un grupo</option>
-                    @foreach (var item in view.Groups) { <option value="@item.Id">@item.Name</option> }
-                </select>
-            </label>
-                <FieldError Errors="fieldErrors" Field="@nameof(group)" />
-            </div>
-            <div class="validated-field">
-                <label>Profesor
-                <select aria-label="Profesor" @attributes="fieldErrors.Attributes(nameof(teacher))" @bind="teacher" @bind:after="() => fieldErrors.Clear(nameof(teacher))">
-                    <option value="">Selecciona un profesor</option>
-                    @foreach (var item in view.Teachers) { <option value="@item.Id">@item.Name</option> }
-                </select>
-            </label>
-                <FieldError Errors="fieldErrors" Field="@nameof(teacher)" />
-            </div>
-            <div class="validated-field">
-                <label>Aula (opcional)
-                <select @attributes="fieldErrors.Attributes(nameof(room))" @bind="room" @bind:after="() => fieldErrors.Clear(nameof(room))">
-                    <option value="">Sin aula</option>
-                    @foreach (var item in view.Rooms) { <option value="@item.Id">@item.Name (@item.Capacity plazas)</option> }
-                </select>
-            </label>
-                <FieldError Errors="fieldErrors" Field="@nameof(room)" />
-            </div>
-            <label>Día de la semana
-                <select @bind="day">
-                    @foreach (var value in Days) { <option value="@value">@DayName(value)</option> }
-                </select>
-            </label>
-            <div class="validated-field">
-                <label>Hora de inicio<input type="time" @attributes="fieldErrors.Attributes(nameof(start))" @bind="start" @bind:after="() => fieldErrors.Clear(nameof(start))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(start)" />
-            </div>
-            <div class="validated-field">
-                <label>Hora de fin<input type="time" @attributes="fieldErrors.Attributes(nameof(end))" @bind="end" @bind:after="() => fieldErrors.Clear(nameof(end))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(end)" />
-            </div>
-            <div class="validated-field">
-                <label>Plazas de la franja<input type="number" min="1" @attributes="fieldErrors.Attributes(nameof(capacity))" @bind="capacity" @bind:after="() => fieldErrors.Clear(nameof(capacity))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(capacity)" />
-            </div>
-            @if (editing is { } original)
-            {
-                <div class="validated-field">
-                    <label>Fecha efectiva del cambio<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
-                </div>
-                <p>La franja original conserva las clases anteriores a esta fecha. El nuevo tramo mantiene la fecha de fin original.</p>
-                <button @onclick="ClearEdit">Cancelar cambio</button>
-                <button class="primary-action" @onclick="Save">Guardar cambio</button>
-            }
-            else
-            {
-                <div class="validated-field">
-                    <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(from)" />
-                </div>
-                <div class="validated-field">
-                    <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(to)" />
-                </div>
-                <button class="primary-action" @onclick="Save">Crear franja</button>
-            }
-        </fieldset>
+        var columns = ResourceColumns(rows);
+        if (columns.Length == 0)
+        {
+            <p>No hay recursos que coincidan con los filtros.</p>
+        }
+        else
+        {
+            <ScheduleGrid Columns="columns" Label="@(activeView == PlannerView.Room ? "Horario por aulas" : "Horario por profesores")"
+                          CanCreate="@CanCreate" SelectSlot="SelectSlot" OpenSlot="OpenSlot" />
+        }
     }
 }
 else if (message.Length == 0)
 {
     <p role="status">Cargando franjas…</p>
+    <MudBlazor.MudProgressLinear Indeterminate="true" Color="MudBlazor.Color.Primary" />
 }
 
+<dialog @ref="dialog" class="schedule-dialog" aria-labelledby="schedule-dialog-title">
+    @if (overview is { } editorView)
+    {
+        <h2 id="schedule-dialog-title" tabindex="-1">@(editing ? "Cambiar franja semanal" : detail?.Group ?? "Nueva franja semanal")</h2>
+        @if (detail is { } slot && !editing)
+        {
+            <dl class="schedule-detail">
+                <dt>Horario</dt><dd>@DayName(slot.Day), @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</dd>
+                <dt>Profesor</dt><dd>@slot.Teacher</dd>
+                <dt>Aula</dt><dd>@(slot.Room ?? "Sin aula")</dd>
+                <dt>Capacidad</dt><dd>@slot.Capacity plazas</dd>
+                <dt>Vigencia</dt><dd>@Vigency(slot)</dd>
+            </dl>
+            <div class="schedule-actions">
+                <button type="button" @onclick="CloseDialog">Cerrar</button>
+                @if (slot.To == null || slot.To > editorView.Today)
+                {
+                    <button type="button" class="primary-action" @onclick="() => Edit(slot, editorView.Today)">Cambiar franja</button>
+                }
+            </div>
+        }
+        else
+        {
+            @if (editorMessage.Length > 0)
+            {
+                <p role="alert">@editorMessage</p>
+            }
+            <fieldset class="schedule-editor" disabled="@busy" aria-label="Datos de la franja">
+                <div class="validated-field">
+                    <label>Grupo
+                        <select aria-label="Grupo" disabled="@editing" @attributes="fieldErrors.Attributes(nameof(group))" @bind="group" @bind:after="() => fieldErrors.Clear(nameof(group))">
+                            <option value="">Selecciona un grupo</option>
+                            @foreach (var item in editorView.Groups) { <option value="@item.Id">@item.Name</option> }
+                        </select>
+                    </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(group)" />
+                </div>
+                <div class="validated-field">
+                    <label>Profesor
+                        <select aria-label="Profesor" @attributes="fieldErrors.Attributes(nameof(teacher))" @bind="teacher" @bind:after="() => fieldErrors.Clear(nameof(teacher))">
+                            <option value="">Selecciona un profesor</option>
+                            @foreach (var item in editorView.Teachers) { <option value="@item.Id">@item.Name</option> }
+                        </select>
+                    </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(teacher)" />
+                </div>
+                <div class="validated-field">
+                    <label>Aula (opcional)
+                        <select @attributes="fieldErrors.Attributes(nameof(room))" @bind="room" @bind:after="() => fieldErrors.Clear(nameof(room))">
+                            <option value="">Sin aula</option>
+                            @foreach (var item in editorView.Rooms) { <option value="@item.Id">@item.Name (@item.Capacity plazas)</option> }
+                        </select>
+                    </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(room)" />
+                </div>
+
+                @if (editing)
+                {
+                    <label>Día de la semana
+                        <select @bind="day">
+                            @foreach (var value in Days) { <option value="@value">@DayName(value)</option> }
+                        </select>
+                    </label>
+                }
+                else
+                {
+                    <fieldset class="schedule-days">
+                        <legend>Días de la semana</legend>
+                        <div>
+                            @foreach (var value in Days)
+                            {
+                                <label><input type="checkbox" checked="@selectedDays.Contains(value)"
+                                    @onchange="args => SetDay(value, args.Value is true)" /> @DayName(value)</label>
+                            }
+                        </div>
+                        <FieldError Errors="fieldErrors" Field="@nameof(selectedDays)" />
+                    </fieldset>
+                }
+                <div class="validated-field">
+                    <label>Hora de inicio<input type="time" @attributes="fieldErrors.Attributes(nameof(start))" @bind="start" @bind:after="() => fieldErrors.Clear(nameof(start))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(start)" />
+                </div>
+                <div class="validated-field">
+                    <label>Hora de fin<input type="time" @attributes="fieldErrors.Attributes(nameof(end))" @bind="end" @bind:after="() => fieldErrors.Clear(nameof(end))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(end)" />
+                </div>
+                <div class="validated-field">
+                    <label>Plazas de la franja<input type="number" min="1" @attributes="fieldErrors.Attributes(nameof(capacity))" @bind="capacity" @bind:after="() => fieldErrors.Clear(nameof(capacity))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(capacity)" />
+                </div>
+                @if (editing)
+                {
+                    <div class="validated-field">
+                        <label>Fecha efectiva del cambio<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                    </div>
+
+                    <p>La franja original conserva las clases anteriores a esta fecha. El nuevo tramo mantiene la fecha de fin original.</p>
+                }
+                else
+                {
+                    <div class="validated-field">
+                        <label>Válida desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from" @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Válida hasta (fecha exclusiva, opcional)<input type="date" @attributes="fieldErrors.Attributes(nameof(to))" @bind="to" @bind:after="() => fieldErrors.Clear(nameof(to))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(to)" />
+                    </div>
+                    @if (selectedDays.Count > 0)
+                    {
+                        <p class="schedule-summary">Se @(selectedDays.Count == 1 ? "creará 1 franja" : $"crearán {selectedDays.Count} franjas"): @string.Join(", ", Days.Where(selectedDays.Contains).Select(DayName)), de @start?.ToString("HH:mm") a @end?.ToString("HH:mm").</p>
+                    }
+                }
+                <div class="schedule-actions">
+                    <button type="button" @onclick="CloseDialog">Cancelar</button>
+                    <button type="button" class="primary-action" @onclick="Save">@(editing ? "Guardar cambio" : selectedDays.Count > 1 ? "Crear franjas" : "Crear franja")</button>
+                </div>
+            </fieldset>
+        }
+    }
+</dialog>
+
 @code {
-    private readonly FieldErrors fieldErrors = new();
+    private enum PlannerView { Week, Room, Teacher, List }
+
+    private static readonly (PlannerView View, string Label)[] Views =
+        [(PlannerView.Week, "Calendario semanal"), (PlannerView.Room, "Por aulas"),
+         (PlannerView.Teacher, "Por profesores"), (PlannerView.List, "Listado")];
+    private static IReadOnlyList<DayOfWeek> Days => SchedulePlannerLayout.Weekdays;
+
     [Parameter] public Guid AcademyId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly DayOfWeek[] Days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday,
-        DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
-    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+
+    private readonly FieldErrors fieldErrors = new();
+    private readonly HashSet<DayOfWeek> selectedDays = [];
     private SchedulesView? overview;
-    private string actor = "", message = "";
+    private PlannerView activeView;
+    private DayOfWeek shownDay = DayOfWeek.Monday;
+    private DateOnly? reference;
+    private Guid? teacherFilter, groupFilter;
+    private string? roomFilter;
+    private bool allDates, weekend;
+    private ElementReference dialog;
+    private IJSObjectReference? module;
+    private bool showDialog, busy, editing;
+    private ScheduleRow? detail;
+    private string actor = "", message = "", editorMessage = "";
     private Guid? group, teacher, room;
-    private DayOfWeek day = DayOfWeek.Monday;
+    private DayOfWeek day;
     private TimeOnly? start, end;
     private DateOnly? from, to;
     private int? capacity;
-    private bool busy;
-    private ScheduleRow? editing;
+
+    private bool CanCreate => overview is { Groups.Count: > 0, Teachers.Count: > 0 };
+    private IReadOnlyList<GroupOption> TeacherOptions => Options(overview!.Teachers, overview.Schedules.Select(s => new GroupOption(s.TeacherId, s.Teacher)));
+    private IReadOnlyList<GroupOption> GroupOptions => Options(overview!.Groups, overview.Schedules.Select(s => new GroupOption(s.GroupId, s.Group)));
+    private IReadOnlyList<GroupOption> RoomOptions => Options(overview!.Rooms.Select(r => new GroupOption(r.Id, r.Name)),
+        overview.Schedules.Where(s => s.RoomId.HasValue).Select(s => new GroupOption(s.RoomId!.Value, s.Room ?? "Aula")));
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
-        ClearEdit();
+        reference = null;
+        teacherFilter = groupFilter = null;
+        roomFilter = null;
+        message = "";
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        await Run(Load);
+        try
+        {
+            await Load();
+            reference = overview?.Today;
+        }
+        catch (UnauthorizedAccessException) { message = "Acceso denegado."; }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!showDialog) return;
+        showDialog = false;
+        module ??= await JS.InvokeAsync<IJSObjectReference>("import", "./schedule-planner.js");
+        await module.InvokeVoidAsync("showScheduleDialog", dialog);
     }
 
     private async Task Load() => overview = await Store.SchedulesAsync(actor, AcademyId, default);
 
+    private ScheduleRow[] FilteredRows(SchedulesView view) => view.Schedules.Where(slot =>
+        ((allDates && activeView == PlannerView.List) || SchedulePlannerLayout.IsEffective(slot, reference ?? view.Today)) &&
+        (teacherFilter == null || teacherFilter == slot.TeacherId) &&
+        (groupFilter == null || groupFilter == slot.GroupId) &&
+        MatchesRoom(slot.RoomId)).ToArray();
+
+    private bool MatchesRoom(Guid? id) => roomFilter switch
+    {
+        null or "" => true,
+        "none" => id == null,
+        _ => Guid.TryParse(roomFilter, out var selected) && selected == id
+    };
+
+    private static IReadOnlyList<GroupOption> Options(IEnumerable<GroupOption> current, IEnumerable<GroupOption> used) =>
+        current.Concat(used).DistinctBy(x => x.Id).OrderBy(x => x.Name).ThenBy(x => x.Id).ToArray();
+
+    private static ScheduleColumn[] WeekColumns(ScheduleRow[] rows, IEnumerable<DayOfWeek> days) =>
+        days.Select(value => new ScheduleColumn(DayName(value), value, rows.Where(s => s.Day == value).ToArray())).ToArray();
+
+    private ScheduleColumn[] ResourceColumns(ScheduleRow[] rows)
+    {
+        var daily = rows.Where(s => s.Day == shownDay);
+        if (activeView == PlannerView.Teacher)
+            return TeacherOptions.Where(t => teacherFilter == null || teacherFilter == t.Id)
+                .Select(t => new ScheduleColumn(t.Name, shownDay, daily.Where(s => s.TeacherId == t.Id).ToArray(), TeacherId: t.Id))
+                .ToArray();
+
+        var columns = RoomOptions.Where(r => MatchesRoom(r.Id))
+            .Select(r => new ScheduleColumn(r.Name, shownDay, daily.Where(s => s.RoomId == r.Id).ToArray(), RoomId: r.Id, UseRoom: true))
+            .ToList();
+        if (MatchesRoom(null))
+            columns.Add(new ScheduleColumn("Sin aula", shownDay, daily.Where(s => s.RoomId == null).ToArray(), UseRoom: true));
+        return columns.ToArray();
+    }
+
+    private string VigencyStatus(ScheduleRow row)
+    {
+        var date = reference ?? overview!.Today;
+        if (date < row.From) return "Programada";
+        return SchedulePlannerLayout.IsEffective(row, date) ? "Vigente" : "Histórica";
+    }
+
+    private static string Vigency(ScheduleRow slot) => $"{slot.From:dd/MM/yyyy} – {(slot.To is { } until ? $"{until:dd/MM/yyyy} (excluida)" : "sin fecha de fin")}";
+    private static string DayName(DayOfWeek value) => SchedulePlannerLayout.DayName(value);
+
+    private void OpenSlot(ScheduleOpening opening) => NewSlot(opening);
+
+    private void NewSlot(ScheduleOpening? opening)
+    {
+        if (busy || overview is not { } view || !CanCreate) return;
+        ResetEditor();
+        detail = null;
+        editing = false;
+        group = view.Groups.Any(g => g.Id == groupFilter) ? groupFilter : null;
+        var preferredTeacher = opening?.Column.TeacherId ?? teacherFilter;
+        teacher = view.Teachers.Any(t => t.Id == preferredTeacher) ? preferredTeacher : null;
+        var preferredRoom = opening is { Column.UseRoom: true } resource
+            ? resource.Column.RoomId
+            : Guid.TryParse(roomFilter, out var selectedRoom) ? selectedRoom : (Guid?)null;
+        room = view.Rooms.Any(r => r.Id == preferredRoom) ? preferredRoom : null;
+        selectedDays.Clear();
+        selectedDays.Add(opening?.Column.Day ?? shownDay);
+        var starts = opening?.Start ?? new TimeOnly(16, 0);
+        start = starts;
+        end = starts.Hour == 23 ? new TimeOnly(23, 59) : starts.AddHours(1);
+        from = reference ?? view.Today;
+        to = null;
+        capacity = null;
+        showDialog = true;
+    }
+
+    private void SelectSlot(ScheduleRow row)
+    {
+        ResetEditor();
+        detail = row;
+        editing = false;
+        showDialog = true;
+    }
+
     private void Edit(ScheduleRow row, DateOnly today)
     {
-        editing = row;
+        ResetEditor();
+        editing = true;
         group = row.GroupId;
         teacher = row.TeacherId;
         room = row.RoomId;
@@ -147,74 +400,101 @@ else if (message.Length == 0)
         capacity = row.Capacity;
         from = row.From > today ? row.From : null;
         to = row.To;
-        message = "";
+        showDialog = true;
     }
 
-    private void ClearEdit()
+    private void SetDay(DayOfWeek value, bool selected)
     {
-        editing = null;
-        group = teacher = room = null;
-        day = DayOfWeek.Monday;
-        start = end = null;
-        from = to = null;
-        capacity = null;
+        if (selected) selectedDays.Add(value);
+        else selectedDays.Remove(value);
+        fieldErrors.Clear(nameof(selectedDays));
     }
 
-    private Task Save() => Run(async () =>
+    private void ResetEditor()
     {
-        if (group is null) fieldErrors.Add(nameof(group), "Selecciona un grupo.");
-        if (teacher is null) fieldErrors.Add(nameof(teacher), "Selecciona un profesor.");
-        if (capacity is null or <= 0) fieldErrors.Add(nameof(capacity), "Indica al menos una plaza.");
-        if (start is null) fieldErrors.Add(nameof(start), "Indica la hora de inicio.");
-        if (end is null || end <= start) fieldErrors.Add(nameof(end), "Indica una hora de fin posterior al inicio.");
-        if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio o de cambio.");
-        if (editing is null && to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
-        if (fieldErrors.Any || group is not Guid groupId || teacher is not Guid teacherId || capacity is not int places ||
-            start is not TimeOnly starts || end is not TimeOnly ends || from is not DateOnly firstDay) return;
+        fieldErrors.Clear();
+        editorMessage = "";
+    }
 
-        var input = new ScheduleInput(groupId, teacherId, room, day, starts, ends, places, firstDay, to);
-        if (editing is { } row)
-        {
-            await Store.ChangeScheduleAsync(actor, AcademyId, row.Id, row.Version, input, default);
-            ClearEdit();
-            message = "Cambio de franja guardado.";
-        }
-        else
-        {
-            await Store.AddScheduleAsync(actor, AcademyId, input, default);
-            message = "Franja creada.";
-        }
-        await Load();
-    });
+    private async Task CloseDialog()
+    {
+        if (module != null) await module.InvokeVoidAsync("closeScheduleDialog", dialog);
+    }
 
-    private async Task Run(Func<Task> action)
+    private async Task Save()
     {
         if (busy) return;
         busy = true;
-        fieldErrors.Clear();
-        message = "";
-        try { await action(); }
-        catch (FinancialPeriodClosedException ex) { message = ex.Message; }
-        catch (TeacherSettlementException ex) { message = ex.Message; }
-        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        ResetEditor();
+        try
+        {
+            if (group is null) fieldErrors.Add(nameof(group), "Selecciona un grupo.");
+            if (teacher is null) fieldErrors.Add(nameof(teacher), "Selecciona un profesor.");
+            if (capacity is null or <= 0) fieldErrors.Add(nameof(capacity), "Indica al menos una plaza.");
+            if (start is null) fieldErrors.Add(nameof(start), "Indica la hora de inicio.");
+            if (end is null || end <= start) fieldErrors.Add(nameof(end), "Indica una hora de fin posterior al inicio.");
+            if (from is null) fieldErrors.Add(nameof(from), "Indica la fecha de inicio o de cambio.");
+            if (!editing && to <= from) fieldErrors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+            if (!editing && selectedDays.Count == 0) fieldErrors.Add(nameof(selectedDays), "Selecciona al menos un día.");
+            if (fieldErrors.Any || group is not Guid groupId || teacher is not Guid teacherId || capacity is not int places ||
+                start is not TimeOnly starts || end is not TimeOnly ends || from is not DateOnly firstDay)
+            {
+                editorMessage = "Revisa los campos indicados.";
+                return;
+            }
+
+            var input = new ScheduleInput(groupId, teacherId, room, day, starts, ends, places, firstDay, to);
+            if (editing && detail is { } row)
+            {
+                await Store.ChangeScheduleAsync(actor, AcademyId, row.Id, row.Version, input, default);
+                message = "Cambio de franja guardado.";
+            }
+            else
+            {
+                var created = await Store.AddSchedulesAsync(actor, AcademyId, input, Days.Where(selectedDays.Contains).ToArray(), default);
+                message = created.Count == 1 ? "Franja creada." : $"{created.Count} franjas creadas.";
+            }
+            await CloseDialog();
+            await Load();
+        }
+        catch (FinancialPeriodClosedException ex) { editorMessage = ex.Message; }
+        catch (TeacherSettlementException ex) { editorMessage = ex.Message; }
+        catch (UnauthorizedAccessException)
+        {
+            await CloseDialog();
+            overview = null;
+            message = "Acceso denegado.";
+        }
         catch (ScheduleConflictException conflict)
         {
             if (conflict.TeacherConflict) fieldErrors.Add(nameof(teacher), "El profesor ya tiene otra franja en ese horario.");
             else fieldErrors.Add(nameof(room), "El aula ya está ocupada en ese horario.");
+            editorMessage = !editing && selectedDays.Count > 1 && conflict.Day is { } conflictDay
+                ? $"Hay un conflicto el {DayName(conflictDay)}. No se ha creado ninguna franja."
+                : "Revisa el recurso indicado.";
         }
-        catch (EnrollmentValidationException ex) { message = ex.Message; }
-        catch (ScheduleEffectiveDateException) { fieldErrors.Add(nameof(from), "Elige una fecha efectiva dentro de la vigencia de la franja. Las clases que ya han empezado se conservan."); }
-        catch (RecoveryBookingException ex) { message = ex.Message; }
-        catch (ArgumentException) { message = "Revisa las fechas, las horas y que las plazas no superen la capacidad del aula."; }
+        catch (EnrollmentValidationException ex) { editorMessage = ex.Message; }
+        catch (ScheduleEffectiveDateException)
+        {
+            fieldErrors.Add(nameof(from), "Elige una fecha efectiva dentro de la vigencia de la franja. Las clases que ya han empezado se conservan.");
+            editorMessage = "Revisa la fecha efectiva.";
+        }
+        catch (RecoveryBookingException ex) { editorMessage = ex.Message; }
+        catch (ArgumentException) { editorMessage = "Revisa las fechas, las horas y que las plazas no superen la capacidad del aula."; }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "40001" } ||
             ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
         {
-            ClearEdit();
+            await CloseDialog();
             await Load();
             message = "Otro cambio se guardó al mismo tiempo. Revisa las franjas e inténtalo de nuevo.";
         }
         finally { busy = false; }
     }
 
-    private static string DayName(DayOfWeek value) => Spanish.DateTimeFormat.GetDayName(value);
+    public async ValueTask DisposeAsync()
+    {
+        if (module == null) return;
+        try { await module.DisposeAsync(); }
+        catch (JSDisconnectedException) { }
+    }
 }

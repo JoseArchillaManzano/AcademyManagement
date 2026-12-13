@@ -9,7 +9,7 @@ a { color: var(--mud-palette-primary); }
 .skip-link:focus { transform: none; }
 .academy-shell { --rail: 244px; min-height: 100dvh; padding-inline-start: var(--rail); }
 .teacher-shell { --mud-palette-drawer-background: #18354a; }
-.academy-sidebar.mud-drawer { width: var(--rail); overflow-y: auto; }
+.academy-sidebar.mud-drawer { width: var(--rail); max-width: var(--rail); overflow-y: auto; }
 .academy-menu { padding: 24px 16px; color: var(--mud-palette-drawer-text); }
 .academy-brand { display: inline-flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 750; letter-spacing: -.04em; }
 .brand-mark { background: #3574cf; color: white; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; }

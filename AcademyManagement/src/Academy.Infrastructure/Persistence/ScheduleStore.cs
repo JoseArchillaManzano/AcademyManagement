@@ -34,29 +34,45 @@ public sealed partial class AcademyStore
             return new SchedulesView(schedules, groups, teachers, rooms, DateOnly.FromDateTime(now));
         }, token);
 
-    public Task<Guid> AddScheduleAsync(string actor, Guid academy, ScheduleInput input, CancellationToken token) =>
-        WithTenantAccessAsync(actor, academy, ManageSchedules, true, async db =>
+    public async Task<Guid> AddScheduleAsync(string actor, Guid academy, ScheduleInput input, CancellationToken token) =>
+        (await AddSchedulesAsync(actor, academy, input, [input.Day], token)).Single();
+
+    public Task<IReadOnlyList<Guid>> AddSchedulesAsync(string actor, Guid academy, ScheduleInput template,
+        IReadOnlyCollection<DayOfWeek> days, CancellationToken token) =>
+        WithTenantAccessAsync<IReadOnlyList<Guid>>(actor, academy, ManageSchedules, true, async db =>
         {
-            await ValidateScheduleAsync(db, input, null, token);
+            if (days.Count is < 1 or > 7 || days.Distinct().Count() != days.Count)
+                throw new ArgumentException("Select distinct weekdays.");
+            var inputs = days.OrderBy(day => ((int)day + 6) % 7).Select(day => template with { Day = day }).ToArray();
+            foreach (var input in inputs)
+                await ValidateScheduleAsync(db, input, null, token);
+
             var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
             var (current, _) = MonthRange(today);
-            if (input.From < current)
+            if (template.From < current)
             {
-                var (first, _) = MonthRange(input.From);
-                for (var month = first; month < current && (input.To == null || month < input.To); month = month.AddMonths(1))
+                var (first, _) = MonthRange(template.From);
+                for (var month = first; month < current && (template.To == null || month < template.To); month = month.AddMonths(1))
                 {
-                    var firstDay = input.From > month ? input.From : month;
-                    var firstClass = firstDay.AddDays(((int)input.Day - (int)firstDay.DayOfWeek + 7) % 7);
-                    if (firstClass < month.AddMonths(1) && (input.To == null || firstClass < input.To))
+                    var firstDay = template.From > month ? template.From : month;
+                    var next = month.AddMonths(1);
+                    var last = template.To is DateOnly limit && limit < next ? limit : next;
+                    if (days.Any(day => ClassSchedule.OccursWithin(day, firstDay, last)))
                         await RequireOpenFinancialPeriodAsync(db, month, token);
                 }
             }
-            var schedule = new ClassSchedule { AcademyId = academy, ClassGroupId = input.GroupId };
-            ApplySchedule(schedule, input);
-            db.Add(schedule);
-            await AddGroupAuditAsync(db, actor, schedule.Id, "class_schedule.created", token);
+
+            var created = new List<Guid>(inputs.Length);
+            foreach (var input in inputs)
+            {
+                var schedule = new ClassSchedule { AcademyId = academy, ClassGroupId = input.GroupId };
+                ApplySchedule(schedule, input);
+                db.Add(schedule);
+                await AddGroupAuditAsync(db, actor, schedule.Id, "class_schedule.created", token);
+                created.Add(schedule.Id);
+            }
             await db.SaveChangesAsync(token);
-            return schedule.Id;
+            return created;
         }, token);
 
     public Task<Guid> ChangeScheduleAsync(string actor, Guid academy, Guid id, uint version, ScheduleInput input,
@@ -162,14 +178,15 @@ public sealed partial class AcademyStore
             var to = existing.ValidTo is DateOnly end && (input.To == null || end < input.To)
                 ? existing.ValidTo : input.To;
             if (ClassSchedule.OccursWithin(input.Day, from, to))
-                throw new ScheduleConflictException(existing.TeacherId == input.TeacherId);
+                throw new ScheduleConflictException(existing.TeacherId == input.TeacherId, input.Day);
         }
     }
 }
 
-public sealed class ScheduleConflictException(bool teacherConflict) : InvalidOperationException("Weekly schedule overlaps.")
+public sealed class ScheduleConflictException(bool teacherConflict, DayOfWeek? day = null) : InvalidOperationException("Weekly schedule overlaps.")
 {
     public bool TeacherConflict { get; } = teacherConflict;
+    public DayOfWeek? Day { get; } = day;
 }
 
 public sealed class ScheduleEffectiveDateException() : ArgumentException("Invalid effective date for the selected schedule.");

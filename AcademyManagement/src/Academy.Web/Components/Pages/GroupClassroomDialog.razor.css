@@ -1,0 +1,14 @@
+.entity-editor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; border: 0; padding: 0; margin: .75rem 0 0; min-width: 0; }
+.entity-editor label { display: grid; margin: 0; gap: .3rem; font-weight: 600; }
+.entity-editor input:not([type="checkbox"]), .entity-editor select { width: 100%; padding: 9px 11px; border: 1px solid #cdd7e3; border-radius: 7px; color: inherit; background: white; }
+.entity-editor [aria-invalid="true"] { border-color: var(--mud-palette-error); }
+.entity-editor fieldset { border: 1px solid var(--mud-palette-divider); border-radius: 8px; padding: .6rem .75rem; min-width: 0; }
+.entity-editor legend { font-weight: 650; }
+.entity-editor fieldset label, .entity-editor label:has(> input[type="checkbox"]) { display: flex; align-items: center; gap: .5rem; margin-block: .4rem; }
+.entity-editor p { color: var(--mud-palette-text-secondary); margin-bottom: .35rem; }
+.entity-editor .editor-review { grid-column: 1 / -1; }
+.classroom-editor { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 600px) {
+    .entity-editor { grid-template-columns: minmax(0, 1fr); }
+}
+.editor-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }

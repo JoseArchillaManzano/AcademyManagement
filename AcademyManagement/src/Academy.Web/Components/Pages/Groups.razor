@@ -1,270 +1,221 @@
 @page "/academy/{AcademyId:guid}/groups"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
-@using Academy.Domain.Academic
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
-@using Microsoft.EntityFrameworkCore
 @using MudBlazor
 @inject AcademyStore Store
+@inject IDialogService Dialogs
 
 <PageTitle>Grupos y aulas</PageTitle>
+<MudDialogProvider />
 <ViewHeading Title="Grupos y aulas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
-    <MudButton Href="@($"/academy/{AcademyId}/schedules")" Variant="Variant.Filled" Color="Color.Primary"
-               StartIcon="@Icons.Material.Filled.CalendarViewWeek" data-enhance-nav="false">
-        Franjas semanales
+    <MudButton Href="@($"/academy/{AcademyId}/schedules")" Variant="Variant.Outlined" Color="Color.Primary"
+               StartIcon="@Icons.Material.Filled.CalendarViewWeek" Style="text-transform: none" data-enhance-nav="false">
+        Horario semanal
     </MudButton>
 </ViewHeading>
-<p role="status">@message</p>
-@if (reviewRequired)
+@if (message.Length > 0)
 {
-    <label><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+    <p role="status">@message</p>
 }
 @if (overview is { } view)
 {
-    <h2>Grupos</h2>
-    <RecordsTable TItem="GroupRow" Label="Grupos" Columns="@(new[] { "Grupo", "Servicio", "Asignaturas y niveles", "Estado", "Ficha" })"
-                  Items="view.Groups" EmptyText="Todavía no hay grupos." SearchText="@(g => $"{g.Name} {g.Service}")">
-        <Row Context="group">
-            <td><strong>@group.Name</strong></td><td>@group.Service</td>
-            <td>
-                @if (group.Subjects.Count > 0) { <div>Asignaturas: @string.Join(", ", group.Subjects)</div> }
-                <div>Niveles: @(group.Levels.Count == 0 ? "Sin restricción explícita" : string.Join(", ", group.Levels))</div>
-            </td>
-            <td><span class="status-chip">@(group.IsActive ? "Activo" : "Inactivo")</span></td>
-            <td><button disabled="@busy" aria-label="@($"Editar grupo {group.Name}")" @onclick="() => EditGroup(group)">Editar</button></td>
-        </Row>
-    </RecordsTable>
-
-    @if (editingGroup == null && !view.Services.Any(x => x.IsActive))
-    {
-        <p>Para crear un grupo, primero añade un servicio educativo en <a href="@($"/academy/{AcademyId}/catalog")">Catálogos</a>.</p>
-    }
-    else
-    {
-        <fieldset disabled="@busy">
-            <legend>@(editingGroup == null ? "Nuevo grupo" : "Editar grupo")</legend>
-            <div class="validated-field">
-                <label>Nombre del grupo<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(groupName))" @bind="groupName" @bind:after="() => fieldErrors.Clear(nameof(groupName))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(groupName)" />
-            </div>
-            <div class="validated-field">
-                <label>Servicio educativo
-                <select @attributes="fieldErrors.Attributes(nameof(selectedService))" @bind="selectedService" @bind:after="() => fieldErrors.Clear(nameof(selectedService))">
-                    <option value="">Selecciona un servicio</option>
-                    @foreach (var service in view.Services.Where(x => x.IsActive || x.Id == editingGroup?.ServiceId))
+    <div class="groups-summary" role="group" aria-label="Resumen de la academia">
+        <span><strong>@view.Groups.Count(g => g.IsActive)</strong> grupos activos</span>
+        <span><strong>@view.Rooms.Count(r => r.IsActive)</strong> aulas activas</span>
+        <span><strong>@view.Rooms.Where(r => r.IsActive).Sum(r => (long)r.Capacity)</strong> plazas físicas</span>
+    </div>
+    <div class="groups-panel">
+        <MudTabs @bind-ActivePanelIndex="activePanel" KeepPanelsAlive="true" MinimumTabWidth="4rem"
+                 TabHeaderClass="group-tabs-header">
+            <Header>
+                <div class="entity-action">
+                    @if (activePanel == 0)
                     {
-                        <option value="@service.Id">@service.Name</option>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(dialogOpen || !view.Services.Any(x => x.IsActive))"
+                                   StartIcon="@Icons.Material.Filled.Add" OnClick="() => OpenEditor(false)">Nuevo grupo</MudButton>
                     }
-                </select>
-            </label>
-                <FieldError Errors="fieldErrors" Field="@nameof(selectedService)" />
-            </div>
-            @if (view.Subjects.Count > 0)
-            {
-                <fieldset>
-                    <legend>Asignaturas</legend>
-                    @foreach (var subject in view.Subjects.Where(x => x.IsActive || editingGroup?.SubjectIds.Contains(x.Id) == true))
+                    else
                     {
-                        <label><input type="checkbox" checked="@subjects.Contains(subject.Id)"
-                                      @onchange="args => Toggle(subjects, subject.Id, args)" /> @subject.Name</label>
+                        <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@dialogOpen"
+                                   StartIcon="@Icons.Material.Filled.Add" OnClick="() => OpenEditor(true)">Nueva aula</MudButton>
                     }
-                </fieldset>
-            }
-            @if (view.Levels.Count > 0)
-            {
-                <fieldset>
-                    <legend>Niveles</legend>
-                    <p>Deja la selección vacía si el grupo admite cualquier nivel.</p>
-                    @foreach (var level in view.Levels.Where(x => x.IsActive || editingGroup?.LevelIds.Contains(x.Id) == true))
-                    {
-                        <label><input type="checkbox" checked="@levels.Contains(level.Id)"
-                                      @onchange="args => Toggle(levels, level.Id, args)" /> @level.Name (@CategoryLabel(level.Category))</label>
-                    }
-                </fieldset>
-            }
-            @if (editingGroup != null)
-            {
-                <label><input type="checkbox" @bind="groupActive" /> Grupo activo</label>
-                <button @onclick="ClearGroup">Cancelar edición del grupo</button>
-            }
-            <button class="primary-action" @onclick="SaveGroup">@(editingGroup == null ? "Crear grupo" : "Guardar grupo")</button>
-        </fieldset>
-    }
-
-    <h2>Aulas</h2>
-    @if (view.Rooms.Count == 0) { <p>Todavía no hay aulas.</p> }
-    <ul>
-        @foreach (var room in view.Rooms)
-        {
-            <li><span>@room.Name · @room.Capacity plazas</span> · @(room.IsActive ? "Activa" : "Inactiva")
-                <button disabled="@busy" aria-label="@($"Editar aula {room.Name}")" @onclick="() => EditRoom(room)">Editar</button>
-            </li>
-        }
-    </ul>
-    <fieldset disabled="@busy">
-        <legend>@(editingRoom == null ? "Nueva aula" : "Editar aula")</legend>
-        <div class="validated-field">
-            <label>Nombre del aula<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(roomName))" @bind="roomName" @bind:after="() => fieldErrors.Clear(nameof(roomName))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(roomName)" />
-        </div>
-        <div class="validated-field">
-            <label>Capacidad del aula<input type="number" min="1" @attributes="fieldErrors.Attributes(nameof(roomCapacity))" @bind="roomCapacity" @bind:after="() => fieldErrors.Clear(nameof(roomCapacity))" @bind:event="oninput" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(roomCapacity)" />
-        </div>
-        @if (editingRoom != null)
-        {
-            <label><input type="checkbox" @bind="roomActive" /> Aula activa</label>
-            <button @onclick="ClearRoom">Cancelar edición del aula</button>
-        }
-        <button class="primary-action" @onclick="SaveRoom">@(editingRoom == null ? "Crear aula" : "Guardar aula")</button>
-    </fieldset>
+                </div>
+            </Header>
+            <ChildContent>
+                <MudTabPanel Text="Grupos">
+                    <div class="group-list">
+                        @if (!view.Services.Any(x => x.IsActive))
+                        {
+                            <p class="catalog-help">Para crear un grupo, activa o añade un servicio educativo en <a href="@($"/academy/{AcademyId}/catalog")">Catálogos</a>.</p>
+                        }
+                        <RecordsTable TItem="GroupRow" Label="Grupos" Columns="GroupColumns" Items="@VisibleGroups(view)"
+                                      SearchLabel="Buscar grupo" SearchText="@(g => g.Name)" ShowPaginationOptions="true"
+                                      SortBy="GroupSort" DefaultSortColumn="0" ResetPageToken="@($"{groupFilter}/{serviceFilter}")"
+                                      EmptyText="@(view.Groups.Count == 0 ? "Todavía no hay grupos." : "No hay grupos que coincidan con los filtros.")">
+                            <FilterContent>
+                                <label>Filtrar por servicio
+                                    <select @bind="serviceFilter">
+                                        <option value="">Todos los servicios</option>
+                                        @foreach (var service in view.Services)
+                                        {
+                                            <option value="@service.Id">@service.Name@(service.IsActive ? "" : " (inactivo)")</option>
+                                        }
+                                    </select>
+                                </label>
+                                <label>Estado de los grupos
+                                    <select @bind="groupFilter">
+                                        <option value="@StatusFilter.Active">Activos</option>
+                                        <option value="@StatusFilter.Inactive">Inactivos</option>
+                                        <option value="@StatusFilter.All">Todos</option>
+                                    </select>
+                                </label>
+                            </FilterContent>
+                            <Row Context="group">
+                                <td>
+                                    <strong>@group.Name</strong>
+                                    @if (group.Subjects.Count > 0)
+                                    {
+                                        <small class="group-meta">Asignaturas: @string.Join(", ", group.Subjects)</small>
+                                    }
+                                    <small class="group-meta">@(group.Levels.Count == 0 ? "Todos los niveles" : string.Join(", ", group.Levels))</small>
+                                    <small class="group-service-mobile">@group.Service</small>
+                                    <small class="group-schedule-mobile">@(group.WeeklySchedule.Count == 0 ? "Sin horario" : $"{Teachers(group)} · {Schedule(group)}")</small>
+                                </td>
+                                <td>@group.Service</td>
+                                <td>@Teachers(group)</td>
+                                <td>@Schedule(group)</td>
+                                <td>@group.EnrolledStudents</td>
+                                <td><span class="status-chip @(group.IsActive ? "entity-active" : "entity-inactive")">@(group.IsActive ? "Activo" : "Inactivo")</span></td>
+                                <td><button type="button" disabled="@dialogOpen" aria-label="@($"Editar grupo {group.Name}")"
+                                            @onclick="() => OpenEditor(false, group)">Editar</button></td>
+                            </Row>
+                        </RecordsTable>
+                    </div>
+                </MudTabPanel>
+                <MudTabPanel Text="Aulas">
+                    <div class="room-list">
+                        <RecordsTable TItem="ClassroomRow" Label="Aulas" Columns="RoomColumns" Items="@VisibleRooms(view)"
+                                      SearchLabel="Buscar aula" SearchText="@(r => r.Name)" ShowPaginationOptions="true"
+                                      SortBy="RoomSort" DefaultSortColumn="0" ResetPageToken="@roomFilter.ToString()"
+                                      EmptyText="@(view.Rooms.Count == 0 ? "Todavía no hay aulas." : "No hay aulas que coincidan con los filtros.")">
+                            <FilterContent>
+                                <label>Estado de las aulas
+                                    <select @bind="roomFilter">
+                                        <option value="@StatusFilter.Active">Activas</option>
+                                        <option value="@StatusFilter.Inactive">Inactivas</option>
+                                        <option value="@StatusFilter.All">Todas</option>
+                                    </select>
+                                </label>
+                            </FilterContent>
+                            <Row Context="room">
+                                <td><strong>@room.Name</strong></td>
+                                <td>@room.Capacity plazas</td>
+                                <td><span class="status-chip @(room.IsActive ? "entity-active" : "entity-inactive")">@(room.IsActive ? "Activa" : "Inactiva")</span></td>
+                                <td><button type="button" disabled="@dialogOpen" aria-label="@($"Editar aula {room.Name}")"
+                                            @onclick="() => OpenEditor(true, room: room)">Editar</button></td>
+                            </Row>
+                        </RecordsTable>
+                    </div>
+                </MudTabPanel>
+            </ChildContent>
+        </MudTabs>
+    </div>
 }
 else if (message.Length == 0)
 {
     <p role="status">Cargando grupos y aulas…</p>
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
 
 @code {
-    private readonly FieldErrors fieldErrors = new();
+    private enum StatusFilter { Active, Inactive, All }
+
+    private static readonly string[] GroupColumns = ["Grupo", "Servicio", "Profesorado", "Horario habitual", "Alumnos", "Estado", "Acciones"];
+    private static readonly string[] RoomColumns = ["Aula", "Capacidad", "Estado", "Acciones"];
+    private static readonly IReadOnlyDictionary<int, Func<GroupRow, IComparable>> GroupSort =
+        new Dictionary<int, Func<GroupRow, IComparable>> { [0] = g => g.Name, [1] = g => g.Service, [2] = Teachers,
+            [4] = g => g.EnrolledStudents, [5] = g => g.IsActive };
+    private static readonly IReadOnlyDictionary<int, Func<ClassroomRow, IComparable>> RoomSort =
+        new Dictionary<int, Func<ClassroomRow, IComparable>> { [0] = r => r.Name, [1] = r => r.Capacity, [2] = r => r.IsActive };
+    private static readonly string[] DayAbbreviations = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
     [Parameter] public Guid AcademyId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+
     private GroupsView? overview;
-    private readonly HashSet<Guid> subjects = [];
-    private readonly HashSet<Guid> levels = [];
-    private string actor = "", groupName = "", roomName = "", message = "";
-    private Guid? selectedService;
-    private int? roomCapacity;
-    private bool busy, reviewRequired, ownerReview;
-    private GroupRow? editingGroup;
-    private ClassroomRow? editingRoom;
-    private bool groupActive = true, roomActive = true;
+    private int activePanel;
+    private StatusFilter groupFilter, roomFilter;
+    private Guid? serviceFilter;
+    private bool dialogOpen;
+    private string actor = "", message = "";
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
-        ClearGroup();
-        ClearRoom();
-        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        await Run(Load);
-    }
-
-    private async Task Load() => overview = await Store.GroupsAsync(actor, AcademyId, default);
-
-    private void EditGroup(GroupRow row)
-    {
-        ClearGroup();
-        fieldErrors.Clear();
-        editingGroup = row;
-        groupName = row.Name;
-        selectedService = row.ServiceId;
-        groupActive = row.IsActive;
-        subjects.UnionWith(row.SubjectIds);
-        levels.UnionWith(row.LevelIds);
-    }
-
-    private void ClearGroup()
-    {
-        editingGroup = null;
-        groupName = "";
-        selectedService = null;
-        groupActive = true;
-        subjects.Clear();
-        levels.Clear();
-    }
-
-    private void EditRoom(ClassroomRow row)
-    {
-        fieldErrors.Clear();
-        editingRoom = row;
-        roomName = row.Name;
-        roomCapacity = row.Capacity;
-        roomActive = row.IsActive;
-    }
-
-    private void ClearRoom()
-    {
-        editingRoom = null;
-        roomName = "";
-        roomCapacity = null;
-        roomActive = true;
-    }
-
-    private Task SaveGroup() => Run(async () =>
-    {
-        if (string.IsNullOrWhiteSpace(groupName)) fieldErrors.Add(nameof(groupName), "Introduce el nombre del grupo.");
-        if (selectedService is null) fieldErrors.Add(nameof(selectedService), "Selecciona un servicio educativo.");
-        if (fieldErrors.Any || selectedService is not Guid service) return;
-        if (editingGroup is { } row)
-        {
-            var changed = await Store.UpdateGroupAsync(actor, AcademyId, row.Id, row.Version, groupName, service,
-                subjects, levels, groupActive, default, ownerReview);
-            message = changed ? "Grupo actualizado." : "El grupo sigue igual.";
-        }
-        else
-        {
-            await Store.AddGroupAsync(actor, AcademyId, groupName, service, subjects, levels, default);
-            message = "Grupo creado.";
-        }
-        ClearGroup();
-        await Load();
-    });
-
-    private Task SaveRoom() => Run(async () =>
-    {
-        if (string.IsNullOrWhiteSpace(roomName)) fieldErrors.Add(nameof(roomName), "Introduce el nombre del aula.");
-        if (roomCapacity is null or <= 0) fieldErrors.Add(nameof(roomCapacity), "Indica una capacidad de al menos una plaza.");
-        if (fieldErrors.Any || roomCapacity is not int capacity) return;
-
-        if (editingRoom is { } row)
-        {
-            var changed = await Store.UpdateClassroomAsync(actor, AcademyId, row.Id, row.Version, roomName,
-                capacity, roomActive, default);
-            message = changed ? "Aula actualizada." : "El aula sigue igual.";
-        }
-        else
-        {
-            await Store.AddClassroomAsync(actor, AcademyId, roomName, capacity, default);
-            message = "Aula creada.";
-        }
-        ClearRoom();
-        await Load();
-    });
-
-    private async Task Run(Func<Task> action)
-    {
-        if (busy) return;
-        busy = true;
-        fieldErrors.Clear();
+        activePanel = 0;
+        groupFilter = roomFilter = StatusFilter.Active;
+        serviceFilter = null;
         message = "";
-        try { await action(); reviewRequired = ownerReview = false; }
-        catch (RecoveryReviewRequiredException ex) { reviewRequired = true; ownerReview = false; message = ex.Message; }
-        catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
-        catch (ClassroomCapacityException) { fieldErrors.Add(nameof(roomCapacity), "El nuevo aforo es inferior al de una franja vigente o futura."); }
-        catch (RecoveryBookingException ex) { message = ex.Message; }
-        catch (ArgumentException) { message = "Revisa el nombre, las opciones seleccionadas y la capacidad del aula."; }
-        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "40001" } ||
-            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        try { overview = await Store.GroupsAsync(actor, AcademyId, default); }
+        catch (UnauthorizedAccessException)
         {
-            ClearGroup();
-            ClearRoom();
-            message = "Los datos han cambiado mientras guardabas. Revisa las opciones y vuelve a intentarlo.";
-            await Load();
+            overview = null;
+            message = "Acceso denegado.";
         }
-        finally { busy = false; }
     }
 
-    private static void Toggle(HashSet<Guid> values, Guid id, ChangeEventArgs args)
-    {
-        if (args.Value is true) values.Add(id);
-        else values.Remove(id);
-    }
+    private GroupRow[] VisibleGroups(GroupsView view) => view.Groups.Where(group =>
+        MatchesStatus(group.IsActive, groupFilter) && (serviceFilter == null || group.ServiceId == serviceFilter)).ToArray();
+    private ClassroomRow[] VisibleRooms(GroupsView view) => view.Rooms.Where(room => MatchesStatus(room.IsActive, roomFilter)).ToArray();
 
-    private static string CategoryLabel(LevelCategory value) => value switch
+    private static bool MatchesStatus(bool active, StatusFilter filter) =>
+        filter == StatusFilter.All || active == (filter == StatusFilter.Active);
+
+    private static string Teachers(GroupRow row) => row.WeeklySchedule.Count == 0 ? "Sin asignar"
+        : string.Join(", ", row.WeeklySchedule.Select(s => s.Teacher).Distinct().Order());
+
+    private static string Schedule(GroupRow row) => row.WeeklySchedule.Count == 0 ? "Sin horario"
+        : string.Join(" · ", row.WeeklySchedule.Select(s => $"{DayAbbreviations[(int)s.Day]} {s.Start:HH:mm}–{s.End:HH:mm}").Distinct());
+
+    private async Task OpenEditor(bool roomMode, GroupRow? group = null, ClassroomRow? room = null)
     {
-        LevelCategory.School => "Escolar",
-        LevelCategory.Language => "Idioma",
-        _ => "Otro"
-    };
+        if (dialogOpen || overview is not { } view) return;
+        dialogOpen = true;
+        message = "";
+        try
+        {
+            var title = roomMode ? room is null ? "Nueva aula" : "Editar aula" : group is null ? "Nuevo grupo" : "Editar grupo";
+            var parameters = new DialogParameters<GroupClassroomDialog>
+            {
+                { d => d.AcademyId, AcademyId },
+                { d => d.Catalog, view },
+                { d => d.RoomMode, roomMode },
+                { d => d.Group, group },
+                { d => d.Room, room }
+            };
+            var options = new DialogOptions
+            {
+                MaxWidth = roomMode ? MaxWidth.ExtraSmall : MaxWidth.Small,
+                FullWidth = true,
+                BackdropClick = false,
+                CloseOnEscapeKey = false
+            };
+            var dialog = await Dialogs.ShowAsync<GroupClassroomDialog>(title, parameters, options);
+            if (await dialog.Result is { Canceled: false, Data: string result })
+            {
+                message = result;
+                await Load();
+            }
+        }
+        finally { dialogOpen = false; }
+    }
 }

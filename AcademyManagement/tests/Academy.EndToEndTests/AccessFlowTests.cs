@@ -3,6 +3,8 @@ using System.Security.Cryptography;
 using System.Globalization;
 using System.Diagnostics;
 using Academy.Infrastructure.Persistence;
+using Academy.Domain.Academic;
+using Academy.Domain.Teachers;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Playwright;
 using Academy.Testing;
@@ -183,15 +185,39 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a catálogos" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Grupos y aulas" }).ClickAsync();
-            await page.GetByLabel("Nombre del grupo").FillAsync("Grupo ficticio");
-            await page.GetByLabel("Servicio educativo").SelectOptionAsync(new SelectOptionValue { Label = "Servicio ficticio" });
-            await page.GetByLabel("Matemáticas").CheckAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Crear grupo" }).ClickAsync();
-            await page.GetByText("Asignaturas: Matemáticas", new() { Exact = true }).WaitForAsync();
-            await page.GetByLabel("Nombre del aula").FillAsync("Aula ficticia");
-            await page.GetByLabel("Capacidad del aula").FillAsync("12");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Crear aula" }).ClickAsync();
-            await page.GetByText("Aula ficticia · 12 plazas", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("Todavía no hay grupos.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo grupo", Exact = true }).ClickAsync();
+            var groupEditor = page.GetByRole(AriaRole.Dialog);
+            await groupEditor.GetByRole(AriaRole.Button, new() { Name = "Crear grupo" }).ClickAsync();
+            await groupEditor.GetByText("Introduce el nombre del grupo.").WaitForAsync();
+            Assert.Equal("true", await groupEditor.GetByLabel("Nombre del grupo").GetAttributeAsync("aria-invalid"));
+            await groupEditor.GetByLabel("Nombre del grupo").FillAsync("Grupo ficticio");
+            await groupEditor.GetByLabel("Servicio educativo").SelectOptionAsync(new SelectOptionValue { Label = "Servicio ficticio" });
+            await groupEditor.GetByLabel("Matemáticas").CheckAsync();
+            await page.Keyboard.PressAsync("Escape");
+            await groupEditor.GetByText("¿Descartar los cambios?", new() { Exact = false }).WaitForAsync();
+            await groupEditor.GetByRole(AriaRole.Button, new() { Name = "Seguir editando" }).ClickAsync();
+            Assert.Equal("Grupo ficticio", await groupEditor.GetByLabel("Nombre del grupo").InputValueAsync());
+            await groupEditor.GetByRole(AriaRole.Button, new() { Name = "Crear grupo" }).ClickAsync();
+            await page.GetByText("Grupo creado.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Editar grupo Grupo ficticio" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Aulas", Exact = true }).ClickAsync();
+            await page.GetByText("Todavía no hay aulas.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva aula", Exact = true }).ClickAsync();
+            var roomEditor = page.GetByRole(AriaRole.Dialog);
+            await roomEditor.GetByLabel("Nombre del aula").FillAsync("Aula descartada");
+            await roomEditor.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+            await roomEditor.GetByRole(AriaRole.Button, new() { Name = "Descartar", Exact = true }).ClickAsync();
+            await page.GetByText("Todavía no hay aulas.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva aula", Exact = true }).ClickAsync();
+            Assert.Equal(string.Empty, await roomEditor.GetByLabel("Nombre del aula").InputValueAsync());
+            await roomEditor.GetByLabel("Nombre del aula").FillAsync("Aula ficticia");
+            await roomEditor.GetByLabel("Capacidad del aula").FillAsync("12");
+            await roomEditor.GetByRole(AriaRole.Button, new() { Name = "Crear aula" }).ClickAsync();
+            await page.GetByText("Aula creada.", new() { Exact = true }).WaitForAsync();
+            var roomRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Aula ficticia" });
+            await roomRow.GetByRole(AriaRole.Cell, new() { Name = "12 plazas", Exact = true }).WaitForAsync();
+            await VerifyGroupsAndRoomsAsync(page, db, north.Id);
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Catálogos", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Editar servicio Servicio ficticio" }).ClickAsync();
@@ -271,28 +297,49 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al listado" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Grupos y aulas" }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Franjas semanales" }).ClickAsync();
-            await page.GetByLabel("Grupo", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Grupo ficticio" });
-            await page.GetByLabel("Profesor", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Docente ficticio" });
-            await page.GetByLabel("Aula (opcional)").SelectOptionAsync(new SelectOptionValue { Label = "Aula ficticia (12 plazas)" });
-            await page.GetByLabel("Hora de inicio").FillAsync("16:00");
-            await page.GetByLabel("Hora de fin").FillAsync("17:00");
-            await page.GetByLabel("Plazas de la franja").FillAsync("10");
-            await page.GetByLabel("Válida desde").FillAsync("2026-09-07");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Crear franja" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Horario semanal" }).ClickAsync();
+            async Task FillNewSlot()
+            {
+                await page.GetByRole(AriaRole.Button, new() { Name = "Nueva franja", Exact = true }).ClickAsync();
+                var dialog = page.GetByRole(AriaRole.Dialog);
+                await dialog.GetByLabel("Grupo", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Grupo ficticio" });
+                await dialog.GetByLabel("Profesor", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Docente ficticio" });
+                await dialog.GetByLabel("Aula (opcional)").SelectOptionAsync(new SelectOptionValue { Label = "Aula ficticia (12 plazas)" });
+                await dialog.GetByLabel("Hora de inicio").FillAsync("16:00");
+                await dialog.GetByLabel("Hora de fin").FillAsync("17:00");
+                await dialog.GetByLabel("Plazas de la franja").FillAsync("10");
+                await dialog.GetByLabel("Válida desde").FillAsync("2026-09-07");
+            }
+
+            await FillNewSlot();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Crear franja", Exact = true }).ClickAsync();
             await page.GetByText("Franja creada.", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Crear franja" }).ClickAsync();
+            await FillNewSlot();
+            await page.GetByRole(AriaRole.Dialog).GetByLabel("Miércoles", new() { Exact = true }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Crear franjas" }).ClickAsync();
             await page.GetByText("El profesor ya tiene otra franja en ese horario.", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Cambiar franja de Grupo ficticio", Exact = false }).ClickAsync();
+            await page.GetByText("No se ha creado ninguna franja.", new() { Exact = false }).WaitForAsync();
+            await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Listado", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Ver detalles de Grupo ficticio", Exact = false }).ClickAsync();
+            await page.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Cambiar franja", Exact = true }).ClickAsync();
             var effectiveDate = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(14);
             await page.GetByLabel("Fecha efectiva del cambio").FillAsync(effectiveDate.ToString("yyyy-MM-dd"));
             await page.GetByLabel("Hora de inicio").FillAsync("17:00");
             await page.GetByLabel("Hora de fin").FillAsync("18:00");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar cambio" }).ClickAsync();
             await page.GetByText("Cambio de franja guardado.", new() { Exact = true }).WaitForAsync();
-            await page.GetByText("lunes 16:00–17:00", new() { Exact = false }).WaitForAsync();
-            await page.GetByText("lunes 17:00–18:00", new() { Exact = false }).WaitForAsync();
+            await page.GetByLabel("Incluir otras vigencias").CheckAsync();
+            await page.GetByText("Lunes 16:00–17:00", new() { Exact = true }).WaitForAsync();
+            await page.GetByText("Lunes 17:00–18:00", new() { Exact = true }).WaitForAsync();
+            await page.GetByLabel("Fecha de referencia").FillAsync(effectiveDate.AddDays(1).ToString("yyyy-MM-dd"));
+            await page.GetByText("Histórica", new() { Exact = true }).WaitForAsync();
+            await page.GetByLabel("Incluir otras vigencias").UncheckAsync();
+            await page.GetByText("Lunes 16:00–17:00", new() { Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+
+            await VerifyPlannerAsync(page, db, north.Id, effectiveDate);
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a grupos y aulas" }).ClickAsync();
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Aulas", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar aula Aula ficticia" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar aula" }).WaitForAsync();
             await page.GetByLabel("Capacidad del aula").FillAsync("9");
@@ -300,7 +347,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("El nuevo aforo es inferior al de una franja vigente o futura.", new() { Exact = true }).WaitForAsync();
             await page.GetByLabel("Capacidad del aula").FillAsync("15");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar aula" }).ClickAsync();
-            await page.GetByText("Aula ficticia · 15 plazas", new() { Exact = true }).WaitForAsync();
+            await roomRow.GetByRole(AriaRole.Cell, new() { Name = "15 plazas", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Tab, new() { Name = "Grupos", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar grupo Grupo ficticio" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar grupo" }).WaitForAsync();
             await page.GetByLabel("Nombre del grupo").FillAsync("Grupo actualizado");
@@ -906,6 +954,163 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await server.WaitForExitAsync();
         }
     }
+
+    private static async Task VerifyGroupsAndRoomsAsync(IPage page, DirectoryDb db, Guid academy)
+    {
+        await using var data = AcademyStore.ForTenant(db, academy);
+        var service = await data.Set<ClassGroup>().Where(g => g.Name == "Grupo ficticio").Select(g => g.TeachingServiceId).SingleAsync();
+        var demoService = new TeachingService { AcademyId = academy, Name = "Apoyo de prueba", NormalizedName = "APOYO DE PRUEBA" };
+        var groups = Enumerable.Range(1, 55).Select(index => new ClassGroup
+        {
+            AcademyId = academy, Name = $"Taller sintético {index:00}", TeachingServiceId = index == 1 ? demoService.Id : service,
+            IsActive = index != 55
+        }).ToArray();
+        var rooms = Enumerable.Range(1, 12).Select(index => new Classroom
+        {
+            AcademyId = academy, Name = $"Aula sintética {index:00}", Capacity = index + 10, IsActive = index != 12
+        }).ToArray();
+        data.Add(demoService);
+        data.AddRange(groups.Take(4));
+        await data.SaveChangesAsync();
+
+        await page.ReloadAsync();
+        var groupsPanel = page.GetByRole(AriaRole.Tabpanel);
+        await groupsPanel.GetByText("1–5 de 5 resultados", new() { Exact = true }).WaitForAsync();
+
+        data.AddRange(groups.Skip(4));
+        data.AddRange(rooms);
+        await data.SaveChangesAsync();
+
+        await page.ReloadAsync();
+        await groupsPanel.GetByText("1–10 de 55 resultados", new() { Exact = true }).WaitForAsync();
+        foreach (var width in new[] { 390, 768, 1024, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            Assert.True(await page.GetByRole(AriaRole.Link, new() { Name = "Horario semanal" }).IsVisibleAsync());
+            Assert.True(await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo grupo", Exact = true }).IsVisibleAsync());
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth + 1"));
+            Assert.True(await groupsPanel.Locator(".mud-table-container").EvaluateAsync<bool>("table => table.scrollWidth <= table.clientWidth + 1"));
+            if (Environment.GetEnvironmentVariable("ACADEMY_GROUP_SCREENSHOTS") is { } screenshots)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"grupos-{width}.png"), FullPage = true });
+        }
+        await groupsPanel.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+        await groupsPanel.GetByText("11–20 de 55 resultados", new() { Exact = true }).WaitForAsync();
+        await groupsPanel.GetByLabel("Filas por página").SelectOptionAsync("50");
+        await groupsPanel.GetByText("1–50 de 55 resultados", new() { Exact = true }).WaitForAsync();
+        await groupsPanel.GetByLabel("Filtrar por servicio").SelectOptionAsync(demoService.Id.ToString());
+        await groupsPanel.GetByText("1–1 de 1 resultados", new() { Exact = true }).WaitForAsync();
+        await groupsPanel.GetByRole(AriaRole.Button, new() { Name = "Editar grupo Taller sintético 01" }).WaitForAsync();
+        await groupsPanel.GetByLabel("Filtrar por servicio").SelectOptionAsync("");
+        await groupsPanel.GetByLabel("Estado de los grupos").SelectOptionAsync("Inactive");
+        await groupsPanel.GetByRole(AriaRole.Button, new() { Name = "Editar grupo Taller sintético 55" }).WaitForAsync();
+        await groupsPanel.GetByLabel("Estado de los grupos").SelectOptionAsync("All");
+        await groupsPanel.GetByLabel("Buscar grupo").FillAsync("Taller sintético 55");
+        await groupsPanel.GetByText("1–1 de 1 resultados", new() { Exact = true }).WaitForAsync();
+
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Aulas", Exact = true }).ClickAsync();
+        var roomsPanel = page.GetByRole(AriaRole.Tabpanel);
+        await roomsPanel.GetByText("1–10 de 12 resultados", new() { Exact = true }).WaitForAsync();
+        await page.SetViewportSizeAsync(390, 900);
+        Assert.True(await roomsPanel.Locator(".mud-table-container").EvaluateAsync<bool>("table => table.scrollWidth <= table.clientWidth + 1"));
+        if (Environment.GetEnvironmentVariable("ACADEMY_GROUP_SCREENSHOTS") is { } roomScreenshots)
+            await page.ScreenshotAsync(new() { Path = Path.Combine(roomScreenshots, "aulas-390.png"), FullPage = true });
+        await page.SetViewportSizeAsync(1440, 900);
+        await roomsPanel.GetByRole(AriaRole.Button, new() { Name = "Capacidad", Exact = true }).ClickAsync();
+        await Assertions.Expect(roomsPanel.GetByRole(AriaRole.Columnheader, new() { Name = "Capacidad" })).ToHaveAttributeAsync("aria-sort", "ascending");
+        await roomsPanel.GetByLabel("Estado de las aulas").SelectOptionAsync("Inactive");
+        await roomsPanel.GetByLabel("Buscar aula").FillAsync("sintética 12");
+        await roomsPanel.GetByRole(AriaRole.Button, new() { Name = "Editar aula Aula sintética 12" }).WaitForAsync();
+        await page.GetByRole(AriaRole.Tab, new() { Name = "Grupos", Exact = true }).ClickAsync();
+        Assert.Equal("Taller sintético 55", await groupsPanel.GetByLabel("Buscar grupo").InputValueAsync());
+
+        data.RemoveRange(groups);
+        data.RemoveRange(rooms);
+        await data.SaveChangesAsync();
+        data.Remove(demoService);
+        await data.SaveChangesAsync();
+    }
+
+
+    private static async Task VerifyPlannerAsync(IPage page, DirectoryDb db, Guid academy, DateOnly effectiveDate)
+    {
+        await using var data = AcademyStore.ForTenant(db, academy);
+        var service = await data.Set<ClassGroup>().Where(g => g.Name == "Grupo ficticio").Select(g => g.TeachingServiceId).SingleAsync();
+        var science = new ClassGroup { AcademyId = academy, Name = "Ciencias A", TeachingServiceId = service };
+        var english = new ClassGroup { AcademyId = academy, Name = "Inglés A", TeachingServiceId = service };
+        var laura = new Teacher { AcademyId = academy, Name = "Laura Martín" };
+        var pablo = new Teacher { AcademyId = academy, Name = "Pablo Díaz" };
+        var room = new Classroom { AcademyId = academy, Name = "Aula 2", Capacity = 8 };
+        var first = new ClassSchedule { AcademyId = academy, ClassGroupId = science.Id, TeacherId = laura.Id,
+            ClassroomId = room.Id, DayOfWeek = DayOfWeek.Monday, StartTime = new(16, 30), EndTime = new(17, 30),
+            Capacity = 8, ValidFrom = effectiveDate, ValidTo = effectiveDate.AddDays(7) };
+        var second = new ClassSchedule { AcademyId = academy, ClassGroupId = english.Id, TeacherId = pablo.Id,
+            DayOfWeek = DayOfWeek.Monday, StartTime = new(17, 0), EndTime = new(18, 30),
+            Capacity = 5, ValidFrom = effectiveDate, ValidTo = effectiveDate.AddDays(7) };
+        object[] demoRows = [science, english, laura, pablo, room, first, second];
+        data.AddRange(demoRows);
+        await data.SaveChangesAsync();
+
+        await page.ReloadAsync();
+        await page.GetByLabel("Fecha de referencia").FillAsync(effectiveDate.AddDays(1).ToString("yyyy-MM-dd"));
+        await page.GetByLabel("Fecha de referencia").BlurAsync();
+        foreach (var width in new[] { 390, 768, 1024, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            var plan = page.GetByRole(AriaRole.Region, new() { Name = width == 390 ? "Horario recurrente del día" : "Calendario semanal" });
+            var blocks = new[] { "Ciencias A,", "Inglés A,", "Grupo ficticio," }
+                .Select(name => plan.GetByRole(AriaRole.Button, new() { Name = name, Exact = false })).ToArray();
+            foreach (var block in blocks) await block.WaitForAsync();
+            var bounds = (await Task.WhenAll(blocks.Select(block => block.BoundingBoxAsync())))
+                .Select(box => box!).OrderBy(box => box.X).ToArray();
+            Assert.True(bounds[0].X + bounds[0].Width <= bounds[1].X);
+            Assert.True(bounds[1].X + bounds[1].Width <= bounds[2].X);
+            Assert.All(bounds, box => Assert.True(box.Width >= 95));
+            if (width > 700)
+            {
+                var sidebar = (await page.Locator(".academy-sidebar").BoundingBoxAsync())!;
+                var heading = (await page.GetByRole(AriaRole.Heading, new() { Name = "Horario semanal" }).BoundingBoxAsync())!;
+                Assert.True(heading.X >= sidebar.X + sidebar.Width);
+            }
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= window.innerWidth + 1"));
+            if (Environment.GetEnvironmentVariable("ACADEMY_PLANNER_SCREENSHOTS") is { } screenshots)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"franjas-{width}.png"), FullPage = true });
+        }
+
+        var week = page.GetByRole(AriaRole.Region, new() { Name = "Calendario semanal" });
+        var scienceBlock = week.GetByRole(AriaRole.Button, new() { Name = "Ciencias A,", Exact = false });
+        var englishBlock = week.GetByRole(AriaRole.Button, new() { Name = "Inglés A,", Exact = false });
+        await page.GetByLabel("Filtrar por profesor").SelectOptionAsync(new SelectOptionValue { Label = "Laura Martín" });
+        await scienceBlock.WaitForAsync();
+        await englishBlock.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+        await page.GetByLabel("Filtrar por profesor").SelectOptionAsync("");
+        await page.GetByLabel("Filtrar por grupo").SelectOptionAsync(new SelectOptionValue { Label = "Inglés A" });
+        await englishBlock.WaitForAsync();
+        await scienceBlock.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+        await page.GetByLabel("Filtrar por grupo").SelectOptionAsync("");
+        await page.GetByLabel("Filtrar por aula").SelectOptionAsync(new SelectOptionValue { Label = "Sin aula" });
+        await englishBlock.WaitForAsync();
+        await scienceBlock.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+        await page.GetByLabel("Filtrar por aula").SelectOptionAsync("");
+        await page.GetByLabel("Mostrar fin de semana").CheckAsync();
+        await week.GetByText("Domingo", new() { Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Por aulas", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Region, new() { Name = "Horario por aulas" }).GetByText("Sin aula", new() { Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Por profesores", Exact = true }).ClickAsync();
+        var teacherGrid = page.GetByRole(AriaRole.Region, new() { Name = "Horario por profesores" });
+        await teacherGrid.GetByRole(AriaRole.Button, new() { Name = "Nueva franja, Laura Martín a las 16:00", Exact = true }).ClickAsync();
+        var draft = page.GetByRole(AriaRole.Dialog);
+        Assert.Equal(laura.Id.ToString(), await draft.GetByLabel("Profesor", new() { Exact = true }).InputValueAsync());
+        Assert.Equal("16:00", await draft.GetByLabel("Hora de inicio").InputValueAsync());
+        Assert.True(await draft.GetByLabel("Lunes", new() { Exact = true }).IsCheckedAsync());
+        await page.Keyboard.PressAsync("Escape");
+        await draft.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+
+        data.RemoveRange(first, second);
+        await data.SaveChangesAsync();
+        data.RemoveRange(science, english, laura, pablo, room);
+        await data.SaveChangesAsync();
+    }
+
 
     private static string AuthenticatorCode(string key)
     {
