@@ -210,3 +210,9 @@ La prueba de integración prepara una semana entre dos meses. Comprueba que est�
 Release compiló sin errores ni avisos. Pasaron 65 pruebas con PostgreSQL 16 temporal y Edge, incluidas 43 de integración y cinco de navegador. La ejecución final amplió el límite de conexiones de la instancia temporal tras detectar que el recorrido general agotaba el límite anterior.
 
 Quedan pendientes el zoom y el lector de pantalla en revisión manual.
+
+## Agenda de clases, automatización e incidencias
+
+Las pruebas específicas con PostgreSQL 16 comprueban que un alta múltiple con conflictos se revierte junto con la tarea pendiente, que los cambios se agrupan por academia y mes y que las solicitudes concurrentes no se pierden. Cubren la autorización, el horizonte, el tratamiento de periodos reabiertos y el bloqueo de la actualización automática cuando afecta a cuotas emitidas. El recorrido con Hangfire simula cambios mientras el proceso está detenido y verifica que el reinicio recupera sesiones, borradores y gastos pendientes y vacía la cola.
+
+La compilación Release terminó sin errores ni avisos. EF Core confirmó que el modelo de negocio coincide con la última migración. Pasaron las 68 pruebas de regresión, incluidas 46 de integración y cinco de navegador, con una instancia temporal de PostgreSQL 16 y Edge local. La aceptación con Docker y la revisión manual con lector de pantalla siguen pendientes.

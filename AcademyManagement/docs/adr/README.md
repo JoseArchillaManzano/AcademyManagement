@@ -18,3 +18,4 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [012](012-expenses-and-recurring-rules.md) | Gastos, recurrencia mensual y pagos |
 | [013](013-financial-period-closing.md) | Cierre económico mensual y reaperturas |
 | [014](014-interactive-session-validation.md) | Validación de sesiones HTTP y de Blazor |
+| [015](015-agenda-reconciliation.md) | Reconciliación pendiente de Agenda de clases |

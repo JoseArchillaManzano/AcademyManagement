@@ -71,7 +71,7 @@ dotnet user-secrets set 'SessionAutomation:Academies:0:OwnerEmail' 'propietario@
 dotnet user-secrets set 'SessionAutomation:Enabled' 'true' --project src/Academy.Web
 ```
 
-Reinicia la aplicación. Hangfire registra una ejecución diaria a las 02:00 UTC y pone una ejecución en cola al arrancar. PostgreSQL conserva la cola y el último mes local confirmado de cada academia. A partir de ese mes se recuperan las sesiones que puedan faltar y se prepara el horizonte habitual. Para cubrir meses anteriores a la primera ejecución, usa el comando de recuperación manual.
+Reinicia la aplicación. Hangfire registra una ejecución diaria a las 02:00 UTC y pone una ejecución en cola al arrancar. PostgreSQL conserva la cola y el último mes local confirmado de cada academia. A partir de ese mes se recuperan las sesiones que puedan faltar y se prepara el horizonte habitual. Para cubrir meses anteriores a la primera ejecución o revisar meses reabiertos, usa el mantenimiento manual. Hangfire también revisa al arrancar y cada minuto las tareas pendientes que se registran con cambios académicos. Agenda muestra el mes pendiente y las incidencias, incluso si la automatización está desactivada. [Reconciliación de Agenda](docs/adr/015-agenda-reconciliation.md)
 
 En el primer arranque habilitado, el proveedor crea o actualiza su esquema separado hangfire. La conexión debe tener los permisos necesarios para preparar ese esquema. Usa la misma configuración en las réplicas que compartan la base de datos. Para detener la automatización, establece SessionAutomation:Enabled en false y reinicia. Los cambios de lista se aplican al reiniciar un host con el servicio habilitado.
 
