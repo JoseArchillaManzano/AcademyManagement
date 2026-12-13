@@ -63,6 +63,7 @@ public sealed partial class AcademyStore
                 ClassScheduleId = x.Id, ValidFrom = from, ValidTo = to
             }));
             await AddGroupAuditAsync(db, actor, enrollment.Id, "enrollment.created", token);
+            await QueueAgendaRangeAsync(db, from, to, token);
             await db.SaveChangesAsync(token);
             return enrollment.Id;
         }, token);
@@ -101,6 +102,7 @@ public sealed partial class AcademyStore
             if (!db.ChangeTracker.HasChanges()) return false;
             db.Entry(enrollment).Property(x => x.EndDate).IsModified = true;
             await AddGroupAuditAsync(db, actor, id, "enrollment.schedule_changed", token);
+            await QueueAgendaRangeAsync(db, effective, enrollment.EndDate, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);
@@ -112,6 +114,7 @@ public sealed partial class AcademyStore
             var enrollment = await LoadEnrollmentForChangeAsync(db, id, version, effective, token);
             await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, DateTime.UtcNow)
                 .Where(p => p.EnrollmentId == id && p.Session.OriginDate >= effective), actor, ownerReview, token);
+            var previousEnd = enrollment.EndDate;
             if (effective == enrollment.StartDate)
             {
                 enrollment.IsCancelled = true;
@@ -123,6 +126,7 @@ public sealed partial class AcademyStore
                 enrollment.EndDate = effective;
                 await AddGroupAuditAsync(db, actor, id, "enrollment.ended", token);
             }
+            await QueueAgendaRangeAsync(db, effective, previousEnd, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

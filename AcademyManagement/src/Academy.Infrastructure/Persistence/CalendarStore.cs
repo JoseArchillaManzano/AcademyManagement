@@ -106,6 +106,7 @@ public sealed partial class AcademyStore
             };
             db.Add(closure);
             await AddGroupAuditAsync(db, actor, closure.Id, "calendar_exception.created", token);
+            await QueueAgendaRangeAsync(db, closure.StartDate, closure.EndDate, token);
             await db.SaveChangesAsync(token);
             return closure.Id;
         }, token);
@@ -124,6 +125,7 @@ public sealed partial class AcademyStore
                 throw ApprovedSessionChange();
             closure.IsCancelled = true;
             await AddGroupAuditAsync(db, actor, id, "calendar_exception.cancelled", token);
+            await QueueAgendaRangeAsync(db, closure.StartDate, closure.EndDate, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

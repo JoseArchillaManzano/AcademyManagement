@@ -94,6 +94,7 @@ public sealed partial class AcademyStore
                 created.Add(schedule.Id);
             }
             await db.SaveChangesAsync(token);
+            await QueueAgendaRangeAsync(db, template.From, template.To, token);
             return created;
         }, token);
 
@@ -137,6 +138,7 @@ public sealed partial class AcademyStore
                 if (!db.ChangeTracker.HasChanges()) return original.Id;
                 await AddGroupAuditAsync(db, actor, original.Id, "class_schedule.updated", token);
                 await db.SaveChangesAsync(token);
+                await QueueAgendaRangeAsync(db, input.From, input.To, token);
                 return original.Id;
             }
 
@@ -150,6 +152,7 @@ public sealed partial class AcademyStore
             await AddGroupAuditAsync(db, actor, original.Id, "class_schedule.superseded", token);
             await AddGroupAuditAsync(db, actor, replacement.Id, "class_schedule.replacement_created", token);
             await db.SaveChangesAsync(token);
+            await QueueAgendaRangeAsync(db, input.From, input.To, token);
             return replacement.Id;
         }, token);
 

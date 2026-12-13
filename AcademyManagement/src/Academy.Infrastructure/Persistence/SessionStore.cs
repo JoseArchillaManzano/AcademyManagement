@@ -1,3 +1,4 @@
+using Academy.Domain.Billing;
 using Academy.Domain.Academic;
 using Microsoft.EntityFrameworkCore;
 
@@ -52,10 +53,22 @@ public sealed partial class AcademyStore
     private Task<SessionGeneration> SynchronizeSessionsAsync(string actor, Guid academy, DateOnly month, bool reconcile,
         CancellationToken token, bool ownerReview = false) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, true,
-            db => SynchronizeSessionsCoreAsync(db, academy, month, reconcile, actor, token, ownerReview), token);
+            async db =>
+            {
+                var period = MonthRange(month).From;
+                var current = MonthRange(DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token))).From;
+                var result = await SynchronizeSessionsCoreAsync(db, academy, month, reconcile, actor, token, ownerReview);
+                if ((reconcile ? period >= current : period < current) &&
+                    await db.Set<AgendaReconciliation>().AnyAsync(x => x.Month == period, token))
+                {
+                    if (period < current) await RequireOpenFinancialPeriodAsync(db, period, token);
+                    await db.Set<AgendaReconciliation>().Where(x => x.Month == period).ExecuteDeleteAsync(token);
+                }
+                return result;
+            }, token);
 
     private static async Task<SessionGeneration> SynchronizeSessionsCoreAsync(BusinessDb db, Guid academy, DateOnly month,
-        bool reconcile, string actor, CancellationToken token, bool ownerReview = false)
+        bool reconcile, string actor, CancellationToken token, bool ownerReview = false, bool automatic = false)
     {
         var now = DateTime.UtcNow;
         var (from, to) = MonthRange(month);
@@ -73,6 +86,12 @@ public sealed partial class AcademyStore
         var futureIds = reconcile ? existing.Values.Where(x => x.StartsAt > now).Select(x => x.Id).ToArray() : [];
         var approvedIds = futureIds.Length == 0 ? [] : (await SessionsInApprovedSettlements(db)
             .Where(s => futureIds.Contains(s.Id)).Select(s => s.Id).ToArrayAsync(token)).ToHashSet();
+        var issuedLines = !automatic || futureIds.Length == 0 ? [] : await db.Set<MonthlyCharge>()
+            .Where(charge => charge.Status == MonthlyChargeStatus.Issued)
+            .SelectMany(charge => charge.Lines)
+            .Where(line => futureIds.Contains(line.ClassSessionId))
+            .Select(line => new { line.ClassSessionId, line.EnrollmentId }).ToListAsync(token);
+        var issuedEnrollments = issuedLines.ToLookup(line => line.ClassSessionId, line => line.EnrollmentId);
         var currentParticipants = (await db.Set<SessionParticipant>().Where(x => futureIds.Contains(x.ClassSessionId))
             .ToListAsync(token)).ToLookup(x => x.ClassSessionId);
         var closures = await db.Set<CalendarException>().Where(x => !x.IsCancelled && x.StartDate < to && x.EndDate > firstDay)
@@ -104,7 +123,7 @@ public sealed partial class AcademyStore
                     (x.To == null || day < x.To)).ToList();
                 if (participants.Count > schedule.Capacity ||
                     participants.Select(x => x.StudentId).Distinct().Count() != participants.Count)
-                    throw new InvalidOperationException("The schedule has inconsistent enrollment capacity.");
+                    throw new SessionCapacityException();
 
                 if (!found)
                 {
@@ -117,6 +136,11 @@ public sealed partial class AcademyStore
                 }
 
                 var current = currentParticipants[session!.Id].ToList();
+                if (found && issuedEnrollments.Contains(session.Id) &&
+                    (closed || !session.IsBillable || session.StartsAt != starts || session.EndsAt != ends ||
+                     session.TeachingServiceId != schedule.Group.TeachingServiceId ||
+                     issuedEnrollments[session.Id].Any(enrollment => !participants.Any(plan => plan.EnrollmentId == enrollment))))
+                    throw new AgendaIssuedChargeException();
                 if (found)
                 {
                     var invalidOrigins = current.Where(p => p.ReleasedForRecovery &&
@@ -156,6 +180,7 @@ public sealed partial class AcademyStore
             {
                 if (expected.Contains(key) || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
                 if (approvedIds.Contains(session.Id)) throw ApprovedSessionChange();
+                if (issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
                 if (currentParticipants[session.Id].Any(p => p.EnrollmentId == null && p.IsActive))
                     throw new RecoveryBookingException("Reprograma o cancela las recuperaciones antes de retirar la sesión.");
                 if (currentParticipants[session.Id].Any(p => p.ReleasedForRecovery))

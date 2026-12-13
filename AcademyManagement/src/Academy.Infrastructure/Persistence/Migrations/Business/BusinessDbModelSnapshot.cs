@@ -2078,6 +2078,26 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         });
                 });
 
+            modelBuilder.Entity("Academy.Infrastructure.Persistence.AgendaReconciliation", b =>
+                {
+                    b.Property<Guid>("AcademyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Issue")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("AcademyId", "Month");
+
+                    b.ToTable("AgendaReconciliation");
+                });
+
             modelBuilder.Entity("Academy.Infrastructure.Persistence.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -2983,6 +3003,15 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasForeignKey("AcademyId", "ClassGroupId", "ClassSessionId")
                         .HasPrincipalKey("AcademyId", "ClassGroupId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Academy.Infrastructure.Persistence.AgendaReconciliation", b =>
+                {
+                    b.HasOne("Academy.Infrastructure.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("AcademyId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
 

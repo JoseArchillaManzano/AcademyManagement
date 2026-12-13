@@ -132,6 +132,7 @@ public sealed partial class AcademyStore
                 await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, now).Where(p => p.ClassGroupId == id),
                     actor, ownerReview, token);
 
+            var changesAgenda = serviceId != group.TeachingServiceId || active != group.IsActive;
             group.Name = AcademicName(name);
             group.TeachingServiceId = serviceId;
             group.IsActive = active;
@@ -149,6 +150,7 @@ public sealed partial class AcademyStore
             // Update the aggregate version even when only its associations changed.
             entry.Property(x => x.Name).IsModified = true;
             await AddGroupAuditAsync(db, actor, id, "class_group.updated", token);
+            if (changesAgenda) await QueueAgendaRangeAsync(db, null, null, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

@@ -9,12 +9,13 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageCharges, false,
             async db => DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)), token);
 
-    public Task<DraftGeneration> GenerateMonthlyDraftsAsync(string actor, Guid academy, DateOnly month, CancellationToken token) =>
+    public Task<DraftGeneration> GenerateMonthlyDraftsAsync(string actor, Guid academy, DateOnly month, CancellationToken token, bool automatic = false) =>
         WithTenantAccessAsync(actor, academy, ManageCharges, true, async db =>
         {
-            await RequireOpenFinancialPeriodAsync(db, month, token);
+            if (automatic) await RequireAutomaticAgendaPeriodAsync(db, MonthRange(month).From, token, updateVersion: true);
+            else await RequireOpenFinancialPeriodAsync(db, month, token);
             await SynchronizeSessionsCoreAsync(db, academy, month, false, actor, token);
-            await SynchronizeSessionsCoreAsync(db, academy, month, true, actor, token);
+            await SynchronizeSessionsCoreAsync(db, academy, month, true, actor, token, automatic: automatic);
             var preview = await CalculateBillingPreviewAsync(db, month, token);
             var existing = await db.Set<MonthlyCharge>().Where(x => x.Year == preview.Month.Year && x.Month == preview.Month.Month)
                 .Include(x => x.Lines).ToDictionaryAsync(x => x.StudentId, token);

@@ -27,6 +27,11 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.Entity<Organization>().ToTable("Organizations", t => t.ExcludeFromMigrations());
+        var agenda = builder.Entity<AgendaReconciliation>();
+        agenda.HasKey(x => new { x.AcademyId, x.Month });
+        agenda.HasQueryFilter(x => x.AcademyId == TenantId);
+        agenda.Property(x => x.Issue).HasMaxLength(24);
+        agenda.HasOne<Organization>().WithMany().HasForeignKey(x => x.AcademyId);
         var profile = builder.Entity<AcademyProfile>();
         profile.HasQueryFilter(x => x.AcademyId == TenantId);
         profile.HasIndex(x => x.AcademyId).IsUnique();
