@@ -7,12 +7,15 @@
 @using MudBlazor
 @using System.Globalization
 @using System.Security.Claims
+@using Microsoft.EntityFrameworkCore
 @inject AcademyStore Store
 @inject NavigationManager Navigation
 @inject IServiceProvider Services
+@inject ISnackbar Snackbar
 
 <PageTitle>Agenda de clases</PageTitle>
 <MudDialogProvider />
+<MudSnackbarProvider />
 <ViewHeading Title="Agenda de clases" BackHref="@Root" BackText="Volver a la academia">
     <a class="action-link" href="@($"{Root}/closures?date={date:yyyy-MM-dd}&view={mode}")">Festivos y cierres</a>
 </ViewHeading>
@@ -95,7 +98,7 @@
     {
         var byId = rows.ToDictionary(row => row.Id);
         <ScheduleGrid Columns="@WeekColumns(selected, rows)" Label="Clases de la semana"
-                      SelectSlot="@(row => detail = byId[row.Id])"
+                      SelectSlot="@(row => OpenDetail(byId[row.Id]))"
                       SlotStatus="@(row => byId[row.Id].AttendancePending ? "Pendiente de lista" : Status(byId[row.Id]))"
                       SlotClass="@(row => byId[row.Id].Status == ClassSessionStatus.Scheduled ? null : "cancelled-slot")">
             <ColumnDetails Context="column">
@@ -153,7 +156,13 @@
                         </div>
                     }
                 </td>
-                <td><a href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a></td>
+                <td>
+                    @if (row.Status == ClassSessionStatus.Scheduled)
+                    {
+                        <a href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a>
+                    }
+                    <button type="button" class="view-back" @onclick="() => OpenDetail(row)">Ver clase</button>
+                </td>
             </Row>
         </RecordsTable>
     }
@@ -178,12 +187,18 @@
                     @if (row.AttendancePending) { <span class="status-chip agenda-pending">Asistencia pendiente</span> }
                     else if (row.Started && row.Status == ClassSessionStatus.Scheduled && row.Participants > 0) { <span class="status-chip">Asistencia registrada</span> }
                 </div>
-                <a class="@(row.AttendancePending ? "action-link" : "view-back")" href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a>
+                <div class="actions">
+                    @if (row.Status == ClassSessionStatus.Scheduled)
+                    {
+                        <a class="@(row.AttendancePending ? "action-link" : "view-back")" href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a>
+                    }
+                    <button type="button" class="view-back" @onclick="() => OpenDetail(row)">Ver clase</button>
+                </div>
             </article>
         }
     }
     <MudDialog Visible="@(detail is not null)" Options="DetailOptions">
-        <TitleContent>Detalle de la clase</TitleContent>
+        <TitleContent>@(cancellation is null ? "Detalle de la clase" : "Cancelar clase")</TitleContent>
         <DialogContent>
             @if (detail is { } entry)
             {
@@ -195,8 +210,60 @@
                 {
                     <p class="agenda-closure">@ClosureLabel(closure.Type) · @closure.Reason</p>
                 }
-                <a class="action-link" href="@AttendanceLink(entry)" data-enhance-nav="false">@Action(entry)</a>
-                <button type="button" @onclick="() => detail = null">Cerrar</button>
+                @if (entry.CancellationReason is { } recordedReason)
+                {
+                    <p><strong>Motivo de cancelación</strong> · @recordedReason</p>
+                }
+                @if (cancellationError is not null)
+                {
+                    <MudAlert Severity="Severity.Error" role="alert">@cancellationError</MudAlert>
+                }
+                @if (cancellation is { } impact)
+                {
+                    @if (impact.Blocker is { } blocker)
+                    {
+                        <MudAlert Severity="Severity.Warning">@blocker</MudAlert>
+                        <div class="actions">
+                            <a href="@($"{Root}/billing/preview")">Cuotas</a>
+                            <a href="@($"{Root}/settlements")">Liquidaciones</a>
+                            <a href="@($"{Root}/recoveries")">Recuperaciones</a>
+                            <a href="@($"{Root}/closing")">Cierre mensual</a>
+                        </div>
+                    }
+                    else
+                    {
+                        <p>Se cancela esta clase y se conserva su historial. Se mantienen el horario semanal y las matrículas.</p>
+                        <ul>
+                            <li>La clase deja de ser facturable para los @impact.RegularParticipants alumnos habituales. Se recalculan los borradores afectados.</li>
+                            <li>Las @impact.ReservedRecoveries recuperaciones reservadas en esta clase se cancelan y sus derechos vuelven a estar disponibles.</li>
+                            <li>Se invalidan @impact.AdvanceNotices avisos anticipados de esta clase y sus reservas futuras. La cancelación no concede nuevos derechos.</li>
+                        </ul>
+                        <MudTextField T="string" Label="Motivo de cancelación" @bind-Value="cancellationReason"
+                                      MaxLength="200" Counter="200" Immediate="true" Required="true"
+                                      Error="@reasonInvalid" ErrorText="Escribe el motivo de la cancelación." Disabled="@cancellationBusy" />
+                        <MudSelect T="string" Label="Remuneración del profesor" @bind-Value="teacherPayChoice" Disabled="@cancellationBusy">
+                            <MudSelectItem Value="@("pending")">Decidir en Liquidaciones</MudSelectItem>
+                            <MudSelectItem Value="@("paid")">Remunerar la clase</MudSelectItem>
+                            <MudSelectItem Value="@("unpaid")">No remunerar la clase</MudSelectItem>
+                        </MudSelect>
+                        <MudButton Color="Color.Error" Variant="Variant.Filled" Disabled="@cancellationBusy" OnClick="ConfirmCancellation">
+                            Confirmar cancelación
+                        </MudButton>
+                    }
+                    <MudButton Disabled="@cancellationBusy" OnClick="() => OpenDetail(entry)">Volver al detalle</MudButton>
+                }
+                else
+                {
+                    @if (entry.Status == ClassSessionStatus.Scheduled)
+                    {
+                        <a class="action-link" href="@AttendanceLink(entry)" data-enhance-nav="false">@Action(entry)</a>
+                        @if (!entry.Started)
+                        {
+                            <MudButton Color="Color.Error" Disabled="@cancellationBusy" OnClick="PreviewCancellation">Cancelar clase</MudButton>
+                        }
+                    }
+                    <MudButton Disabled="@cancellationBusy" OnClick="() => detail = null">Cerrar</MudButton>
+                }
             }
         </DialogContent>
     </MudDialog>
@@ -239,6 +306,10 @@
     private List<CalendarClosure> closures = [];
     private List<AgendaUpdate> updates = [];
     private SessionRow? detail;
+    private SessionCancellationImpact? cancellation;
+    private string? cancellationError;
+    private string cancellationReason = "", teacherPayChoice = "pending";
+    private bool cancellationBusy, reasonInvalid;
     private string mode = "day";
     private string? pendingMode;
     private bool busy;
@@ -381,6 +452,55 @@
                 byDay[day].Select(row => new ScheduleRow(row.Id, row.Group, row.Teacher, row.Room, day.DayOfWeek,
                     TimeOnly.FromDateTime(row.LocalStart), TimeOnly.FromDateTime(row.LocalEnd), row.Capacity, day, null,
                     row.GroupId, row.TeacherId, row.RoomId, 0)).ToArray())).ToArray();
+    }
+
+    private void OpenDetail(SessionRow row)
+    {
+        detail = row;
+        cancellation = null;
+        cancellationError = null;
+        cancellationReason = "";
+        teacherPayChoice = "pending";
+        reasonInvalid = false;
+    }
+
+    private async Task PreviewCancellation()
+    {
+        if (detail is not { } entry || cancellationBusy) return;
+        cancellationBusy = true;
+        cancellationError = null;
+        try { cancellation = await Store.PreviewSessionCancellationAsync(actor, AcademyId, entry.Id, default); }
+        catch (UnauthorizedAccessException) { cancellationError = "No tienes permiso para cancelar esta clase."; }
+        catch (Npgsql.NpgsqlException) { cancellationError = "No se pudieron consultar las consecuencias. Vuelve a intentarlo."; }
+        finally { cancellationBusy = false; }
+    }
+
+    private async Task ConfirmCancellation()
+    {
+        if (cancellation is not { Blocker: null } impact || cancellationBusy) return;
+        reasonInvalid = string.IsNullOrWhiteSpace(cancellationReason);
+        if (reasonInvalid) return;
+        cancellationBusy = true;
+        cancellationError = null;
+        try
+        {
+            bool? payable = teacherPayChoice switch { "paid" => true, "unpaid" => false, _ => null };
+            var changed = await Store.CancelSessionAsync(actor, AcademyId, impact, cancellationReason, payable, default);
+            detail = null;
+            Snackbar.Add(changed ? "Clase cancelada." : "La clase ya estaba cancelada.", Severity.Success);
+            await Load();
+        }
+        catch (UnauthorizedAccessException) { cancellationError = "No tienes permiso para cancelar esta clase."; }
+        catch (SessionCancellationException ex) { cancellationError = ex.Message; }
+        catch (FinancialPeriodClosedException ex) { cancellationError = ex.Message; }
+        catch (RecoveryReviewRequiredException ex) { cancellationError = ex.Message; }
+        catch (DbUpdateConcurrencyException)
+        {
+            cancellation = null;
+            cancellationError = "La clase ha cambiado. Consulta de nuevo las consecuencias antes de cancelar.";
+        }
+        catch (Npgsql.NpgsqlException) { cancellationError = "No se pudo confirmar la cancelación. Comprueba el estado antes de reintentar."; }
+        finally { cancellationBusy = false; }
     }
 
     private static string UpdateMessage(string? issue) => issue switch

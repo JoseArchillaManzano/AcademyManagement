@@ -1125,6 +1125,45 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                     await SubmitOwnerPassword(localPage);
                     await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
                     await localPage.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).WaitForAsync();
+                    var cancellationDate = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(7);
+                    await using (var data = AcademyStore.ForTenant(db, north.Id))
+                    {
+                        var template = await data.Set<ClassSession>().FirstAsync();
+                        var starts = DateTime.SpecifyKind(cancellationDate.ToDateTime(new TimeOnly(12, 0)), DateTimeKind.Utc);
+                        data.Add(new ClassSession
+                        {
+                            AcademyId = north.Id, ClassGroupId = template.ClassGroupId, ClassScheduleId = template.ClassScheduleId,
+                            TeachingServiceId = template.TeachingServiceId, TeacherId = template.TeacherId, OriginDate = cancellationDate,
+                            StartsAt = starts, EndsAt = starts.AddHours(1), Capacity = 6, IsBillable = true, IsTeacherPayable = true
+                        });
+                        await data.SaveChangesAsync();
+                    }
+                    await localPage.SetViewportSizeAsync(390, 844);
+                    await localPage.GotoAsync($"{localUrl}/academy/{north.Id}/agenda?date={cancellationDate:yyyy-MM-dd}");
+                    await localPage.GetByRole(AriaRole.Button, new() { Name = "Ver clase", Exact = true }).ClickAsync();
+                    var cancellationDialog = localPage.GetByRole(AriaRole.Dialog);
+                    await cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar clase", Exact = true }).ClickAsync();
+                    await cancellationDialog.GetByText("Se cancela esta clase y se conserva su historial.", new() { Exact = false }).WaitForAsync();
+                    await cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Volver al detalle" }).ClickAsync();
+                    await cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar clase", Exact = true }).ClickAsync();
+                    var confirmCancellation = cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Confirmar cancelación" });
+                    await confirmCancellation.ClickAsync();
+                    await cancellationDialog.GetByText("Escribe el motivo de la cancelación.").WaitForAsync();
+                    await cancellationDialog.GetByLabel("Motivo de cancelación").FillAsync("Cancelación puntual de prueba");
+                    foreach (var width in new[] { 390, 768, 1024, 1440 })
+                    {
+                        await localPage.SetViewportSizeAsync(width, 844);
+                        Assert.True(await localPage.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+                    }
+                    await confirmCancellation.ClickAsync();
+                    await cancellationDialog.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+                    await localPage.GetByText("Clase cancelada.", new() { Exact = true }).WaitForAsync();
+                    await Assertions.Expect(localPage.GetByLabel("Fecha de la agenda")).ToHaveValueAsync($"{cancellationDate:yyyy-MM-dd}");
+                    await localPage.GetByRole(AriaRole.Button, new() { Name = "Ver clase", Exact = true }).ClickAsync();
+                    await cancellationDialog.GetByText("Cancelación puntual de prueba", new() { Exact = false }).WaitForAsync();
+                    await Assertions.Expect(cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar clase", Exact = true }))
+                        .ToHaveCountAsync(0);
+                    await cancellationDialog.GetByRole(AriaRole.Button, new() { Name = "Cerrar", Exact = true }).ClickAsync();
                     await localPage.GotoAsync(localUrl + "/account/security");
                     await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).WaitForAsync();
                     await localPage.GetByRole(AriaRole.Button, new() { Name = "Salir" }).ClickAsync();
