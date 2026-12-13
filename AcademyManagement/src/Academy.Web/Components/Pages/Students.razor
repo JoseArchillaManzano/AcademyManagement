@@ -4,30 +4,33 @@
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
-@using Microsoft.EntityFrameworkCore
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using System.Security.Cryptography
 @using MudBlazor
 @inject AcademyStore Store
 @inject IDialogService Dialogs
 @inject ISnackbar Snackbar
+@inject ProtectedSessionStorage BrowserStorage
+@inject NavigationManager Navigation
 <PageTitle>Alumnos</PageTitle>
 <MudDialogProvider />
 <div class="student-notifications"><MudSnackbarProvider /></div>
 <ViewHeading Title="Alumnos" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
-    @if (rows is not null)
+    @if (rows is not null && directoryReady)
     {
         <MudButton @ref="registerButton" Color="Color.Primary" Variant="Variant.Filled" Style="text-transform: none"
-                   StartIcon="@Icons.Material.Filled.Add" Disabled="@(busy || registering)" OnClick="Register">Nuevo alumno</MudButton>
+                   StartIcon="@Icons.Material.Filled.Add" Disabled="@registering" OnClick="Register">Nuevo alumno</MudButton>
     }
 </ViewHeading>
 @if (message.Length > 0)
 {
     <MudAlert Severity="Severity.Error" role="alert">@message</MudAlert>
 }
-@if (rows != null)
+@if (rows != null && directoryReady)
 {
     <div class="student-directory">
-        <RecordsTable TItem="StudentRow" Label="Alumnos" Columns="@(new[] { "Alumno", "Alta y baja", "Tutores", "Ficha" })"
-                      Items="rows" EmptyText="Todavía no hay alumnos." ShowPaginationOptions="true"
+        <RecordsTable @ref="directory" TItem="StudentRow" Label="Alumnos" Columns="@(new[] { "Alumno", "Alta y baja", "Tutores", "Ficha" })"
+                      Items="rows" InitialState="directoryState" EmptyText="Todavía no hay alumnos." ShowPaginationOptions="true"
                       SearchLabel="Buscar por nombre o apellidos" SearchText="@(row => $"{row.FirstName} {row.LastName}")"
                       AllowClearSearch="true" IgnoreSearchDiacritics="true" SortBy="StudentSort" DefaultSortColumn="0">
             <Row Context="row">
@@ -38,61 +41,13 @@
                     @if (row.LeftOn is DateOnly date) { <span class="status-chip">Baja desde @date.ToString("dd/MM/yyyy")</span> }
                 </td>
                 <td>@(row.Guardians.Count == 0 ? "—" : string.Join(", ", row.Guardians))</td>
-                <td><button disabled="@busy" @onclick="() => Edit(row)" aria-label="@($"Editar {row.FirstName} {row.LastName}")">Editar</button></td>
+                <td>
+                    <a href="@ProfileHref(row.Id)" aria-label="@($"Ver ficha de {row.FirstName} {row.LastName}")"
+                       @onclick="() => OpenProfile(row.Id)" @onclick:preventDefault data-enhance-nav="false">Ver ficha</a>
+                </td>
             </Row>
         </RecordsTable>
     </div>
-    @if (editing is { } selected)
-    {
-        <section>
-            <h2>Editar ficha de @selected.FirstName @selected.LastName</h2>
-            <fieldset disabled="@busy">
-                <legend>Datos personales</legend>
-                <div class="validated-field">
-                    <label>Editar nombre<input @attributes="fieldErrors.Attributes(nameof(editFirst))" @bind="editFirst" @bind:after="() => fieldErrors.Clear(nameof(editFirst))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(editFirst)" />
-                </div>
-            <div class="validated-field">
-                <label>Editar apellidos<input @attributes="fieldErrors.Attributes(nameof(editLast))" @bind="editLast" @bind:after="() => fieldErrors.Clear(nameof(editLast))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(editLast)" />
-            </div>
-            <button class="primary-action" disabled="@busy" @onclick="Rename">Guardar nombre</button>
-            </fieldset>
-            <fieldset disabled="@busy">
-                <legend>Baja de la ficha</legend>
-                <div class="validated-field">
-                    <label>Fecha de baja (primer día inactivo)<input type="date" @attributes="fieldErrors.Attributes(nameof(endDate))" @bind="endDate" @bind:after="() => fieldErrors.Clear(nameof(endDate))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(endDate)" />
-                </div>
-            <button disabled="@busy" @onclick="End">@(selected.LeftOn == null ? "Registrar baja" : "Actualizar fecha de baja")</button>
-            </fieldset>
-            <nav aria-label="Ficha del alumno">
-            <a href="@($"/academy/{AcademyId}/students/{selected.Id}/history")" data-enhance-nav="false">Historial de nivel</a>
-            <a href="@($"/academy/{AcademyId}/students/{selected.Id}/attendance")" data-enhance-nav="false">Historial de asistencia</a>
-            <a href="@($"/academy/{AcademyId}/students/{selected.Id}/contacts")" data-enhance-nav="false">Datos de contacto</a>
-            </nav>
-            <h3>Tutores</h3>
-            <button disabled="@busy" @onclick="FindGuardians">Buscar tutores existentes</button>
-            @if (availableGuardians is { Count: 0 })
-            {
-                <p>No hay otros tutores disponibles.</p>
-            }
-            else if (availableGuardians is { Count: > 0 })
-            {
-                <label>Tutor existente
-                    <select @bind="guardianToLink">
-                        <option value="">Selecciona un tutor</option>
-                        @foreach (var option in availableGuardians)
-                        {
-                            <option value="@option.Id">@option.Name (@string.Join(", ", option.Students))</option>
-                        }
-                    </select>
-                </label>
-                <button disabled="@(busy || guardianToLink is null)" @onclick="LinkGuardian">Vincular tutor</button>
-            }
-            <button disabled="@busy" @onclick="() => editing = null">Cerrar edición</button>
-        </section>
-    }
 }
 else if (message.Length == 0)
 {
@@ -103,106 +58,21 @@ else if (message.Length == 0)
     private static readonly IReadOnlyDictionary<int, Func<StudentRow, IComparable>> StudentSort =
         new Dictionary<int, Func<StudentRow, IComparable>> { [0] = row => $"{row.LastName} {row.FirstName}", [1] = row => row.JoinedOn };
 
-    private readonly FieldErrors fieldErrors = new();
+    [SupplyParameterFromQuery] public bool Resume { get; set; }
     [Parameter] public Guid AcademyId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private string actor = "", message = "";
     private List<StudentRow>? rows;
-    private bool busy, registering, restoreRegisterFocus;
+    private bool registering, restoreRegisterFocus, directoryReady;
     private MudButton? registerButton;
-    private StudentRow? editing;
-    private string editFirst = "", editLast = "";
-    private DateOnly? endDate;
-    private List<GuardianOption>? availableGuardians;
-    private Guid? guardianToLink;
-
-    private void Edit(StudentRow row)
-    {
-        fieldErrors.Clear();
-        editing = row;
-        availableGuardians = null;
-        guardianToLink = null;
-        editFirst = row.FirstName;
-        editLast = row.LastName;
-        endDate = row.LeftOn;
-        message = "";
-    }
-
-    private async Task FindGuardians()
-    {
-        if (editing is not { } row || busy) return;
-        busy = true;
-        try
-        {
-            availableGuardians = await Store.AvailableGuardiansAsync(actor, AcademyId, row.Id, default);
-            guardianToLink = null;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            editing = null;
-            rows = null;
-            message = "Acceso denegado.";
-        }
-        finally { busy = false; }
-    }
-
-    private Task LinkGuardian() => guardianToLink is Guid guardianId
-        ? ApplyChange(row => Store.LinkGuardianAsync(actor, AcademyId, row.Id, guardianId, default),
-            "Tutor vinculado.", "Selecciona un tutor válido.")
-        : Task.CompletedTask;
-
-    private Task Rename()
-    {
-        fieldErrors.Clear();
-        if (string.IsNullOrWhiteSpace(editFirst)) fieldErrors.Add(nameof(editFirst), "Introduce el nombre.");
-        if (string.IsNullOrWhiteSpace(editLast)) fieldErrors.Add(nameof(editLast), "Introduce los apellidos.");
-        return fieldErrors.Any ? Task.CompletedTask : ApplyChange(
-            row => Store.RenameStudentAsync(actor, AcademyId, row.Id, row.Version, editFirst, editLast, default),
-            "Nombre guardado.", "Indica el nombre y los apellidos.");
-    }
-
-    private Task End()
-    {
-        if (editing is not { } selected) return Task.CompletedTask;
-        fieldErrors.Clear();
-        if (endDate is not DateOnly date || date < selected.JoinedOn)
-        {
-            fieldErrors.Add(nameof(endDate), "Indica una fecha de baja igual o posterior al alta.");
-            return Task.CompletedTask;
-        }
-        return ApplyChange(row => Store.EndStudentAsync(actor, AcademyId, row.Id, row.Version, date, default),
-            "Fecha de baja guardada.", "La fecha de baja debe ser igual o posterior al alta.");
-    }
-
-    private async Task ApplyChange(Func<StudentRow, Task> action, string success, string invalid)
-    {
-        if (editing is not { } row || busy) return;
-        busy = true;
-        try
-        {
-            await action(row);
-            editing = null;
-            message = "";
-            Snackbar.Add(success, Severity.Success);
-            await Load();
-        }
-        catch (EnrollmentValidationException ex) { message = ex.Message; }
-        catch (ArgumentException) { message = invalid; }
-        catch (UnauthorizedAccessException) { editing = null; rows = null; message = "Acceso denegado."; }
-        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
-            ex is Npgsql.PostgresException { SqlState: "40001" } ||
-            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
-        {
-            editing = null;
-            message = "La ficha ha cambiado. Vuelve a abrirla y revisa los datos.";
-            await Load();
-        }
-        finally { busy = false; }
-    }
+    private RecordsTable<StudentRow>? directory;
+    private RecordsTableState? directoryState;
+    private string ContextKey => $"students-directory:{AcademyId}:{actor}";
 
     protected override async Task OnParametersSetAsync()
     {
-        editing = null;
+        directoryReady = !Resume;
+        directoryState = null;
         rows = null;
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Load();
@@ -216,14 +86,48 @@ else if (message.Length == 0)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (!directoryReady && rows is not null)
+        {
+            await RestoreDirectory();
+            directoryReady = true;
+            StateHasChanged();
+        }
+
         if (!restoreRegisterFocus) return;
         restoreRegisterFocus = false;
-        if (registerButton is not null && rows is not null) await registerButton.FocusAsync();
+        if (registerButton is not null && rows is not null && directoryReady)
+        {
+            try { await registerButton.FocusAsync(); }
+            catch (JSException) { }
+        }
+    }
+
+    private string ProfileHref(Guid id) => $"/academy/{AcademyId}/students/{id}";
+
+    private async Task RestoreDirectory()
+    {
+        try
+        {
+            var stored = await BrowserStorage.GetAsync<RecordsTableState>(ContextKey);
+            if (stored.Success) directoryState = stored.Value;
+            await BrowserStorage.DeleteAsync(ContextKey);
+        }
+        catch (Exception ex) when (ex is JSException or CryptographicException) { }
+    }
+
+    private async Task OpenProfile(Guid id)
+    {
+        if (directory is { } list)
+        {
+            try { await BrowserStorage.SetAsync(ContextKey, list.State); }
+            catch (JSException) { }
+        }
+        Navigation.NavigateTo(ProfileHref(id), forceLoad: true);
     }
 
     private async Task Register()
     {
-        if (busy || registering || rows is null) return;
+        if (registering || rows is null) return;
         registering = true;
         message = "";
         try
@@ -240,7 +144,7 @@ else if (message.Length == 0)
             if (await dialog.Result is { Canceled: false, Data: true })
             {
                 await Load();
-                if (rows is not null) Snackbar.Add("Alumno registrado.", Severity.Success);
+                if (rows is not null && directoryReady) Snackbar.Add("Alumno registrado.", Severity.Success);
             }
         }
         finally

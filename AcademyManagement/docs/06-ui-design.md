@@ -93,7 +93,7 @@ Consultar las [convenciones de interacción](design-system/04-interaccion.md) y 
 
 ## Alumnos y Matrículas
 
-El [recorrido conjunto aprobado](design-system/08-recorrido-alumnos-matriculas.md) describe la ficha, los orígenes de matriculación y la navegación futura. El directorio de Alumnos ofrece búsqueda por nombre y apellidos, paginación y alta desde «Nuevo alumno». La consulta y edición actual se abre desde cada fila.
+El [recorrido conjunto aprobado](design-system/08-recorrido-alumnos-matriculas.md) describe la ficha, los orígenes de matriculación y la navegación futura. El directorio de Alumnos ofrece búsqueda por nombre y apellidos, paginación y alta desde «Nuevo alumno». «Ver ficha» abre una página con datos personales, baja y tutores. Contactos, historial de nivel e historial de asistencia permiten volver a esa ficha. Al volver al directorio se recuperan búsqueda, orden y página desde el contexto protegido de la pestaña, sin incluir el término de búsqueda en la URL.
 
 ## Grupos y aulas
 

@@ -59,6 +59,13 @@ public class TenantTests
         Assert.Collection(history.Records,
             item => { Assert.Equal(next, item.YearId); Assert.Equal(level, item.LevelId); },
             item => { Assert.Equal(year, item.YearId); Assert.Equal(level, item.LevelId); });
+        var profile = await access.StudentAsync(ownerA, a.Id, student.Id, default);
+        Assert.Equal(student.Id, profile.Id);
+        Assert.Equal(student.Version, profile.Version);
+        Assert.Equal("Tutor sintético", Assert.Single(profile.Guardians));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.StudentAsync(ownerB, a.Id, student.Id, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.StudentAsync(ownerB, b.Id, student.Id, default));
+
         await access.RenameStudentAsync(ownerA, a.Id, student.Id, student.Version, "Ana María", "Ejemplo", default);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             access.EndStudentAsync(ownerA, a.Id, student.Id, student.Version, student.JoinedOn, default));

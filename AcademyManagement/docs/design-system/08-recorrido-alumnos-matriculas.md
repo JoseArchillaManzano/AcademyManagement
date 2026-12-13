@@ -13,8 +13,8 @@ Alumnos y Matrículas forman un bloque funcional. Cada incremento tiene una entr
 
 ## Entregas
 
-1. **Alumnos, incremento 1 · implementado y pendiente de validación del propietario.** Directorio con búsqueda conjunta por nombre y apellidos, ordenación, paginación y un diálogo de alta. Mantener el acceso a la consulta y edición actual. Los listados, el título, los mensajes por campo y el diálogo aprovechan el patrón existente. La búsqueda funciona en memoria con la carga del directorio del piloto.
-2. **Alumnos, incremento posterior.** Organizar la ficha y el retorno contextual de los enlaces existentes. Introducir los accesos adicionales cuando se acuerde cada conexión con su módulo.
+1. **Alumnos, incremento 1 · validado por el propietario.** Directorio con búsqueda conjunta por nombre y apellidos, ordenación, paginación y un diálogo de alta. Mantener el acceso a la consulta y edición actual. Los listados, el título, los mensajes por campo y el diálogo aprovechan el patrón existente. La búsqueda funciona en memoria con la carga del directorio del piloto.
+2. **Alumnos, incremento 2 · ficha.** Abrir una ficha propia desde el directorio, con datos personales, baja, tutores y accesos existentes a contacto, nivel y asistencia. Cada consulta vuelve a la misma ficha. Desde la ficha se vuelve al directorio conservando búsqueda, orden y página cuando el contexto está disponible. Los accesos nuevos a Matrículas, cuotas, horarios y recuperaciones se incorporan en los siguientes incrementos autorizados.
 3. **Matrículas.** Revisar el alta con selección de alumno y franjas, el cambio y el fin efectivo, reutilizando la autorización y las validaciones existentes. Incorporar el origen desde Horario semanal y la consulta de ocupación por franja en un incremento propio.
 
 El propietario prueba y valida cada entrega antes de pasar a la siguiente. La ficha detallada del grupo sigue aplazada.

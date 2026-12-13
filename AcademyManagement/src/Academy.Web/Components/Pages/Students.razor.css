@@ -1,9 +1,9 @@
 .student-directory ::deep .records-table td { min-width: 0; }
-.student-directory ::deep .records-table td:last-child > button { white-space: nowrap; margin-inline-end: 0; }
+.student-directory ::deep .records-table td:last-child > a { white-space: nowrap; margin-inline-end: 0; }
 .student-directory ::deep .table-pager [role="status"]:not(:empty) { margin: 0 auto 0 0; background: transparent; padding: 0; border: 0; color: var(--mud-palette-text-secondary); }
 @media (max-width: 650px) {
     .student-directory ::deep .records-table table :is(th, td) { padding-inline: 5px; }
-    .student-directory ::deep .records-table td:last-child > button { padding-inline: 6px; }
+    .student-directory ::deep .records-table td:last-child > a { padding-inline: 6px; }
 }
 .student-directory ::deep .records-search-only { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; padding: 12px 16px; }
 .student-directory ::deep .table-search { flex: 1 1 11rem; max-width: 26rem; margin: 0; padding: 0; }

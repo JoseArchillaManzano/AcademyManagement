@@ -7,7 +7,7 @@
 @inject AcademyStore Store
 
 <PageTitle>Historial de asistencia</PageTitle>
-<ViewHeading Title="Historial de asistencia" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<ViewHeading Title="Historial de asistencia" BackHref="@(FromProfile ? $"/academy/{AcademyId}/students/{StudentId}" : $"/academy/{AcademyId}")" BackText="@(FromProfile ? "Volver a la ficha" : "Volver a la academia")" />
 @if (view is { } history)
 {
     <h2>@history.Student</h2>
@@ -35,6 +35,7 @@ else
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid StudentId { get; set; }
+    [SupplyParameterFromQuery] public bool FromProfile { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly string[] Columns = ["Fecha", "Grupo", "Estado", "Trazabilidad"];
     private StudentAttendanceView? view;

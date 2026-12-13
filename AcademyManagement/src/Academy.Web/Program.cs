@@ -32,6 +32,7 @@ builder.Services.AddScoped<IAcademyAccess>(s => s.GetRequiredService<AcademyStor
 builder.Services.AddScoped<Provisioning>();
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>();
 builder.Services.AddMudServices();
 var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "issue-token" or "catch-up-sessions" or "reset-owner-mfa";
 if (!maintenanceCommand) builder.AddSessionAutomation(connection);

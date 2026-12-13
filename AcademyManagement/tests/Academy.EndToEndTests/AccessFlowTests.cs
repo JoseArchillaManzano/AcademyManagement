@@ -389,12 +389,18 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Button, new() { Name = "Registrar alumno" }).ClickAsync();
             await page.GetByText("Alumno registrado.", new() { Exact = true }).WaitForAsync();
             await page.SetViewportSizeAsync(1440, 900);
-            await page.GetByRole(AriaRole.Button, new() { Name = "Editar Ana Prueba" }).ClickAsync();
-            await page.GetByLabel("Editar nombre").FillAsync("Elena");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Ana Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Ana Prueba", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Editar nombre", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Textbox, new() { Name = "Nombre", Exact = true }).FillAsync("Elena");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).ClickAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Editar Elena Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Elena Prueba", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Registrar baja", Exact = true }).ClickAsync();
             await page.GetByLabel("Fecha de baja").FillAsync("2026-10-01");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Registrar baja" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar fecha de baja", Exact = true }).ClickAsync();
+            await page.GetByText("Fecha de baja guardada.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a alumnos" }).ClickAsync();
+            await Assertions.Expect(studentSearch).ToHaveValueAsync("PRUEBA");
             await page.GetByText("Baja desde 01/10/2026").WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo alumno", Exact = true }).ClickAsync();
             await page.GetByLabel("Nombre", new() { Exact = true }).FillAsync("Luis");
@@ -404,7 +410,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             foreach (var width in new[] { 390, 768, 1024, 1440 })
             {
                 await page.SetViewportSizeAsync(width, 900);
-                await page.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).WaitForAsync();
+                await page.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Luis Prueba" }).WaitForAsync();
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
                 if (studentScreenshots is not null)
                     await page.ScreenshotAsync(new() { Path = Path.Combine(studentScreenshots, $"alumnos-{width}.png"), FullPage = true, Animations = ScreenshotAnimations.Disabled });
@@ -412,19 +418,17 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.Equal("PRUEBA", await studentSearch.InputValueAsync());
             await VerifyStudentDirectoryAsync(page, db, north.Id);
             var sibling = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" });
-            await sibling.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).ClickAsync();
+            await sibling.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Luis Prueba" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Buscar tutores existentes" }).ClickAsync();
             await page.GetByLabel("Tutor existente").SelectOptionAsync(new SelectOptionValue { Label = "Tutor de prueba (Elena Prueba)" });
             await page.GetByRole(AriaRole.Button, new() { Name = "Vincular tutor" }).ClickAsync();
-            await sibling.GetByText("Tutor de prueba", new() { Exact = false }).WaitForAsync();
-            await sibling.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).ClickAsync();
+            await page.GetByText("Tutor de prueba", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Datos de contacto" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar tutor Tutor de prueba" }).ClickAsync();
             await page.GetByLabel("Correo de contacto").FillAsync("tutor@example.invalid");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar contacto" }).ClickAsync();
             await page.GetByText("tutor@example.invalid", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a alumnos" }).ClickAsync();
-            await sibling.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Historial de nivel" }).ClickAsync();
             await page.GetByLabel("Nombre del curso").FillAsync("Curso de prueba");
             await page.GetByLabel("Fecha de inicio").FillAsync("2026-09-01");
@@ -436,6 +440,19 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Nivel añadido.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nivel" }).ClickAsync();
             await page.GetByText("Curso de prueba · Nivel ficticio (Escolar)", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba", Exact = true }).WaitForAsync();
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+                if (Environment.GetEnvironmentVariable("ACADEMY_PROFILE_SCREENSHOTS") is { } screenshots)
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(screenshots, $"ficha-alumno-{width}.png"), FullPage = true });
+            }
+            await page.GetByRole(AriaRole.Link, new() { Name = "Historial de asistencia" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Historial de asistencia" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba", Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a alumnos" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
@@ -1001,9 +1018,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByText("1–10 de 23 resultados", new() { Exact = true }).WaitForAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
         await page.GetByText("11–20 de 23 resultados", new() { Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Estudiante Sintético 11" }).ClickAsync();
+        await page.GetByRole(AriaRole.Heading, new() { Name = "Estudiante Sintético 11", Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Volver a alumnos" }).ClickAsync();
+        await page.GetByText("11–20 de 23 resultados", new() { Exact = true }).WaitForAsync();
         var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por nombre o apellidos" });
         await search.FillAsync("ALVARO SINTETICO");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Editar Álvaro Sintético 01" }).WaitForAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Álvaro Sintético 01" }).WaitForAsync();
         await page.GetByRole(AriaRole.Button, new() { Name = "Limpiar búsqueda" }).ClickAsync();
         await page.GetByText("1–10 de 23 resultados", new() { Exact = true }).WaitForAsync();
         var size = page.GetByLabel("Filas por página");

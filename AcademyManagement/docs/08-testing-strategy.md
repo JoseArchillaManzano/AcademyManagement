@@ -130,5 +130,11 @@ La regresión Release con PostgreSQL 16 temporal y Microsoft Edge superó 63 pru
 
 Quedan para la revisión de accesibilidad las comprobaciones manuales con lector de pantalla, zoom y contraste. El piloto utiliza búsqueda y paginación en memoria en este directorio. El autocompletado de alumnos y las entradas contextuales pertenecen a los incrementos de ficha y Matrículas.
 
+## Ficha del alumno
+
+El recorrido de Edge verifica la entrada desde el directorio, el cambio de nombre y de fecha de baja, la vinculación de un tutor existente, la vuelta desde Contactos, Nivel y Asistencia y la recuperación de la búsqueda y la segunda página del directorio. Se revisó la vista de la ficha a 390, 768, 1024 y 1440 px. La prueba de integración verifica consulta por identificador y versión, tutores y rechazo de accesos cruzados entre academias. Release compiló con cero errores y avisos y pasaron las 63 pruebas con PostgreSQL 16 temporal y Edge.
+
+El retorno usa el contexto protegido de la pestaña y recupera el estado al pulsar «Volver a alumnos». Si no hay estado disponible, el listado abre con sus valores iniciales. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
+
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.

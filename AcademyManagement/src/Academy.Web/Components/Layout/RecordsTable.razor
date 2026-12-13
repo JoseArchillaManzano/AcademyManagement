@@ -94,6 +94,7 @@
     [Parameter] public IReadOnlyDictionary<int, Func<TItem, IComparable>>? SortBy { get; set; }
     [Parameter] public int? DefaultSortColumn { get; set; }
     [Parameter] public string? ResetPageToken { get; set; }
+    [Parameter] public RecordsTableState? InitialState { get; set; }
 
     private string? previousResetToken;
     private string query = "";
@@ -107,7 +108,21 @@
     private string ResultsLabel => filtered.Count == 0 ? "0 resultados"
         : $"{Page * pageSize + 1}–{Math.Min((Page + 1) * pageSize, filtered.Count)} de {filtered.Count} resultados";
 
-    protected override void OnInitialized() => sortColumn = DefaultSortColumn;
+    public RecordsTableState State => new(query, Page, pageSize, sortColumn, descending);
+
+    protected override void OnInitialized()
+    {
+        sortColumn = DefaultSortColumn;
+        if (InitialState is not { } state) return;
+        query = state.Query;
+        page = Math.Max(0, state.Page);
+        if (state.PageSize is 10 or 20 or 50) pageSize = state.PageSize;
+        if (state.SortColumn is int column && SortBy?.ContainsKey(column) == true)
+        {
+            sortColumn = column;
+            descending = state.Descending;
+        }
+    }
 
     protected override void OnParametersSet()
     {
