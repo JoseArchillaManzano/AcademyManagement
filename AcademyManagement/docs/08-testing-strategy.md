@@ -49,6 +49,24 @@ xUnit para dominio y casos de uso; Testcontainers con PostgreSQL real para persi
 | T43 | Redondeo con fracciones de céntimo | Resultado según política aprobada, suma de líneas consistente |
 | T44 | Reconexión/doble clic en cobro | Sin duplicados; UI recupera estado servidor |
 
+## Ejecución según el impacto
+
+Aplicar la [clasificación de AGENTS.md](../AGENTS.md#flujo-de-trabajo-según-el-impacto). Empezar por el proyecto y las pruebas relacionadas con el cambio, usando `--filter` cuando acote bien el escenario. Ejecutar la suite completa al finalizar el bloque funcional aprobado, antes de integrar una versión estable y cuando el cambio sea crítico o transversal.
+
+- Si las dependencias y los artefactos de restauración siguen vigentes, compilar con `--no-restore`. Volver a restaurar si cambian las dependencias o faltan esos artefactos.
+- Usar `--no-build --no-restore` cuando los binarios y el contenido de pruebas pertenecen a la revisión y configuración que se va a verificar. Compilar Release antes de la regresión de cierre si esa compilación aún no es válida.
+- Preferir el resumen y el detalle del fallo. Ampliar los logs o activar trazas cuando hagan falta para reproducirlo, sin incluir secretos. Informar de pruebas ejecutadas, omitidas y bloqueadas por infraestructura.
+
+## Propuesta para reducir el coste de las pruebas
+
+La fixture compartida arranca un contenedor PostgreSQL por instancia cuando usa Testcontainers. El modo local ya disponible reutiliza un servidor dedicado y crea una base aislada por fixture. Los escenarios aplican migraciones de directorio y negocio al preparar su base. El recorrido general de navegador inicia la web y encadena escenarios de varios módulos, así que repetirlo para verificar un único ajuste repite también la preparación y los pasos previos.
+
+1. Medir por separado arranque del contenedor o servidor, creación de base, migraciones, arranque de la web y tiempo de navegador. Comparar el mismo conjunto con Docker y PostgreSQL dedicado, y registrar duración y fallos de arranque o conexiones.
+2. Valorar un servidor o contenedor por colección, con una base nueva por escenario o fixture aislada según su contrato. Probar límites de conexiones, limpieza después de fallos y ausencia de datos cruzados. Evaluar una plantilla de esquema migrado únicamente para flujos que no verifican migraciones y conservar las pruebas desde cero y desde versiones anteriores.
+3. Separar progresivamente el recorrido general de Playwright en escenarios seleccionables por módulo con preparación sintética propia. Mantener la cobertura de revocación, reinicios y flujos completos. Reutilizar el proceso de navegador cuando sea seguro, con contextos separados por usuario y escenario. Comparar duración y estabilidad antes de cambiar la suite predeterminada.
+
+Estas mejoras son propuestas para revisión. La configuración, el aislamiento de las bases y la cobertura vigentes siguen aplicándose.
+
 ## Pruebas de aceptación de UI
 Propietario: alta alumno y dos grupos, ver primera cuota, emitir mes, registrar un cobro completo, consultar anual, ajustar baja, revisar liquidación y gastos. Profesor: login móvil, jornada, marcar todos presentes y excepción, reservar recuperación con plaza, confirmar asistencia. Comprobar navegación teclado, foco en diálogos, contraste y estados de carga/error/ausencia de datos. Probar permisos tanto en UI como invocación directa de caso de uso.
 
