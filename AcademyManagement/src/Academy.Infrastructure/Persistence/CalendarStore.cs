@@ -16,6 +16,14 @@ public sealed record CalendarFilters(List<GroupOption> Groups, List<GroupOption>
 
 public sealed partial class AcademyStore
 {
+    public Task<List<CalendarClosure>> CalendarClosuresAsync(string actor, Guid academy, DateOnly from, DateOnly to,
+        CancellationToken token, bool includeCancelled = false) =>
+        WithTenantAccessAsync(actor, academy, ManageSchedules, false, db =>
+            db.Set<CalendarException>().Where(x => x.StartDate < to && x.EndDate > from && (includeCancelled || !x.IsCancelled))
+                .OrderBy(x => x.StartDate).ThenBy(x => x.Reason).ThenBy(x => x.Id)
+                .Select(x => new CalendarClosure(x.Id, x.StartDate, x.EndDate, x.Reason, x.Type, x.IsCancelled))
+                .ToListAsync(token), token);
+
     public Task<CalendarFilters> CalendarFiltersAsync(string actor, Guid academy, CancellationToken token) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {

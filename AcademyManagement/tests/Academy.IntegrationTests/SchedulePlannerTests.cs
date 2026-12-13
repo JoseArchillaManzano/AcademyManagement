@@ -1,3 +1,4 @@
+using Academy.Domain.Academic;
 using Academy.Infrastructure.Persistence;
 using Xunit;
 
@@ -75,5 +76,42 @@ public sealed class SchedulePlannerTests
             store.ScheduleOccupancyAsync(scenario.ForeignOwner, scenario.Academy, slot, date, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             store.ScheduleOccupancyAsync(scenario.TeacherActor, scenario.Academy, slot, date, default));
+    }
+
+    [Fact]
+    public async Task AgendaWeekSpansMonthsAndClosureHistorySurvivesAnnulment()
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var next = scenario.Today.AddMonths(2);
+        var boundary = new DateOnly(next.Year, next.Month, 1);
+        while (boundary.DayOfWeek == DayOfWeek.Monday) boundary = boundary.AddMonths(1);
+        var before = boundary.AddDays(-1);
+        await scenario.AddSessionAsync(before);
+        var affected = await scenario.AddSessionAsync(boundary);
+        var closure = await store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, boundary,
+            boundary, CalendarExceptionType.Holiday, "Festivo sintético", default);
+
+        var week = await store.SessionsAsync(scenario.Owner, scenario.Academy, boundary, default, week: true);
+        Assert.Equal(new[] { before, boundary }, week.Sessions.Select(row => row.Date));
+        Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, boundary, default)).Sessions);
+        await store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, boundary, default);
+        var closed = Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, boundary, default)).Sessions);
+        Assert.Equal(affected.Id, closed.Id);
+        Assert.Equal(ClassSessionStatus.Cancelled, closed.Status);
+        Assert.False(closed.Billable);
+        Assert.Null(closed.TeacherPayable);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.CalendarClosuresAsync(scenario.ForeignOwner, scenario.Academy, before, boundary.AddDays(1), default));
+        Assert.True(await store.CancelCalendarClosureAsync(scenario.Owner, scenario.Academy, closure, default));
+        Assert.Empty(await store.CalendarClosuresAsync(scenario.Owner, scenario.Academy, before, boundary.AddDays(1), default));
+        var history = await store.CalendarClosuresAsync(scenario.Owner, scenario.Academy, before, boundary.AddDays(1),
+            default, includeCancelled: true);
+        Assert.True(Assert.Single(history).Cancelled);
+        await store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, boundary, default);
+        var reopened = Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, boundary, default)).Sessions);
+        Assert.Equal(affected.Id, reopened.Id);
+        Assert.Equal(ClassSessionStatus.Scheduled, reopened.Status);
     }
 }

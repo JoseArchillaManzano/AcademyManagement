@@ -6,7 +6,7 @@
         <div class="planner-corner">Hora</div>
         @foreach (var entry in columns)
         {
-            <div class="planner-head">@entry.Column.Label</div>
+            <div class="planner-head">@entry.Column.Label @ColumnDetails?.Invoke(entry.Column)</div>
         }
         <div class="planner-axis">
             @foreach (var tick in ticks)
@@ -34,10 +34,11 @@
                 @foreach (var placement in entry.Items)
                 {
                     var item = placement.Row;
-                    <button class="planner-slot" type="button" @key="item.Id" aria-label="@Description(item)"
+                    <button class="planner-slot @(SlotClass?.Invoke(item))" type="button" @key="item.Id" aria-label="@($"{Description(item)} {SlotStatus?.Invoke(item)}".Trim())"
                             style="@SlotStyle(placement)" @onclick="() => SelectSlot.InvokeAsync(item)">
                         <strong>@item.Group</strong>
                         <span>@item.Start.ToString("HH:mm")–@item.End.ToString("HH:mm")</span>
+                        @if (SlotStatus?.Invoke(item) is { } status) { <span>@status</span> }
                         <span>@item.Teacher</span>
                         <span>@(item.Room ?? "Sin aula") · @item.Capacity plazas</span>
                     </button>
@@ -52,6 +53,9 @@
     private static readonly string[] Tints = ["#e7f0ff", "#e0f5f2", "#f2e8fb", "#f9eddf", "#eaf2dc", "#f9e7ef", "#ebedfd", "#e0f3e8", "#fce9e7", "#faf1d5", "#e5f0f3", "#f8e9f6"];
     [Parameter, EditorRequired] public IReadOnlyList<ScheduleColumn> Columns { get; set; } = [];
     [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter] public RenderFragment<ScheduleColumn>? ColumnDetails { get; set; }
+    [Parameter] public Func<ScheduleRow, string?>? SlotStatus { get; set; }
+    [Parameter] public Func<ScheduleRow, string?>? SlotClass { get; set; }
     [Parameter] public bool CanCreate { get; set; }
     [Parameter] public EventCallback<ScheduleRow> SelectSlot { get; set; }
     [Parameter] public EventCallback<ScheduleOpening> OpenSlot { get; set; }

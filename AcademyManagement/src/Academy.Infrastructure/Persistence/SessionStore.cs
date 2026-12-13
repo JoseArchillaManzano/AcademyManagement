@@ -10,13 +10,20 @@ public sealed record SessionGeneration(int Sessions, int Participants, int Updat
 
 public sealed partial class AcademyStore
 {
-    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token, Guid? student = null) =>
+    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token, Guid? student = null, bool week = false) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
             var now = DateTime.UtcNow;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
-            var (from, to) = MonthRange(date ?? today);
+            var selected = date ?? today;
+            var (month, to) = MonthRange(selected);
+            var from = month;
+            if (week)
+            {
+                from = selected.AddDays(-((int)selected.DayOfWeek + 6) % 7);
+                to = from.AddDays(7);
+            }
             var rows = await db.Set<ClassSession>().Where(x => x.OriginDate >= from && x.OriginDate < to &&
                     (student == null || db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.StudentId == student && p.IsActive)))
                 .OrderBy(x => x.StartsAt).ThenBy(x => x.Group.Name).ThenBy(x => x.Id)
@@ -30,7 +37,7 @@ public sealed partial class AcademyStore
                             .OrderByDescending(m => m.Revision).Select(m => m.Status).FirstOrDefault() == AttendanceStatus.Unrecorded),
                     x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId
                 }).ToListAsync(token);
-            return new SessionMonth(from, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
+            return new SessionMonth(month, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
                 TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(x.EndsAt, zone),
                 x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.StartsAt <= now, x.EndsAt <= now,
                 x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId)).ToList(), today);

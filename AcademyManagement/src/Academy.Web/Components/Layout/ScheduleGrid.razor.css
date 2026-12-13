@@ -13,6 +13,7 @@
 .planner-day > .planner-slot { position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-height: 0; gap: 1px; overflow: hidden; padding: 3px 4px 3px 6px; border: 1px solid color-mix(in srgb, var(--slot-accent), white 65%); border-inline-start: 3px solid var(--slot-accent); border-radius: 7px; background: var(--slot-tint); color: #17243a; text-align: left; font-size: .73rem; line-height: 1.2; }
 .planner-slot strong, .planner-slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
 .planner-slot:focus-visible { outline: 2px solid var(--slot-accent); outline-offset: -2px; }
+.planner-day > .planner-slot.cancelled-slot { border-style:dashed; }
 .planner-slot:hover { filter: brightness(.96); }
 @media (max-width: 700px) {
     .planner-grid { grid-template-columns: 60px var(--planner-columns); }
