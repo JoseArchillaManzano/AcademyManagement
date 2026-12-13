@@ -132,5 +132,7 @@ El propietario aprobó el [Design System](design-system/README.md) y el orden de
 
 Catálogos adopta las pestañas de mantenimiento, diálogos de alta y edición y tablas con búsqueda y filtros. Servicios muestra la tarifa vigente única. Niveles incorpora filtro por categoría y orden natural. La gestión de vigencias sigue en Tarifas y la creación conjunta de servicio y tarifa queda para una decisión posterior. [Diseño de interfaz](06-ui-design.md)
 
+Agenda de clases sigue cuatro entregas aprobadas. La primera incorpora Día y Listado con acceso a Pasar lista. Quedan Semana, Mes y festivos en la segunda, automatización e incidencias en la tercera y acciones de clase y cancelación puntual en la cuarta. La generación y reconciliación manual siguen accesibles. Se conserva el horizonte existente de 60 días más el resto de su último mes. La cancelación puntual deberá contrastarse con el motor económico, las reservas y la remuneración antes de su implementación. [Diseño de interfaz](06-ui-design.md#agenda-de-clases)
+
 ## Posterior al piloto
 Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos complejos, apps nativas, offline, contratación SaaS y multisede según demanda. Antes de vender: revisar aislamiento reforzado (RLS), soporte auditado, licencias, contratos y operación. No incluir automáticamente en MVP.

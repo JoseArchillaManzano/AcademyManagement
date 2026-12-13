@@ -51,7 +51,7 @@ Revisión de código del 13 de diciembre de 2026. Cubre 43 declaraciones de ruta
 | 1b. Alumnos y Matrículas · Matrículas | Separar mantenimiento del flujo de alta y cambio. Validar selección de franjas, vigencias, pérdida de contexto y conflictos. | Alta / alta |
 | 2. Cobros | Entregado para validación. Vista previa y cuotas paginadas, revisión de emisión, cobro, anulación y ajuste, Caja con búsqueda y retorno contextual. | Alta / alta |
 | 3. Asistencia | Entregado para validación. Sesiones e historial paginados, recuento y búsqueda en Pasar lista, cambios pendientes y retorno al periodo de origen. | Media / alta |
-| 4. Calendario | Alinear calendario de academia, agenda docente y Horario semanal. Probar navegación por periodo y altas de cierres con el contexto conservado. | Alta / alta |
+| 4. Calendario | Agenda de clases, entrega 1. Día, Listado, filtros y regreso desde Pasar lista. El calendario anterior y las sesiones conservan las operaciones de festivos y mantenimiento avanzado. | Alta / alta |
 | 5. Mantenimiento y operaciones de apoyo | Adoptar paginación en Recuperaciones, Gastos recurrentes y Catálogos. Extender los patrones a Profesores, liquidaciones, gastos, estadísticas y cierre por cambios pequeños. | Media a alta / según operación |
 | 6. Configuración, cuenta y pulido transversal | Revisar configuración, acceso, errores y reconexión. Retirar estilos duplicados solo cuando sus consumidores ya usen el patrón. Coordinar con seguridad y PWA. | Media / alta |
 

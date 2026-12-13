@@ -174,3 +174,11 @@ El recorrido de Edge cubre las pestañas de asignaturas y servicios, alta en di�
 Release compiló sin errores ni avisos. Pasaron 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador.
 
 Quedan para la revisión manual los niveles con varias categorías, la paginación con catálogos grandes, el lector de pantalla y el zoom.
+
+## Agenda de clases, Día y Listado
+
+El recorrido de navegador consulta una clase guardada en la fecha elegida, abre Pasar lista y vuelve al mismo día. Comprueba el acceso a Listado, su búsqueda y el ancho de Día a 390, 768, 1024 y 1440 px. La generación y la actualización manual siguen cubiertas. Las capturas se pueden exportar con `ACADEMY_AGENDA_SCREENSHOTS`, apuntando a una carpeta existente fuera del repositorio.
+
+Release compiló sin errores ni avisos. La regresión completa pasó 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador. Tras compactar los indicadores en móvil, se volvieron a comprobar los cuatro tamaños y a capturar Día y Listado.
+
+Los filtros estructurados forman parte de la vuelta desde Pasar lista. El texto de búsqueda y la página de la tabla se reinician al navegar. Quedan pendientes la revisión manual con lector de pantalla y zoom.
