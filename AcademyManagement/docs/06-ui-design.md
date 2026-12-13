@@ -95,6 +95,8 @@ Consultar las [convenciones de interacción](design-system/04-interaccion.md) y 
 
 El [recorrido conjunto aprobado](design-system/08-recorrido-alumnos-matriculas.md) describe la ficha, los orígenes de matriculación y la navegación futura. El directorio de Alumnos ofrece búsqueda por nombre y apellidos, paginación y alta desde «Nuevo alumno». «Ver ficha» abre una página con datos personales, baja y tutores. Contactos, historial de nivel e historial de asistencia permiten volver a esa ficha. Al volver al directorio se recuperan búsqueda, orden y página desde el contexto protegido de la pestaña, sin incluir el término de búsqueda en la URL.
 
+«Nueva matrícula» abre un formulario propio. Desde la ficha, el alumno queda preseleccionado y la operación vuelve a esa ficha. Desde el listado, el selector busca por nombre y apellidos. Antes de guardar se revisan el grupo, la vigencia y las franjas fijas. El listado permite consultar las franjas y abrir el cambio o el cierre con fecha efectiva, incluida la revisión de recuperaciones cuando el servidor la requiere. Al volver desde una operación o de una tarifa personalizada se conserva el contexto del listado en la pestaña.
+
 ## Grupos y aulas
 
 La pantalla de Grupos y aulas abre en la pestaña «Grupos» y mantiene el enlace «Horario semanal» en la cabecera de ambas pestañas. El enlace abre el planificador de horarios recurrentes. La acción principal cambia entre «Nuevo grupo» y «Nueva aula». La edición se abre desde cada fila.

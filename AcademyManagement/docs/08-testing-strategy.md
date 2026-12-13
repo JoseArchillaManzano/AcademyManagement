@@ -136,5 +136,11 @@ El recorrido de Edge verifica la entrada desde el directorio, el cambio de nombr
 
 El retorno usa el contexto protegido de la pestaña y recupera el estado al pulsar «Volver a alumnos». Si no hay estado disponible, el listado abre con sus valores iniciales. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
 
+## Directorio y formularios de Matrículas
+
+El recorrido de Edge comprueba el alta desde la ficha con el alumno preseleccionado y el retorno a la ficha, la búsqueda por nombre y apellidos desde el listado, la validación del grupo, la revisión de franjas y vigencia, la vuelta desde tarifa personalizada con el filtro conservado, el guardado de franjas y el cierre confirmado. El formulario se revisa a 390, 768, 1024 y 1440 px. La regresión de PostgreSQL cubre las reglas existentes de vigencia, aforo, solapamientos, aislamiento e incidencias de recuperaciones. Release compiló con cero errores y avisos y la suite de 63 pruebas pasó con PostgreSQL 16 temporal y Edge. Las cinco pruebas de navegador volvieron a pasar tras el ajuste final del autocompletado.
+
+El autocompletado usa los datos autorizados del piloto en memoria. La consulta de plazas y el alta desde Horario semanal quedan para su incremento. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
+
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.
