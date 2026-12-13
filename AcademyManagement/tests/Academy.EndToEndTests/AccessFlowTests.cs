@@ -451,6 +451,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             }
             await page.GetByRole(AriaRole.Link, new() { Name = "Historial de asistencia" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Historial de asistencia" }).WaitForAsync();
+            var studentAttendancePage = page.Url;
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba", Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Nueva matrícula", Exact = true }).ClickAsync();
@@ -559,17 +560,39 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             var roster = page.GetByRole(AriaRole.Group, new() { Name = "Asistencia de Luis Prueba" });
             await Assertions.Expect(roster.GetByRole(AriaRole.Button, new() { Name = "Sin registrar" })).ToHaveAttributeAsync("aria-pressed", "true");
             await page.SetViewportSizeAsync(390, 844);
-            await page.GetByRole(AriaRole.Button, new() { Name = "Marcar todos presentes" }).ClickAsync();
+            var attendanceSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar alumno" });
+            await attendanceSearch.FillAsync("SIN COINCIDENCIAS");
+            await page.GetByText("No hay alumnos que coincidan con la búsqueda.").WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Marcar todos presentes" }).PressAsync("Enter");
+            await page.GetByText("1 cambio pendiente", new() { Exact = true }).WaitForAsync();
+            await attendanceSearch.FillAsync("LUÍS PRU");
+            await Assertions.Expect(roster.GetByRole(AriaRole.Button, new() { Name = "Presente", Exact = true }))
+                .ToHaveAttributeAsync("aria-pressed", "true");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Limpiar búsqueda" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar asistencia" }).ClickAsync();
             await page.GetByText("Asistencia guardada.", new() { Exact = true }).WaitForAsync();
             await roster.GetByRole(AriaRole.Button, new() { Name = "Ausencia justificada" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar asistencia" }).ClickAsync();
             await page.GetByText("Historial de cambios (2)", new() { Exact = true }).WaitForAsync();
             await page.GetByText("Derecho de recuperación concedido", new() { Exact = true }).WaitForAsync();
-            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-            await page.SetViewportSizeAsync(1440, 900);
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            }
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a sesiones" }).ClickAsync();
-            await page.GetByLabel("Fecha del mes").FillAsync("2026-09-01");
+            await Assertions.Expect(page.GetByLabel("Fecha del mes")).ToHaveValueAsync("2026-09-01");
+            var sessionsPage = page.Url;
+            await page.GotoAsync(studentAttendancePage);
+            await page.GetByLabel("Fecha del mes de asistencia").FillAsync("2026-09-01");
+            var attendedSession = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "07/09/2026" });
+            var historySession = attendedSession.GetByRole(AriaRole.Link, new() { Name = "Ver sesión" });
+            await Assertions.Expect(historySession).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("historyMonth=2026-09-01"));
+            await historySession.ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver al historial" }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Fecha del mes de asistencia")).ToHaveValueAsync("2026-09-01");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).WaitForAsync();
+            await page.GotoAsync(sessionsPage);
             await page.GetByRole(AriaRole.Button, new() { Name = "Actualizar sesiones futuras" }).ClickAsync();
             await page.GetByText("Las sesiones futuras ya están al día.", new() { Exact = true }).WaitForAsync();
             var futureMonth = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(2);

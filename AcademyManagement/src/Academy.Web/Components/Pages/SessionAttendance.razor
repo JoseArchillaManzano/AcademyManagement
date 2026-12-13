@@ -9,11 +9,14 @@
 @inject AcademyStore Store
 
 <PageTitle>Pasar lista</PageTitle>
-<ViewHeading Title="Pasar lista" BackHref="@BackLink" BackText="@(view?.IsOwner == true ? "Volver a sesiones" : "Volver a mi jornada")" />
+<NavigationLock ConfirmExternalNavigation="@HasChanges" />
+<ViewHeading Title="Pasar lista" BackHref="@BackLink" BackText="@BackText" />
 @if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
 @if (view is { } sheet)
 {
+    var active = sheet.Participants.Where(p => p.Active && (!p.ReleasedForRecovery || CurrentStatus(p) != AttendanceStatus.Unrecorded))
+        .ToLookup(CurrentStatus);
     <section class="attendance-sheet">
         @if (sheet.IsOwner && needsReview)
         {
@@ -21,13 +24,32 @@
         }
         <h2>@sheet.Group</h2>
         <p>@sheet.StartsAt.ToString("dd/MM/yyyy HH:mm")–@sheet.EndsAt.ToString("HH:mm") · @sheet.Teacher</p>
+        <div class="metric-strip">
+            <MetricCard Label="Presentes">@active[AttendanceStatus.Present].Count()</MetricCard>
+            <MetricCard Label="Ausentes">@active[AttendanceStatus.Absent].Count()</MetricCard>
+            <MetricCard Label="Ausencias justificadas">@active[AttendanceStatus.Excused].Count()</MetricCard>
+            <MetricCard Label="Sin registrar">@active[AttendanceStatus.Unrecorded].Count()</MetricCard>
+        </div>
         @if (sheet.Participants.Count == 0) { <p>No hay alumnos previstos para esta sesión.</p> }
         @if (!sheet.CanEdit) { <p role="status">@ReadOnlyMessage(sheet)</p> }
-        @if (sheet.CanEdit && sheet.Participants.Any(x => x.Active))
+        @if (sheet.Participants.Count > 0)
         {
-            <button disabled="@busy" @onclick="MarkAll">Marcar todos presentes</button>
+            <div class="attendance-tools">
+                <label>Buscar alumno<input type="search" @ref="searchInput" @bind="search" @bind:event="oninput" /></label>
+                @if (search.Length > 0) { <button type="button" @onclick="ClearSearch">Limpiar búsqueda</button> }
+                @if (sheet.CanEdit && sheet.Participants.Any(x => x.Active && !x.ReleasedForRecovery))
+                {
+                    <button disabled="@(busy || needsReload)" aria-describedby="@(search.Length > 0 ? "attendance-bulk-scope" : null)"
+                            @onclick="MarkAll">Marcar todos presentes</button>
+                }
+            </div>
+            @if (search.Length > 0 && sheet.CanEdit && sheet.Participants.Any(x => x.Active && !x.ReleasedForRecovery))
+            {
+                <p id="attendance-bulk-scope">La acción incluye a los alumnos ocultos por la búsqueda.</p>
+            }
+            @if (search.Length > 0 && !VisibleParticipants.Any()) { <p role="status">No hay alumnos que coincidan con la búsqueda.</p> }
         }
-        @foreach (var participant in sheet.Participants)
+        @foreach (var participant in VisibleParticipants)
         {
             <div class="attendance-row" @key="participant.Id">
                 <h3>@participant.Student</h3>
@@ -40,7 +62,7 @@
                         {
                             var selected = edited[participant.Id] == status;
                             <button type="button" class="attendance-option" aria-pressed="@(selected ? "true" : "false")"
-                                    disabled="@busy" @onclick="() => edited[participant.Id] = status">@AttendanceText.Label(status)</button>
+                                    disabled="@(busy || needsReload)" @onclick="() => edited[participant.Id] = status">@AttendanceText.Label(status)</button>
                         }
                     </div>
                 }
@@ -54,13 +76,13 @@
                 }
                 @if (sheet.CanEdit && participant.Active && !participant.IsRecovery && !granted && RecoveryCredit.IsAbsence(participant.Status))
                 {
-                    <button disabled="@(busy || HasChanges)" @onclick="() => GrantRecovery(participant)">
+                    <button disabled="@(busy || needsReload || HasChanges)" @onclick="() => GrantRecovery(participant)">
                         Conceder derecho de recuperación
                     </button>
                 }
                 @if (participant.Active && !participant.IsRecovery && sheet.CanGiveNotice)
                 {
-                    <button disabled="@(busy || HasChanges)" @onclick="() => pendingTransfer = participant.Id">
+                    <button disabled="@(busy || needsReload || HasChanges)" @onclick="() => pendingTransfer = participant.Id">
                         @(participant.ReleasedForRecovery ? "Revertir traslado" : "Registrar aviso previo")
                     </button>
                     @if (pendingTransfer == participant.Id)
@@ -68,7 +90,7 @@
                         <p>@(participant.ReleasedForRecovery
                             ? "Se recuperará la plaza original si sigue disponible."
                             : "Se liberará la plaza de esta sesión y se podrá reservar una recuperación.")</p>
-                        <button disabled="@busy" @onclick="() => Transfer(participant)">Confirmar</button>
+                        <button disabled="@(busy || needsReload || HasChanges)" @onclick="() => Transfer(participant)">Confirmar</button>
                         <button disabled="@busy" @onclick="() => pendingTransfer = null">Cancelar</button>
                     }
                 }
@@ -77,7 +99,10 @@
         }
         @if (sheet.CanEdit && sheet.Participants.Any(x => x.Active))
         {
-            <button class="primary-action" disabled="@(busy || !HasChanges)" @onclick="Save">Guardar asistencia</button>
+            <div class="attendance-save">
+                <span role="status">@(ChangeCount == 0 ? "Sin cambios pendientes" : ChangeCount == 1 ? "1 cambio pendiente" : $"{ChangeCount} cambios pendientes")</span>
+                <button class="primary-action" disabled="@(busy || needsReload || !HasChanges)" @onclick="Save">Guardar asistencia</button>
+            </div>
         }
     </section>
 }
@@ -90,21 +115,42 @@
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid SessionId { get; set; }
+    [SupplyParameterFromQuery] public string? Month { get; set; }
+    [SupplyParameterFromQuery] public string? AgendaDate { get; set; }
+    [SupplyParameterFromQuery] public bool Weekly { get; set; }
+    [SupplyParameterFromQuery] public Guid? HistoryStudent { get; set; }
+    [SupplyParameterFromQuery] public string? HistoryMonth { get; set; }
+    [SupplyParameterFromQuery] public bool FromProfile { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private SessionAttendanceView? view;
     private readonly Dictionary<Guid, AttendanceStatus> edited = [];
-    private bool busy, canReload, ownerReview, needsReview;
+    private bool busy, canReload, ownerReview, needsReview, needsReload;
     private Guid? pendingTransfer;
     private string? message, error;
-    private string actor = "";
-    private bool HasChanges => view?.Participants.Any(p => p.Active && edited[p.Id] != p.Status) == true;
-    private string BackLink => view?.IsOwner == true
-        ? $"/academy/{AcademyId}/sessions" : $"/academy/{AcademyId}";
+    private string actor = "", search = "";
+    private ElementReference searchInput;
+    private IEnumerable<AttendanceParticipantView> VisibleParticipants => view?.Participants
+        .Where(p => AttendanceText.MatchesStudent(p.Student, search)) ?? [];
+    private int ChangeCount => view?.Participants.Count(p => p.Active && CurrentStatus(p) != p.Status) ?? 0;
+    private bool HasChanges => ChangeCount > 0;
+    private string BackText => HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
+        ? "Volver a sesiones" : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
+    private string BackLink => HistoryStudent is Guid student
+        ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
+        : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}"
+        : $"/academy/{AcademyId}/teaching/{(Weekly ? "week" : "day")}?date={DateParameter(AgendaDate)}";
+
+    private AttendanceStatus CurrentStatus(AttendanceParticipantView participant) =>
+        edited.GetValueOrDefault(participant.Id, participant.Status);
+
+    private static string DateParameter(string? value) => DateOnly.TryParseExact(value, "yyyy-MM-dd", out var date)
+        ? date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) : "";
 
     protected override async Task OnParametersSetAsync()
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         view = null;
+        search = "";
         await Load();
     }
 
@@ -115,20 +161,27 @@
         needsReview = ownerReview = false;
         pendingTransfer = null;
         view = await Store.SessionAttendanceAsync(actor, AcademyId, SessionId, default);
+        needsReload = false;
         edited.Clear();
         foreach (var participant in view.Participants.Where(p => p.Active)) edited.Add(participant.Id, participant.Status);
         canReload = !view.CanEdit && view.Status == ClassSessionStatus.Scheduled;
     }
 
+    private async Task ClearSearch()
+    {
+        search = "";
+        await searchInput.FocusAsync();
+    }
+
     private void MarkAll()
     {
-        if (view is not { CanEdit: true } sheet || busy) return;
+        if (view is not { CanEdit: true } sheet || busy || needsReload) return;
         foreach (var participant in sheet.Participants.Where(p => p.Active && !p.ReleasedForRecovery)) edited[participant.Id] = AttendanceStatus.Present;
     }
 
     private Task Save() => Run(async () =>
     {
-        if (view is not { CanEdit: true } sheet) return;
+        if (view is not { CanEdit: true } sheet || needsReload) return;
         var changes = sheet.Participants.Where(p => p.Active && edited[p.Id] != p.Status)
             .Select(p => new AttendanceChange(p.Id, p.Revision, edited[p.Id], ownerReview)).ToList();
         if (changes.Count == 0) return;
@@ -139,7 +192,7 @@
 
     private Task GrantRecovery(AttendanceParticipantView participant) => Run(async () =>
     {
-        if (HasChanges) return;
+        if (HasChanges || needsReload) return;
         var granted = await Store.GrantRecoveryCreditAsync(actor, AcademyId, SessionId, participant.Id, participant.Revision, default);
         await Read();
         message = granted ? "Derecho de recuperación concedido." : "El derecho ya estaba concedido.";
@@ -147,7 +200,7 @@
 
     private Task Transfer(AttendanceParticipantView participant) => Run(async () =>
     {
-        if (HasChanges) return;
+        if (HasChanges || needsReload) return;
         if (participant.ReleasedForRecovery)
             await Store.RestoreRecoveryOriginAsync(actor, AcademyId, SessionId, participant.Id, ownerReview, default);
         else
@@ -168,8 +221,8 @@
         catch (RecoveryAbsenceRequiredException) { canReload = true; error = "El derecho requiere una ausencia registrada."; }
         catch (RecoveryReviewRequiredException ex) { needsReview = true; error = ex.Message; }
         catch (RecoveryBookingException ex) { error = ex.Message; }
-        catch (DbUpdateConcurrencyException) { canReload = true; error = "La lista ha cambiado. Recárgala antes de volver a guardar."; }
-        catch (Npgsql.NpgsqlException) { canReload = true; error = "No se ha podido completar la operación."; }
+        catch (DbUpdateConcurrencyException) { needsReload = canReload = true; error = "La lista ha cambiado. Recárgala antes de volver a guardar."; }
+        catch (Npgsql.NpgsqlException) { needsReload = canReload = true; error = "No se ha podido confirmar la operación. Recarga la lista y comprueba el historial antes de reintentar."; }
         finally { busy = false; }
     }
 

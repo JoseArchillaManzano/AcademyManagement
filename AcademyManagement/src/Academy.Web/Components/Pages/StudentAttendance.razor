@@ -11,13 +11,17 @@
 @if (view is { } history)
 {
     <h2>@history.Student</h2>
-    <RecordsTable TItem="StudentAttendanceEntry" Label="Asistencia por sesión" Columns="@Columns" Items="history.Sessions"
-                  EmptyText="Todavía no hay sesiones iniciadas en este historial.">
+    <div class="attendance-tools">
+        <label>Fecha del mes de asistencia<input type="date" @bind="month" /></label>
+        @if (month.HasValue) { <button type="button" @onclick="() => month = null">Mostrar todos los meses</button> }
+    </div>
+    <RecordsTable TItem="StudentAttendanceEntry" Label="Asistencia por sesión" Columns="@Columns" Items="@VisibleSessions" ShowPaginationOptions="true"
+                  ResetPageToken="@MonthParameter" EmptyText="No hay sesiones iniciadas en el periodo seleccionado.">
         <Row Context="entry">
             <td>@entry.StartsAt.ToString("dd/MM/yyyy HH:mm")</td>
             <td>@entry.Group</td>
             <td><span class="status-chip">@AttendanceText.Label(entry.Attendance.Status)</span></td>
-            <td><a href="@($"/academy/{AcademyId}/sessions/{entry.SessionId}/attendance")" data-enhance-nav="false">Ver sesión</a>
+            <td><a href="@($"/academy/{AcademyId}/sessions/{entry.SessionId}/attendance?historyStudent={StudentId}&historyMonth={MonthParameter}&fromProfile={FromProfile}")" data-enhance-nav="false">Ver sesión</a>
                 <AttendanceHistory Revisions="entry.Attendance.History" /></td>
         </Row>
     </RecordsTable>
@@ -36,13 +40,24 @@ else
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid StudentId { get; set; }
     [SupplyParameterFromQuery] public bool FromProfile { get; set; }
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly string[] Columns = ["Fecha", "Grupo", "Estado", "Trazabilidad"];
     private StudentAttendanceView? view;
     private string? error;
     private bool canRetry;
 
-    protected override Task OnParametersSetAsync() => Load();
+    private DateOnly? month;
+    private string MonthParameter => month?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
+    private IReadOnlyList<StudentAttendanceEntry> VisibleSessions => view is not { } history ? []
+        : month is not { } selected ? history.Sessions
+        : history.Sessions.Where(entry => entry.StartsAt.Year == selected.Year && entry.StartsAt.Month == selected.Month).ToList();
+
+    protected override Task OnParametersSetAsync()
+    {
+        month = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var selected) ? selected : null;
+        return Load();
+    }
 
     private async Task Load()
     {
