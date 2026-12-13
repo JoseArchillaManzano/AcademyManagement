@@ -1,0 +1,141 @@
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div @onkeydown="HandleKey">
+            @if (confirmDiscard)
+            {
+                <MudAlert Severity="Severity.Warning">¿Descartar los cambios? Se perderán los datos del formulario.</MudAlert>
+            }
+            else
+            {
+                @if (message.Length > 0) { <MudAlert Severity="Severity.Error" role="alert">@message</MudAlert> }
+                <fieldset class="student-registration" disabled="@busy" aria-label="Datos del alumno">
+                    <div class="validated-field">
+                        <label>Nombre
+                            <input @ref="nameField" @attributes="errors.Attributes(nameof(first))" @bind="first"
+                                   @bind:event="oninput" @bind:after="() => errors.Clear(nameof(first))" />
+                        </label>
+                        <FieldError Errors="errors" Field="@nameof(first)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Apellidos
+                            <input @ref="lastField" @attributes="errors.Attributes(nameof(last))" @bind="last"
+                                   @bind:event="oninput" @bind:after="() => errors.Clear(nameof(last))" />
+                        </label>
+                        <FieldError Errors="errors" Field="@nameof(last)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Fecha de alta
+                            <input @ref="dateField" type="date" @attributes="errors.Attributes(nameof(joined))" @bind="joined"
+                                   @bind:after="() => errors.Clear(nameof(joined))" />
+                        </label>
+                        <FieldError Errors="errors" Field="@nameof(joined)" />
+                    </div>
+                    <label>Nombre del tutor (opcional)<input @bind="guardian" @bind:event="oninput" /></label>
+                </fieldset>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <div class="student-registration-actions" @onkeydown="HandleKey">
+            @if (confirmDiscard)
+            {
+                <MudButton @ref="keepEditing" OnClick="ContinueEditing">Seguir editando</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="Discard">Descartar</MudButton>
+            }
+            else
+            {
+                <MudButton Disabled="@busy" OnClick="RequestClose">Cancelar</MudButton>
+                <MudButton Disabled="@busy" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">
+                    @(busy ? "Guardando…" : "Registrar alumno")
+                </MudButton>
+            }
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter, EditorRequired] public Guid AcademyId { get; set; }
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+
+    private readonly FieldErrors errors = new();
+    private ElementReference nameField, lastField, dateField;
+    private MudButton? keepEditing;
+    private string first = "", last = "", guardian = "", message = "";
+    private DateOnly? joined;
+    private bool busy, confirmDiscard, restoreFocus;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!restoreFocus) return;
+        restoreFocus = false;
+        if (confirmDiscard && keepEditing is not null) await keepEditing.FocusAsync();
+        else if (!confirmDiscard) await nameField.FocusAsync();
+    }
+
+    private void HandleKey(KeyboardEventArgs args)
+    {
+        if (args.Key != "Escape" || busy) return;
+        if (confirmDiscard) ContinueEditing();
+        else RequestClose();
+    }
+
+    private void RequestClose()
+    {
+        if (busy) return;
+        if (first.Length == 0 && last.Length == 0 && guardian.Length == 0 && joined is null)
+        {
+            Discard();
+            return;
+        }
+
+        confirmDiscard = restoreFocus = true;
+    }
+
+    private void ContinueEditing()
+    {
+        confirmDiscard = false;
+        restoreFocus = true;
+    }
+
+    private void Discard() => Dialog.Cancel();
+
+    private async Task Save()
+    {
+        if (busy) return;
+        errors.Clear();
+        message = "";
+        if (string.IsNullOrWhiteSpace(first)) errors.Add(nameof(first), "Introduce el nombre.");
+        if (string.IsNullOrWhiteSpace(last)) errors.Add(nameof(last), "Introduce los apellidos.");
+        if (joined is null) errors.Add(nameof(joined), "Indica la fecha de alta.");
+        if (errors.Any)
+        {
+            var invalid = errors.Get(nameof(first)) is not null ? nameField : errors.Get(nameof(last)) is not null ? lastField : dateField;
+            await invalid.FocusAsync();
+            return;
+        }
+        if (joined is not DateOnly date) return;
+
+        busy = true;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            await Store.RegisterStudentAsync(actor, AcademyId, first, last, date, guardian, default);
+            Dialog.Close(DialogResult.Ok(true));
+        }
+        catch (ArgumentException) { message = "Revisa el nombre y los apellidos."; }
+        catch (UnauthorizedAccessException) { message = "Acceso denegado."; }
+        catch (Exception ex) when (ex is Npgsql.PostgresException { SqlState: "40001" } ||
+                                   ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        {
+            message = "Se produjo un conflicto al guardar. Revisa los datos y vuelve a intentarlo.";
+        }
+        finally { busy = false; }
+    }
+}

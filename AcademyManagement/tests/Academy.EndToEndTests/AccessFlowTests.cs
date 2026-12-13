@@ -356,11 +356,39 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar grupo Grupo actualizado" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Alumnos", Exact = true }).ClickAsync();
+            await page.GetByText("Todavía no hay alumnos.", new() { Exact = true }).WaitForAsync();
+            var studentSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por nombre o apellidos" });
+            await studentSearch.FillAsync("PRUEBA");
+            var studentDialog = page.GetByRole(AriaRole.Dialog, new() { Name = "Nuevo alumno", Exact = true });
+            await page.SetViewportSizeAsync(390, 900);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo alumno", Exact = true }).ClickAsync();
+            await studentDialog.GetByRole(AriaRole.Button, new() { Name = "Registrar alumno" }).ClickAsync();
+            await studentDialog.GetByText("Introduce el nombre.").WaitForAsync();
+            var registrationBounds = (await studentDialog.BoundingBoxAsync())!;
+            Assert.True(registrationBounds.X >= 0 && registrationBounds.X + registrationBounds.Width <= 391);
+            var studentScreenshots = Environment.GetEnvironmentVariable("ACADEMY_STUDENT_SCREENSHOTS");
+            if (studentScreenshots is not null)
+                await studentDialog.ScreenshotAsync(new() { Path = Path.Combine(studentScreenshots, "alumnos-alta-390.png") });
+            Assert.Equal("true", await studentDialog.GetByLabel("Nombre", new() { Exact = true }).GetAttributeAsync("aria-invalid"));
+            await studentDialog.GetByLabel("Nombre", new() { Exact = true }).FillAsync("Descartado");
+            await studentDialog.GetByLabel("Nombre", new() { Exact = true }).PressAsync("Escape");
+            await studentDialog.GetByText("¿Descartar los cambios?", new() { Exact = false }).WaitForAsync();
+            await studentDialog.GetByRole(AriaRole.Button, new() { Name = "Seguir editando" }).ClickAsync();
+            Assert.Equal("Descartado", await studentDialog.GetByLabel("Nombre", new() { Exact = true }).InputValueAsync());
+            await studentDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+            await studentDialog.GetByRole(AriaRole.Button, new() { Name = "Descartar", Exact = true }).ClickAsync();
+            await studentDialog.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Nuevo alumno", Exact = true })).ToBeFocusedAsync();
+            Assert.Equal("PRUEBA", await studentSearch.InputValueAsync());
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo alumno", Exact = true }).ClickAsync();
+            Assert.Equal("", await studentDialog.GetByLabel("Nombre", new() { Exact = true }).InputValueAsync());
             await page.GetByLabel("Nombre", new() { Exact = true }).FillAsync("Ana");
             await page.GetByLabel("Apellidos", new() { Exact = true }).FillAsync("Prueba");
             await page.GetByLabel("Fecha de alta").FillAsync("2026-09-01");
             await page.GetByLabel("Nombre del tutor (opcional)").FillAsync("Tutor de prueba");
             await page.GetByRole(AriaRole.Button, new() { Name = "Registrar alumno" }).ClickAsync();
+            await page.GetByText("Alumno registrado.", new() { Exact = true }).WaitForAsync();
+            await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar Ana Prueba" }).ClickAsync();
             await page.GetByLabel("Editar nombre").FillAsync("Elena");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nombre" }).ClickAsync();
@@ -368,15 +396,21 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByLabel("Fecha de baja").FillAsync("2026-10-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Registrar baja" }).ClickAsync();
             await page.GetByText("Baja desde 01/10/2026").WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo alumno", Exact = true }).ClickAsync();
             await page.GetByLabel("Nombre", new() { Exact = true }).FillAsync("Luis");
             await page.GetByLabel("Apellidos", new() { Exact = true }).FillAsync("Prueba");
+            await page.GetByLabel("Fecha de alta").FillAsync("2026-09-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Registrar alumno" }).ClickAsync();
-            foreach (var width in new[] { 390, 768, 1440 })
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
             {
                 await page.SetViewportSizeAsync(width, 900);
                 await page.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).WaitForAsync();
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+                if (studentScreenshots is not null)
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(studentScreenshots, $"alumnos-{width}.png"), FullPage = true, Animations = ScreenshotAnimations.Disabled });
             }
+            Assert.Equal("PRUEBA", await studentSearch.InputValueAsync());
+            await VerifyStudentDirectoryAsync(page, db, north.Id);
             var sibling = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" });
             await sibling.GetByRole(AriaRole.Button, new() { Name = "Editar Luis Prueba" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Buscar tutores existentes" }).ClickAsync();
@@ -954,6 +988,36 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await server.WaitForExitAsync();
         }
     }
+
+    private static async Task VerifyStudentDirectoryAsync(IPage page, DirectoryDb db, Guid academy)
+    {
+        await using var data = AcademyStore.ForTenant(db, academy);
+        var demo = Enumerable.Range(1, 21).Select(index => new Academy.Domain.Students.Student(academy,
+            index == 1 ? "Álvaro" : "Estudiante", $"Sintético {index:00}", new DateOnly(2026, 9, 1))).ToArray();
+        data.AddRange(demo);
+        await data.SaveChangesAsync();
+
+        await page.ReloadAsync();
+        await page.GetByText("1–10 de 23 resultados", new() { Exact = true }).WaitForAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+        await page.GetByText("11–20 de 23 resultados", new() { Exact = true }).WaitForAsync();
+        var search = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por nombre o apellidos" });
+        await search.FillAsync("ALVARO SINTETICO");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Editar Álvaro Sintético 01" }).WaitForAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Limpiar búsqueda" }).ClickAsync();
+        await page.GetByText("1–10 de 23 resultados", new() { Exact = true }).WaitForAsync();
+        var size = page.GetByLabel("Filas por página");
+        await size.SelectOptionAsync("20");
+        await page.GetByText("1–20 de 23 resultados", new() { Exact = true }).WaitForAsync();
+        await size.SelectOptionAsync("50");
+        await page.GetByText("1–23 de 23 resultados", new() { Exact = true }).WaitForAsync();
+
+        data.RemoveRange(demo);
+        await data.SaveChangesAsync();
+        await page.ReloadAsync();
+        await page.GetByText("1–2 de 2 resultados", new() { Exact = true }).WaitForAsync();
+    }
+
 
     private static async Task VerifyGroupsAndRoomsAsync(IPage page, DirectoryDb db, Guid academy)
     {
