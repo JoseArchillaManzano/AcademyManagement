@@ -140,7 +140,13 @@ El retorno usa el contexto protegido de la pestaña y recupera el estado al puls
 
 El recorrido de Edge comprueba el alta desde la ficha con el alumno preseleccionado y el retorno a la ficha, la búsqueda por nombre y apellidos desde el listado, la validación del grupo, la revisión de franjas y vigencia, la vuelta desde tarifa personalizada con el filtro conservado, el guardado de franjas y el cierre confirmado. El formulario se revisa a 390, 768, 1024 y 1440 px. La regresión de PostgreSQL cubre las reglas existentes de vigencia, aforo, solapamientos, aislamiento e incidencias de recuperaciones. Release compiló con cero errores y avisos y la suite de 63 pruebas pasó con PostgreSQL 16 temporal y Edge. Las cinco pruebas de navegador volvieron a pasar tras el ajuste final del autocompletado.
 
-El autocompletado usa los datos autorizados del piloto en memoria. La consulta de plazas y el alta desde Horario semanal quedan para su incremento. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
+El autocompletado usa los datos autorizados del piloto en memoria. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
 
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.
+
+## Plazas y matrícula desde Horario semanal
+
+La prueba de integración con PostgreSQL 16 comprueba una franja antes de su vigencia, con plaza libre, completa y después del fin exclusivo de matrícula y de franja. Verifica el rechazo a un profesor sin permiso, a un usuario de otra academia y la ausencia de resultados al buscar el identificador de otra academia desde la propia.
+
+El recorrido de Edge abre el detalle desde Listado, comprueba el estado vacío, cancela un alta y vuelve al mismo detalle. Reabre el formulario y verifica los valores preseleccionados, guarda y comprueba la lista de alumnos y la reducción de plazas libres. Comprueba el ancho del diálogo y del formulario a 390, 768, 1024 y 1440 px. La regresión Release con PostgreSQL temporal y Edge pasó 64 pruebas sin omisiones. El recorrido volvió a pasar en Edge tras añadir la comprobación de que se conserva el filtro de grupo. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.

@@ -105,7 +105,7 @@ Los formularios aparecen en diálogos MudBlazor, con tamaño compacto para aulas
 
 Cada pestaña conserva sus filtros y orden. Muestran entidades activas por defecto y permiten consultar las inactivas. Las tablas aplican filtros y búsqueda antes de ordenar y paginar en memoria, con tamaños de 10, 20 y 50 filas y total de resultados. Si se reduce el conjunto de datos, la página se mantiene dentro del rango disponible.
 
-El resumen de cada grupo enumera el profesorado y los horarios de las franjas vigentes en la fecha local de la academia. «Alumnos» cuenta alumnos distintos con matrícula vigente y sin anular en esa fecha. Las plazas físicas suman la capacidad de las aulas activas. La ficha de grupo y el detalle de ocupación por franja se aplazan.
+El resumen de cada grupo enumera el profesorado y los horarios de las franjas vigentes en la fecha local de la academia. «Alumnos» cuenta alumnos distintos con matrícula vigente y sin anular en esa fecha. Las plazas físicas suman la capacidad de las aulas activas. La ficha de grupo se aplaza. El detalle de plazas y alumnos por franja se consulta en Horario semanal.
 
 La [guía de componentes](design-system/02-componentes.md) describe cómo extender el patrón de listado y mantenimiento a otros módulos.
 
@@ -137,4 +137,4 @@ La vista principal muestra el horario recurrente de lunes a viernes, con opción
 
 Los intervalos simultáneos se distribuyen en columnas dentro del día o recurso. Una columna vuelve a estar disponible al terminar su franja, aunque otra comience a la misma hora. Se conserva un ancho mínimo y el desplazamiento horizontal queda dentro del calendario. El bloque identifica al profesor mediante el nombre y un color consistente.
 
-«Nueva franja» y los huecos libres abren el mismo diálogo. El alta de varios días utiliza la validación existente y persiste todas las franjas en una única transacción. Los detalles dan acceso al cambio de vigencia con las restricciones existentes.
+«Nueva franja» y los huecos libres abren el mismo diálogo. El alta de varios días utiliza la validación existente y persiste todas las franjas en una única transacción. Los detalles dan acceso al cambio de vigencia con las restricciones existentes. También muestran plazas libres, ocupadas y alumnado con matrícula y asignación a la franja vigentes en la fecha de referencia. El aforo corresponde al horario recurrente. Desde una franja vigente o futura con plaza, «Matricular en esta franja» abre el formulario habitual con grupo, franja y fecha de inicio preseleccionados. Cancelar o guardar vuelve al mismo detalle y conserva los filtros y la vista. Al guardar se vuelve a validar el aforo para toda la vigencia.
