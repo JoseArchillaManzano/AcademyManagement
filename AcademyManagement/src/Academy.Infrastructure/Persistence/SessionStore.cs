@@ -4,29 +4,36 @@ using Microsoft.EntityFrameworkCore;
 namespace Academy.Infrastructure.Persistence;
 
 public sealed record SessionRow(Guid Id, DateOnly Date, DateTime LocalStart, DateTime LocalEnd, string Group, string Teacher,
-    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable);
-public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions);
+    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId);
+public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions, DateOnly Today);
 public sealed record SessionGeneration(int Sessions, int Participants, int Updated = 0, int Withdrawn = 0, int ParticipantsRemoved = 0);
 
 public sealed partial class AcademyStore
 {
-    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token) =>
+    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token, Guid? student = null) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var (from, to) = MonthRange(date ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime));
-            var rows = await db.Set<ClassSession>().Where(x => x.OriginDate >= from && x.OriginDate < to)
+            var now = DateTime.UtcNow;
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
+            var (from, to) = MonthRange(date ?? today);
+            var rows = await db.Set<ClassSession>().Where(x => x.OriginDate >= from && x.OriginDate < to &&
+                    (student == null || db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.StudentId == student && p.IsActive)))
                 .OrderBy(x => x.StartsAt).ThenBy(x => x.Group.Name).ThenBy(x => x.Id)
                 .Select(x => new
                 {
                     x.Id, x.OriginDate, x.StartsAt, x.EndsAt, Group = x.Group.Name, Teacher = x.Teacher.Name,
                     Room = x.Classroom == null ? null : x.Classroom.Name,
                     Count = db.Set<SessionParticipant>().Count(p => p.ClassSessionId == x.Id && p.IsActive && !p.ReleasedForRecovery),
-                    x.Status, x.IsBillable, x.IsTeacherPayable
+                    Pending = db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.IsActive &&
+                        !p.ReleasedForRecovery && db.Set<AttendanceMark>().Where(m => m.ParticipantId == p.Id)
+                            .OrderByDescending(m => m.Revision).Select(m => m.Status).FirstOrDefault() == AttendanceStatus.Unrecorded),
+                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId
                 }).ToListAsync(token);
             return new SessionMonth(from, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
                 TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(x.EndsAt, zone),
-                x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable)).ToList());
+                x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.StartsAt <= now, x.EndsAt <= now,
+                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId)).ToList(), today);
         }, token);
 
     public Task<SessionGeneration> GenerateSessionsAsync(string actor, Guid academy, DateOnly month, CancellationToken token) =>

@@ -115,6 +115,7 @@
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid SessionId { get; set; }
+    [SupplyParameterFromQuery] public string? AgendaReturn { get; set; }
     [SupplyParameterFromQuery] public string? Month { get; set; }
     [SupplyParameterFromQuery] public string? AgendaDate { get; set; }
     [SupplyParameterFromQuery] public bool Weekly { get; set; }
@@ -133,9 +134,10 @@
         .Where(p => AttendanceText.MatchesStudent(p.Student, search)) ?? [];
     private int ChangeCount => view?.Participants.Count(p => p.Active && CurrentStatus(p) != p.Status) ?? 0;
     private bool HasChanges => ChangeCount > 0;
-    private string BackText => HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
+    private bool FromAgenda => view?.IsOwner == true && AgendaReturn?.StartsWith($"/academy/{AcademyId}/agenda?", StringComparison.Ordinal) == true && !AgendaReturn.Contains('#');
+    private string BackText => FromAgenda ? "Volver a la agenda" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
         ? "Volver a sesiones" : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
-    private string BackLink => HistoryStudent is Guid student
+    private string BackLink => FromAgenda ? AgendaReturn! : HistoryStudent is Guid student
         ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
         : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}"
         : $"/academy/{AcademyId}/teaching/{(Weekly ? "week" : "day")}?date={DateParameter(AgendaDate)}";

@@ -556,7 +556,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar cierre de matrícula" }).ClickAsync();
             await page.GetByText("Matrícula anulada.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Calendario", Exact = true }).ClickAsync();
+            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Agenda de clases" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Festivos y cierres" }).ClickAsync();
             await page.SetViewportSizeAsync(390, 844);
             await page.GetByLabel("Primer día del cierre").FillAsync("2026-09-07");
             await page.GetByLabel("Último día del cierre (incluido)").FillAsync("2026-09-07");
@@ -574,6 +575,28 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Sesiones nuevas:", new() { Exact = false }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Generar sesiones" }).ClickAsync();
             await page.GetByText("No se han creado sesiones nuevas.", new() { Exact = true }).WaitForAsync();
+            var maintenancePage = page.Url;
+            await page.SetViewportSizeAsync(1440, 900);
+            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Agenda de clases" }).ClickAsync();
+            await page.GetByLabel("Fecha de la agenda").FillAsync("2026-09-07");
+            var passList = page.GetByRole(AriaRole.Link, new() { Name = "Pasar lista", Exact = true });
+            await passList.WaitForAsync();
+            var agendaScreenshots = Environment.GetEnvironmentVariable("ACADEMY_AGENDA_SCREENSHOTS");
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+                if (agendaScreenshots is not null && width is 390 or 1440)
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(agendaScreenshots, $"agenda-dia-{width}.png"), FullPage = true });
+            }
+            await passList.ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la agenda" }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Fecha de la agenda")).ToHaveValueAsync("2026-09-07");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Listado", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por grupo, profesor o aula" }).WaitForAsync();
+            if (agendaScreenshots is not null)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(agendaScreenshots, "agenda-listado-1440.png"), FullPage = true });
+            await page.GotoAsync(maintenancePage + "?month=2026-09-01");
             var septemberSession = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "07/09/2026" });
             await septemberSession.GetByRole(AriaRole.Link, new() { Name = "Ver asistencia" }).ClickAsync();
             var roster = page.GetByRole(AriaRole.Group, new() { Name = "Asistencia de Luis Prueba" });

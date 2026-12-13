@@ -1,0 +1,237 @@
+@page "/academy/{AcademyId:guid}/agenda"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>Agenda de clases</PageTitle>
+<ViewHeading Title="Agenda de clases" BackHref="@Root" BackText="Volver a la academia">
+    <a class="action-link" href="@($"{Root}/calendar")">Festivos y cierres</a>
+</ViewHeading>
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert>
+    <button disabled="@busy" @onclick="Load">Reintentar</button>
+}
+@if (overview is { } view && date is { } selected)
+{
+    <div class="agenda-controls">
+        <button disabled="@busy" @onclick="() => Move(-1)" aria-label="Periodo anterior">←</button>
+        <button disabled="@busy" @onclick="() => SelectDate(view.Today)">Hoy</button>
+        <button disabled="@busy" @onclick="() => Move(1)" aria-label="Periodo siguiente">→</button>
+        <label>Fecha de la agenda<input type="date" disabled="@busy" min="0002-01-01" max="9998-12-31"
+                                       @bind="date" @bind:after="DateChanged" /></label>
+        <div class="agenda-views" role="group" aria-label="Vista de la agenda">
+            <button type="button" aria-pressed="@(!list ? "true" : "false")" @onclick="() => list = false">Día</button>
+            <button type="button" aria-pressed="@(list ? "true" : "false")" @onclick="() => list = true">Listado</button>
+        </div>
+    </div>
+    @if (filters is { } options)
+    {
+        <details class="agenda-filters" open="@HasFilters">
+            <summary>Filtros</summary>
+            <div class="agenda-controls">
+                <label>Grupo<select @bind="group"><option value="">Todos</option>
+                    @foreach (var item in options.Groups) { <option value="@item.Id">@item.Name</option> }
+                </select></label>
+                <label>Profesor<select @bind="teacher"><option value="">Todos</option>
+                    @foreach (var item in options.Teachers) { <option value="@item.Id">@item.Name</option> }
+                </select></label>
+                <label>Aula<select @bind="room"><option value="">Todas</option>
+                    @foreach (var item in options.Rooms) { <option value="@item.Id">@item.Name</option> }
+                </select></label>
+                <label>Estado de la clase<select @bind="status">
+                    <option value="">Todos</option><option value="future">Futura</option><option value="ongoing">En curso</option><option value="held">Celebrada</option>
+                    <option value="cancelled">Cancelada</option><option value="withdrawn">Retirada</option>
+                </select></label>
+                <label>Asistencia<select @bind="attendance">
+                    <option value="">Toda</option><option value="pending">Pendiente</option><option value="recorded">Registrada</option>
+                </select></label>
+                <MudAutocomplete T="GroupOption" Label="Alumno" Variant="Variant.Outlined" Dense="true" Clearable="true"
+                                 Value="student" ValueChanged="ChooseStudent" SearchFunc="SearchStudents"
+                                 ToStringFunc="@(item => item?.Name ?? string.Empty)" Disabled="@busy" />
+                <button disabled="@busy" @onclick="ClearFilters">Limpiar filtros</button>
+            </div>
+        </details>
+    }
+    <h2>@selected.ToString(list ? "MMMM yyyy" : "dddd d 'de' MMMM 'de' yyyy", Spanish)</h2>
+    var rows = VisibleRows(view, selected);
+    @if (list)
+    {
+        <RecordsTable TItem="SessionRow" Label="Clases del mes" Columns="@Columns" Items="rows"
+                      SearchLabel="Buscar por grupo, profesor o aula" SearchText="@(row => $"{row.Group} {row.Teacher} {row.Room}")"
+                      AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true"
+                      SortBy="Sort" ResetPageToken="@($"{view.Month}:{group}:{teacher}:{room}:{student?.Id}:{status}:{attendance}")"
+                      EmptyText="No hay clases con estos filtros en el mes seleccionado.">
+            <Row Context="row">
+                <td>@row.Date.ToString("dd/MM/yyyy")<div>@Hours(row)</div></td>
+                <td><strong>@row.Group</strong><div>@row.Teacher · @(row.Room ?? "Sin aula")</div></td>
+                <td>@Seats(row)</td>
+                <td><span class="status-chip">@Status(row)</span>
+                    @if (row.AttendancePending) { <div>Asistencia pendiente</div> }
+                    @if (row.Status != ClassSessionStatus.Scheduled)
+                    {
+                        <div>@(row.Billable ? "Facturable" : "No facturable")
+                            @if (row.Status == ClassSessionStatus.Cancelled) { <span> · @(row.TeacherPayable is null ? "Remuneración pendiente" : "Remuneración decidida")</span> }
+                        </div>
+                    }
+                </td>
+                <td><a href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a></td>
+            </Row>
+        </RecordsTable>
+    }
+    else
+    {
+        <div class="metric-strip agenda-summary">
+            <MetricCard Label="Clases previstas">@rows.Count(row => row.Status == ClassSessionStatus.Scheduled)</MetricCard>
+            <MetricCard Label="Participaciones previstas">@rows.Where(row => row.Status == ClassSessionStatus.Scheduled).Sum(row => row.Participants)</MetricCard>
+            <MetricCard Label="Con asistencia pendiente">@rows.Count(row => row.AttendancePending)</MetricCard>
+        </div>
+        @if (rows.Count == 0) { <p>No hay clases con estos filtros para esta fecha.</p> }
+        @foreach (var row in rows)
+        {
+            <article class="agenda-class" @key="row.Id">
+                <strong>@Hours(row)</strong>
+                <div><h3>@row.Group</h3><div>@row.Teacher · @(row.Room ?? "Sin aula") · @Seats(row)</div></div>
+                <div><span class="status-chip">@Status(row)</span>
+                    @if (row.AttendancePending) { <span class="status-chip agenda-pending">Asistencia pendiente</span> }
+                    else if (row.Started && row.Status == ClassSessionStatus.Scheduled && row.Participants > 0) { <span class="status-chip">Asistencia registrada</span> }
+                </div>
+                <a class="@(row.AttendancePending ? "action-link" : "view-back")" href="@AttendanceLink(row)" data-enhance-nav="false">@Action(row)</a>
+            </article>
+        }
+    }
+    <details class="agenda-maintenance">
+        <summary>Mantenimiento avanzado</summary>
+        <p>Si las clases guardadas todavía no reflejan tus cambios, puedes prepararlas o actualizarlas para este mes.</p>
+        <a href="@($"{Root}/sessions?month={view.Month:yyyy-MM-dd}")">Generar o actualizar clases</a>
+    </details>
+}
+@if (busy) { <p role="status">Cargando agenda…</p> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public string? DateQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "list")] public bool ListQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "group")] public Guid? GroupQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "teacher")] public Guid? TeacherQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "room")] public Guid? RoomQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "student")] public Guid? StudentQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "attendance")] public string? AttendanceQuery { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly string[] Columns = ["Fecha y hora", "Clase", "Plazas", "Estado", "Acciones"];
+    private static readonly IReadOnlyDictionary<int, Func<SessionRow, IComparable>> Sort =
+        new Dictionary<int, Func<SessionRow, IComparable>> { [0] = row => row.LocalStart, [1] = row => row.Group, [2] = row => row.Participants };
+    private SessionMonth? overview;
+    private CalendarFilters? filters;
+    private GroupOption? student;
+    private DateOnly? date;
+    private Guid? group, teacher, room;
+    private string? status, attendance, error;
+    private bool list, busy;
+    private string actor = "";
+    private string Root => $"/academy/{AcademyId}";
+    private bool HasFilters => group.HasValue || teacher.HasValue || room.HasValue || student is not null ||
+        !string.IsNullOrEmpty(status) || !string.IsNullOrEmpty(attendance);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        date = DateOnly.TryParseExact(DateQuery, "yyyy-MM-dd", out var selected) && selected.Year is > 1 and < 9999 ? selected : null;
+        list = ListQuery;
+        group = GroupQuery;
+        teacher = TeacherQuery;
+        room = RoomQuery;
+        status = StatusQuery is "future" or "ongoing" or "held" or "cancelled" or "withdrawn" ? StatusQuery : null;
+        attendance = AttendanceQuery is "pending" or "recorded" ? AttendanceQuery : null;
+        student = null;
+        filters = null;
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            if (filters is null)
+            {
+                filters = await Store.CalendarFiltersAsync(actor, AcademyId, default);
+                student = filters.Students.FirstOrDefault(item => item.Id == StudentQuery);
+            }
+            overview = await Store.SessionsAsync(actor, AcademyId, date, default, student?.Id);
+            date ??= overview.Today;
+        }
+        catch (UnauthorizedAccessException) { overview = null; error = "Agenda no disponible."; }
+        catch (Npgsql.NpgsqlException) { overview = null; error = "No se pudo consultar la agenda."; }
+        finally { busy = false; }
+    }
+
+    private Task DateChanged() => date is { Year: > 1 and < 9999 } ? Load() : SelectDate(overview?.Today);
+    private Task SelectDate(DateOnly? selected) { date = selected; return Load(); }
+    private Task Move(int direction)
+    {
+        if (date is not { } current) return Task.CompletedTask;
+        var next = list ? current.AddMonths(direction) : current.AddDays(direction);
+        return next.Year is > 1 and < 9999 ? SelectDate(next) : Task.CompletedTask;
+    }
+
+    private Task ChooseStudent(GroupOption? item) { student = item; return Load(); }
+    private Task ClearFilters()
+    {
+        group = teacher = room = null;
+        status = attendance = null;
+        return ChooseStudent(null);
+    }
+
+    private Task<IEnumerable<GroupOption>> SearchStudents(string text, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult<IEnumerable<GroupOption>>(filters?.Students
+            .Where(item => AttendanceText.MatchesStudent(item.Name, text ?? "")).Take(20).ToArray() ?? []);
+    }
+
+    private List<SessionRow> VisibleRows(SessionMonth view, DateOnly selected) => view.Sessions
+        .Where(row => (list || row.Date == selected) && (group == null || row.GroupId == group) &&
+            (teacher == null || row.TeacherId == teacher) && (room == null || row.RoomId == room) &&
+            (string.IsNullOrEmpty(status) || StateKey(row) == status) &&
+            (string.IsNullOrEmpty(attendance) || (attendance == "pending" ? row.AttendancePending :
+                row.Started && row.Status == ClassSessionStatus.Scheduled && row.Participants > 0 && !row.AttendancePending)))
+        .ToList();
+
+    private string AttendanceLink(SessionRow row)
+    {
+        var back = Navigation.GetUriWithQueryParameters($"{Root}/agenda", new Dictionary<string, object?>
+        {
+            ["date"] = date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["list"] = list,
+            ["group"] = group, ["teacher"] = teacher, ["room"] = room, ["student"] = student?.Id,
+            ["status"] = status, ["attendance"] = attendance
+        });
+        return Navigation.GetUriWithQueryParameters($"{Root}/sessions/{row.Id}/attendance",
+            new Dictionary<string, object?> { ["agendaReturn"] = back });
+    }
+
+    private static string Hours(SessionRow row) => $"{row.LocalStart:HH:mm}–{row.LocalEnd:HH:mm}";
+    private static string Seats(SessionRow row) => $"{row.Participants} de {row.Capacity} plazas";
+    private static string Action(SessionRow row) => row.AttendancePending ? "Pasar lista" : "Ver asistencia";
+    private static string StateKey(SessionRow row) => row.Status switch
+    {
+        ClassSessionStatus.Cancelled => "cancelled", ClassSessionStatus.Withdrawn => "withdrawn",
+        _ => row.Ended ? "held" : row.Started ? "ongoing" : "future"
+    };
+    private static string Status(SessionRow row) => StateKey(row) switch
+    {
+        "cancelled" => "Cancelada", "withdrawn" => "Retirada", "held" => "Celebrada", "ongoing" => "En curso", _ => "Futura"
+    };
+}

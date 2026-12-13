@@ -9,7 +9,7 @@
 @inject AcademyStore Store
 
 <PageTitle>Sesiones del mes</PageTitle>
-<ViewHeading Title="Sesiones del mes" BackHref="@($"/academy/{AcademyId}/calendar")" BackText="Volver al calendario" />
+<ViewHeading Title="Sesiones del mes" BackHref="@($"/academy/{AcademyId}/agenda?date={overview?.Month:yyyy-MM-dd}&list=true")" BackText="Volver a la agenda" />
 <p role="status">@message</p>
 @if (reviewRequired)
 {
