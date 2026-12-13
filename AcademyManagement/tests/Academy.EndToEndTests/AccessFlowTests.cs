@@ -677,7 +677,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             var futureMonth = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(2);
             await page.GetByLabel("Fecha del mes").FillAsync(futureMonth.ToString("yyyy-MM-dd"));
             await page.GetByRole(AriaRole.Button, new() { Name = "Actualizar sesiones futuras" }).ClickAsync();
-            await page.GetByText("Sesiones nuevas:", new() { Exact = false }).WaitForAsync();
+            await page.GetByText("Sesiones nuevas:", new() { Exact = false })
+                .Or(page.GetByText("Las sesiones futuras ya están al día.", new() { Exact = true })).WaitForAsync();
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Recuperaciones", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Recuperaciones", Exact = true }).WaitForAsync();

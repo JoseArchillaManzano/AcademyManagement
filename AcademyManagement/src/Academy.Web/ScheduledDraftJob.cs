@@ -42,13 +42,22 @@ public sealed class ScheduledDraftJob(SessionAutomationOptions settings, JobStor
             token.ThrowIfCancellationRequested();
             try
             {
-                var result = await store.GenerateMonthlyDraftsAsync(owner.Id, academyId, month, token);
+                var result = await store.GenerateMonthlyDraftsAsync(owner.Id, academyId, month, token, automatic: true);
                 logger.LogInformation("Monthly draft run for academy {AcademyId}, month {Month}: {Ready} ready, {RequiresReview} require review",
                     academyId, month, result.Ready, result.RequiresReview);
             }
             catch (FinancialPeriodClosedException ex) when (ex.Month == month)
             {
                 logger.LogInformation("Skipped drafts for closed month {Month} in academy {AcademyId}", month, academyId);
+            }
+            catch (AcademyStore.AgendaManualReviewException)
+            {
+                logger.LogInformation("Skipped automatic drafts for reopened month {Month} in academy {AcademyId}", month, academyId);
+            }
+            catch (AcademyStore.AgendaIssuedChargeException)
+            {
+                logger.LogWarning("Drafts for month {Month} in academy {AcademyId} require review of issued charges", month, academyId);
+                throw;
             }
             SaveNextMonth(connection, checkpoint, month.AddMonths(1));
         }

@@ -9,6 +9,7 @@
 @using System.Security.Claims
 @inject AcademyStore Store
 @inject NavigationManager Navigation
+@inject IServiceProvider Services
 
 <PageTitle>Agenda de clases</PageTitle>
 <MudDialogProvider />
@@ -23,6 +24,29 @@
 @if (overview is { } view && date is { } selected)
 {
     var rows = VisibleRows(view, selected);
+    @if (updates.Count > 0)
+    {
+        <MudAlert Severity="Severity.Warning" role="status">
+            <strong>Hay cambios pendientes de aplicar en la agenda.</strong>
+            @if (!AutomationEnabled)
+            {
+                <p>La actualización automática está desactivada para esta academia. Puedes actualizar las clases en Mantenimiento avanzado.</p>
+            }
+            <ul>
+                @foreach (var update in updates)
+                {
+                    <li>@update.Month.ToString("MMMM yyyy", Spanish) · @UpdateMessage(update.Issue)
+                        <a href="@($"{Root}/sessions?month={update.Month:yyyy-MM-dd}")">Revisar periodo</a>
+                        @if (update.Issue == "recovery") { <a href="@($"{Root}/recoveries")">Revisar recuperaciones</a> }
+                        @if (update.Issue == "settlement") { <a href="@($"{Root}/settlements")">Revisar liquidaciones</a> }
+                        @if (update.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={update.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> }
+                        @if (update.Issue == "closed") { <a href="@($"{Root}/closing")">Consultar cierre mensual</a> }
+                    </li>
+                }
+            </ul>
+            <button type="button" disabled="@busy" @onclick="Load">Comprobar actualización</button>
+        </MudAlert>
+    }
     <div class="agenda-controls">
         <button disabled="@busy" @onclick="() => Move(-1)" aria-label="Periodo anterior">←</button>
         <button disabled="@busy" @onclick="() => SelectDate(view.Today)">Hoy</button>
@@ -213,12 +237,15 @@
     private static readonly DialogOptions DetailOptions = new()
         { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     private List<CalendarClosure> closures = [];
+    private List<AgendaUpdate> updates = [];
     private SessionRow? detail;
     private string mode = "day";
     private string? pendingMode;
     private bool busy;
     private string actor = "";
     private string Root => $"/academy/{AcademyId}";
+    private bool AutomationEnabled => (Services.GetService(typeof(Academy.Web.SessionAutomationOptions)) as Academy.Web.SessionAutomationOptions)
+        ?.Academies.Any(item => item.AcademyId == AcademyId) == true;
     private bool HasFilters => group.HasValue || teacher.HasValue || room.HasValue || student is not null ||
         !string.IsNullOrEmpty(status) || !string.IsNullOrEmpty(attendance);
 
@@ -254,6 +281,7 @@
             var first = mode == "week" ? StartOfWeek(date.Value) : overview.Month;
             var end = mode == "week" ? first.AddDays(7) : first.AddMonths(1);
             closures = await Store.CalendarClosuresAsync(actor, AcademyId, first, end, default);
+            updates = await Store.AgendaUpdatesAsync(actor, AcademyId, default);
         }
         catch (UnauthorizedAccessException) { overview = null; error = "Agenda no disponible."; }
         catch (Npgsql.NpgsqlException) { overview = null; error = "No se pudo consultar la agenda."; }
@@ -354,6 +382,19 @@
                     TimeOnly.FromDateTime(row.LocalStart), TimeOnly.FromDateTime(row.LocalEnd), row.Capacity, day, null,
                     row.GroupId, row.TeacherId, row.RoomId, 0)).ToArray())).ToArray();
     }
+
+    private static string UpdateMessage(string? issue) => issue switch
+    {
+        "closed" => "Periodo cerrado. Consulta el cierre económico antes de aplicar cambios.",
+        "review" => "El propietario debe revisar el histórico antes de actualizarlo.",
+        "recovery" => "Revisa las recuperaciones pendientes o afectadas antes de actualizar las clases.",
+        "billing" => "Hay cuotas emitidas afectadas. Revisa el efecto económico antes de actualizar las clases.",
+        "settlement" => "Revisa la liquidación aprobada antes de actualizar las clases.",
+        "time" => "Revisa las horas de las franjas afectadas por el cambio horario.",
+        "capacity" => "Revisa el aforo y las matrículas de las franjas afectadas.",
+        "transient" => "La actualización se reintentará tras una incidencia temporal.",
+        _ => "Pendiente de actualización."
+    };
 
     private static string Hours(SessionRow row) => $"{row.LocalStart:HH:mm}–{row.LocalEnd:HH:mm}";
     private static string Seats(SessionRow row) => $"{row.Participants} de {row.Capacity} plazas";

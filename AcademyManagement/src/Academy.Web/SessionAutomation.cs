@@ -54,6 +54,7 @@ internal sealed class SessionScheduleRegistration(SessionAutomationOptions setti
     IRecurringJobManager recurring, IBackgroundJobClient jobs) : IHostedService
 {
     private const string Prefix = "academy-sessions-";
+    private const string AgendaPrefix = "academy-agenda-";
 
     public Task StartAsync(CancellationToken cancellationToken)
     {
@@ -63,6 +64,12 @@ internal sealed class SessionScheduleRegistration(SessionAutomationOptions setti
             cancellationToken.ThrowIfCancellationRequested();
             var id = academy.AcademyId;
             requested.Add(Register<ScheduledSessionJob>(Prefix, id, job => job.RunAsync(id, CancellationToken.None)));
+            var agendaJob = AgendaPrefix + id.ToString("N");
+            recurring.AddOrUpdate<ScheduledSessionJob>(agendaJob, ScheduledSessionJob.Queue,
+                job => job.ReconcileAsync(id, CancellationToken.None), Cron.Minutely(),
+                new RecurringJobOptions { TimeZone = TimeZoneInfo.Utc });
+            requested.Add(agendaJob);
+            jobs.Enqueue<ScheduledSessionJob>(ScheduledSessionJob.Queue, job => job.ReconcileAsync(id, CancellationToken.None));
             if (academy.ExpensesEnabled)
             {
                 requested.Add(Register<ScheduledExpenseJob>(ScheduledExpenseJob.Prefix, id,
@@ -94,6 +101,7 @@ internal sealed class SessionScheduleRegistration(SessionAutomationOptions setti
     }
 
     private static bool IsManaged(string id) => id.StartsWith(Prefix, StringComparison.Ordinal)
+        || id.StartsWith(AgendaPrefix, StringComparison.Ordinal)
         || id.StartsWith(ScheduledDraftJob.Prefix, StringComparison.Ordinal)
         || id.StartsWith(ScheduledExpenseJob.Prefix, StringComparison.Ordinal);
 
@@ -123,7 +131,7 @@ public sealed class ScheduledSessionJob(SessionAutomationOptions settings, JobSt
             ? (DateOnly?)saved : null;
 
         var current = await store.CurrentSessionMonthAsync(actor.Id, academyId, token);
-        var results = await store.CatchUpSessionsAsync(actor.Id, academyId, from, token);
+        var results = await store.CatchUpSessionsAsync(actor.Id, academyId, from, token, automatic: true);
         using var transaction = connection.CreateWriteTransaction();
         transaction.SetRangeInHash(checkpoint,
             [new KeyValuePair<string, string>("month", current.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))]);
@@ -131,5 +139,17 @@ public sealed class ScheduledSessionJob(SessionAutomationOptions settings, JobSt
 
         logger.LogInformation("Session maintenance completed for academy {AcademyId}: {Months} months, {Created} sessions created, {Updated} updated, {ClosedMonths} closed months skipped",
             academyId, results.Count, results.Sum(x => x.Changes.Sessions), results.Sum(x => x.Changes.Updated), results.Count(x => x.Closed));
+    }
+
+    [AutomaticRetry(Attempts = 2)]
+    public async Task ReconcileAsync(Guid academyId, CancellationToken token)
+    {
+        var academy = settings.Academies.SingleOrDefault(x => x.AcademyId == academyId);
+        if (!settings.Enabled || academy is null) return;
+        var actor = await users.FindByEmailAsync(academy.OwnerEmail.Trim())
+            ?? throw new InvalidOperationException("The configured schedule owner account was not found.");
+        using var connection = storage.GetConnection();
+        using var executionLock = connection.AcquireDistributedLock($"academy:sessions:{academyId:N}", TimeSpan.FromMinutes(1));
+        await store.ProcessAgendaUpdatesAsync(actor.Id, academyId, token);
     }
 }
