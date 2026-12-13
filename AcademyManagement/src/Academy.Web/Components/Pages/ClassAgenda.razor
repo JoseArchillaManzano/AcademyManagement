@@ -11,8 +11,9 @@
 @inject NavigationManager Navigation
 
 <PageTitle>Agenda de clases</PageTitle>
+<MudDialogProvider />
 <ViewHeading Title="Agenda de clases" BackHref="@Root" BackText="Volver a la academia">
-    <a class="action-link" href="@($"{Root}/calendar")">Festivos y cierres</a>
+    <a class="action-link" href="@($"{Root}/closures?date={date:yyyy-MM-dd}&view={mode}")">Festivos y cierres</a>
 </ViewHeading>
 @if (error is not null)
 {
@@ -21,6 +22,7 @@
 }
 @if (overview is { } view && date is { } selected)
 {
+    var rows = VisibleRows(view, selected);
     <div class="agenda-controls">
         <button disabled="@busy" @onclick="() => Move(-1)" aria-label="Periodo anterior">←</button>
         <button disabled="@busy" @onclick="() => SelectDate(view.Today)">Hoy</button>
@@ -28,8 +30,11 @@
         <label>Fecha de la agenda<input type="date" disabled="@busy" min="0002-01-01" max="9998-12-31"
                                        @bind="date" @bind:after="DateChanged" /></label>
         <div class="agenda-views" role="group" aria-label="Vista de la agenda">
-            <button type="button" aria-pressed="@(!list ? "true" : "false")" @onclick="() => list = false">Día</button>
-            <button type="button" aria-pressed="@(list ? "true" : "false")" @onclick="() => list = true">Listado</button>
+            @foreach (var option in Modes)
+            {
+                <button type="button" disabled="@busy" aria-pressed="@(mode == option.Key ? "true" : "false")"
+                        @onclick="() => ChangeMode(option.Key)">@option.Label</button>
+            }
         </div>
     </div>
     @if (filters is { } options)
@@ -60,9 +65,51 @@
             </div>
         </details>
     }
-    <h2>@selected.ToString(list ? "MMMM yyyy" : "dddd d 'de' MMMM 'de' yyyy", Spanish)</h2>
-    var rows = VisibleRows(view, selected);
-    @if (list)
+    <div hidden="@busy">
+    <h2>@PeriodLabel(selected)</h2>
+    @if (mode == "week")
+    {
+        var byId = rows.ToDictionary(row => row.Id);
+        <ScheduleGrid Columns="@WeekColumns(selected, rows)" Label="Clases de la semana"
+                      SelectSlot="@(row => detail = byId[row.Id])"
+                      SlotStatus="@(row => byId[row.Id].AttendancePending ? "Pendiente de lista" : Status(byId[row.Id]))"
+                      SlotClass="@(row => byId[row.Id].Status == ClassSessionStatus.Scheduled ? null : "cancelled-slot")">
+            <ColumnDetails Context="column">
+                @foreach (var closure in ClosuresOn(StartOfWeek(selected).AddDays(WeekIndex(column.Day))))
+                {
+                    <span class="agenda-closure" title="@closure.Reason">@ClosureLabel(closure.Type)</span>
+                }
+            </ColumnDetails>
+        </ScheduleGrid>
+    }
+    else if (mode == "month")
+    {
+        var start = new DateOnly(selected.Year, selected.Month, 1);
+        var byDay = rows.ToLookup(row => row.Date);
+        <div class="agenda-month" aria-label="Actividad del mes">
+            @foreach (var weekday in SchedulePlannerLayout.Weekdays)
+            {
+                <strong class="agenda-month-heading">@Spanish.DateTimeFormat.GetAbbreviatedDayName(weekday)</strong>
+            }
+            @for (var index = 0; index < WeekIndex(start.DayOfWeek); index++) { <span aria-hidden="true"></span> }
+            @foreach (var day in Enumerable.Range(0, DateTime.DaysInMonth(start.Year, start.Month)).Select(start.AddDays))
+            {
+                var count = byDay[day].Count(row => row.Status == ClassSessionStatus.Scheduled);
+                var cancelled = byDay[day].Count(row => row.Status == ClassSessionStatus.Cancelled);
+                <button class="agenda-month-day" disabled="@busy" @onclick="() => OpenDay(day)"
+                        aria-label="@($"{day.ToString("dddd d 'de' MMMM", Spanish)}, {count} clases, {cancelled} canceladas{ClosureSummary(day)}")">
+                    <strong>@day.Day</strong>
+                    @if (count > 0) { <span>@count @(count == 1 ? "clase" : "clases")</span> }
+                    @if (cancelled > 0) { <span>@cancelled @(cancelled == 1 ? "cancelada" : "canceladas")</span> }
+                    @foreach (var closure in ClosuresOn(day))
+                    {
+                        <span class="agenda-closure" title="@closure.Reason">@ClosureLabel(closure.Type)</span>
+                    }
+                </button>
+            }
+        </div>
+    }
+    else if (mode == "list")
     {
         <RecordsTable TItem="SessionRow" Label="Clases del mes" Columns="@Columns" Items="rows"
                       SearchLabel="Buscar por grupo, profesor o aula" SearchText="@(row => $"{row.Group} {row.Teacher} {row.Room}")"
@@ -93,6 +140,10 @@
             <MetricCard Label="Participaciones previstas">@rows.Where(row => row.Status == ClassSessionStatus.Scheduled).Sum(row => row.Participants)</MetricCard>
             <MetricCard Label="Con asistencia pendiente">@rows.Count(row => row.AttendancePending)</MetricCard>
         </div>
+        @foreach (var closure in ClosuresOn(selected))
+        {
+            <p class="agenda-closure"><strong>@ClosureLabel(closure.Type)</strong> · @closure.Reason</p>
+        }
         @if (rows.Count == 0) { <p>No hay clases con estos filtros para esta fecha.</p> }
         @foreach (var row in rows)
         {
@@ -107,17 +158,37 @@
             </article>
         }
     }
+    <MudDialog Visible="@(detail is not null)" Options="DetailOptions">
+        <TitleContent>Detalle de la clase</TitleContent>
+        <DialogContent>
+            @if (detail is { } entry)
+            {
+                <h3>@entry.Group</h3>
+                <p>@entry.Date.ToString("dd/MM/yyyy") · @Hours(entry)</p>
+                <p>@entry.Teacher · @(entry.Room ?? "Sin aula") · @Seats(entry)</p>
+                <p>@SlotLabel(entry)</p>
+                @foreach (var closure in ClosuresOn(entry.Date))
+                {
+                    <p class="agenda-closure">@ClosureLabel(closure.Type) · @closure.Reason</p>
+                }
+                <a class="action-link" href="@AttendanceLink(entry)" data-enhance-nav="false">@Action(entry)</a>
+                <button type="button" @onclick="() => detail = null">Cerrar</button>
+            }
+        </DialogContent>
+    </MudDialog>
     <details class="agenda-maintenance">
         <summary>Mantenimiento avanzado</summary>
         <p>Si las clases guardadas todavía no reflejan tus cambios, puedes prepararlas o actualizarlas para este mes.</p>
         <a href="@($"{Root}/sessions?month={view.Month:yyyy-MM-dd}")">Generar o actualizar clases</a>
     </details>
+    </div>
 }
 @if (busy) { <p role="status">Cargando agenda…</p> }
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "date")] public string? DateQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "view")] public string? ViewQuery { get; set; }
     [SupplyParameterFromQuery(Name = "list")] public bool ListQuery { get; set; }
     [SupplyParameterFromQuery(Name = "group")] public Guid? GroupQuery { get; set; }
     [SupplyParameterFromQuery(Name = "teacher")] public Guid? TeacherQuery { get; set; }
@@ -137,7 +208,15 @@
     private DateOnly? date;
     private Guid? group, teacher, room;
     private string? status, attendance, error;
-    private bool list, busy;
+    private static readonly (string Key, string Label)[] Modes =
+        [("day", "Día"), ("week", "Semana"), ("month", "Mes"), ("list", "Listado")];
+    private static readonly DialogOptions DetailOptions = new()
+        { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private List<CalendarClosure> closures = [];
+    private SessionRow? detail;
+    private string mode = "day";
+    private string? pendingMode;
+    private bool busy;
     private string actor = "";
     private string Root => $"/academy/{AcademyId}";
     private bool HasFilters => group.HasValue || teacher.HasValue || room.HasValue || student is not null ||
@@ -147,7 +226,7 @@
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         date = DateOnly.TryParseExact(DateQuery, "yyyy-MM-dd", out var selected) && selected.Year is > 1 and < 9999 ? selected : null;
-        list = ListQuery;
+        mode = Modes.Any(item => item.Key == ViewQuery) ? ViewQuery! : ListQuery ? "list" : "day";
         group = GroupQuery;
         teacher = TeacherQuery;
         room = RoomQuery;
@@ -170,12 +249,21 @@
                 filters = await Store.CalendarFiltersAsync(actor, AcademyId, default);
                 student = filters.Students.FirstOrDefault(item => item.Id == StudentQuery);
             }
-            overview = await Store.SessionsAsync(actor, AcademyId, date, default, student?.Id);
+            overview = await Store.SessionsAsync(actor, AcademyId, date, default, student?.Id, mode == "week");
             date ??= overview.Today;
+            var first = mode == "week" ? StartOfWeek(date.Value) : overview.Month;
+            var end = mode == "week" ? first.AddDays(7) : first.AddMonths(1);
+            closures = await Store.CalendarClosuresAsync(actor, AcademyId, first, end, default);
         }
         catch (UnauthorizedAccessException) { overview = null; error = "Agenda no disponible."; }
         catch (Npgsql.NpgsqlException) { overview = null; error = "No se pudo consultar la agenda."; }
         finally { busy = false; }
+
+        if (pendingMode is { } next)
+        {
+            pendingMode = null;
+            await ChangeMode(next);
+        }
     }
 
     private Task DateChanged() => date is { Year: > 1 and < 9999 } ? Load() : SelectDate(overview?.Today);
@@ -183,7 +271,7 @@
     private Task Move(int direction)
     {
         if (date is not { } current) return Task.CompletedTask;
-        var next = list ? current.AddMonths(direction) : current.AddDays(direction);
+        var next = mode is "month" or "list" ? current.AddMonths(direction) : current.AddDays(direction * (mode == "week" ? 7 : 1));
         return next.Year is > 1 and < 9999 ? SelectDate(next) : Task.CompletedTask;
     }
 
@@ -203,7 +291,7 @@
     }
 
     private List<SessionRow> VisibleRows(SessionMonth view, DateOnly selected) => view.Sessions
-        .Where(row => (list || row.Date == selected) && (group == null || row.GroupId == group) &&
+        .Where(row => (mode != "day" || row.Date == selected) && (group == null || row.GroupId == group) &&
             (teacher == null || row.TeacherId == teacher) && (room == null || row.RoomId == room) &&
             (string.IsNullOrEmpty(status) || StateKey(row) == status) &&
             (string.IsNullOrEmpty(attendance) || (attendance == "pending" ? row.AttendancePending :
@@ -214,12 +302,57 @@
     {
         var back = Navigation.GetUriWithQueryParameters($"{Root}/agenda", new Dictionary<string, object?>
         {
-            ["date"] = date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["list"] = list,
+            ["date"] = date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), ["view"] = mode,
             ["group"] = group, ["teacher"] = teacher, ["room"] = room, ["student"] = student?.Id,
             ["status"] = status, ["attendance"] = attendance
         });
         return Navigation.GetUriWithQueryParameters($"{Root}/sessions/{row.Id}/attendance",
             new Dictionary<string, object?> { ["agendaReturn"] = back });
+    }
+
+    private async Task ChangeMode(string next)
+    {
+        if (busy)
+        {
+            pendingMode = next;
+            return;
+        }
+        if (mode == next) return;
+        var reload = mode == "week" || next == "week";
+        mode = next;
+        detail = null;
+        if (reload) await Load();
+    }
+
+    private async Task OpenDay(DateOnly selected)
+    {
+        mode = "day";
+        await SelectDate(selected);
+    }
+
+    private string PeriodLabel(DateOnly selected) => mode switch
+    {
+        "week" => $"{StartOfWeek(selected):dd/MM/yyyy} – {StartOfWeek(selected).AddDays(6):dd/MM/yyyy}",
+        "month" or "list" => selected.ToString("MMMM yyyy", Spanish),
+        _ => selected.ToString("dddd d 'de' MMMM 'de' yyyy", Spanish)
+    };
+    private static int WeekIndex(DayOfWeek day) => ((int)day + 6) % 7;
+    private static DateOnly StartOfWeek(DateOnly date) => date.AddDays(-WeekIndex(date.DayOfWeek));
+    private IEnumerable<CalendarClosure> ClosuresOn(DateOnly day) => closures.Where(closure => closure.From <= day && day < closure.To);
+    private string ClosureSummary(DateOnly day) => string.Concat(ClosuresOn(day).Select(closure => $", {ClosureLabel(closure.Type)}"));
+    private static string ClosureLabel(CalendarExceptionType type) => type switch
+    {
+        CalendarExceptionType.Holiday => "Festivo", CalendarExceptionType.Vacation => "Vacaciones", _ => "Cierre"
+    };
+    private static string SlotLabel(SessionRow row) => row.AttendancePending ? $"{Status(row)} · Asistencia pendiente" : Status(row);
+    private static ScheduleColumn[] WeekColumns(DateOnly selected, IEnumerable<SessionRow> rows)
+    {
+        var byDay = rows.ToLookup(row => row.Date);
+        return Enumerable.Range(0, 7).Select(StartOfWeek(selected).AddDays).Select(day =>
+            new ScheduleColumn($"{SchedulePlannerLayout.DayName(day.DayOfWeek)} {day:dd/MM}", day.DayOfWeek,
+                byDay[day].Select(row => new ScheduleRow(row.Id, row.Group, row.Teacher, row.Room, day.DayOfWeek,
+                    TimeOnly.FromDateTime(row.LocalStart), TimeOnly.FromDateTime(row.LocalEnd), row.Capacity, day, null,
+                    row.GroupId, row.TeacherId, row.RoomId, 0)).ToArray())).ToArray();
     }
 
     private static string Hours(SessionRow row) => $"{row.LocalStart:HH:mm}–{row.LocalEnd:HH:mm}";
