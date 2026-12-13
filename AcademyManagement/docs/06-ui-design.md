@@ -2,6 +2,8 @@
 
 Interfaz en español, responsive, MudBlazor, estilo limpio con menú lateral escritorio y menú compacto móvil. Priorizar tareas rápidas, contraste suficiente, texto además de color para estados, teclado y foco en diálogos. Todos los ejemplos son ficticios. No se requieren imágenes externas ni branding definitivo.
 
+El [Design System](design-system/README.md) recoge los fundamentos, componentes reutilizables, patrones y criterios de aceptación. Esta página describe la navegación y los flujos propios de cada módulo. La [auditoría y el plan de adopción](design-system/07-auditoria-y-adopcion.md) guían la revisión progresiva. Las reglas de negocio y los ADR aprobados prevalecen sobre ejemplos visuales y prototipos.
+
 ## Propietario (escritorio)
 ```text
 ┌──────────────────── Academia / organización ───────────── Mes ▾ · Perfil ┐
@@ -34,7 +36,7 @@ Interfaz en español, responsive, MudBlazor, estilo limpio con menú lateral esc
 | /enrollments | Asistente alumno → grupos → días y horas → fecha → resumen importe → confirmar |
 | /attendance | Sesiones, filtros, lista esperada y estados; sin registrar visible |
 | /recoveries | Créditos pendientes, reservas, completadas, huecos compatibles y botón reservar |
-| /billing | Mes/año, total emitido/cobrado/pendiente, filtros todos/pendientes/parciales/pagados/vencidos; vista previa/generar/emitir; detalle por sesión |
+| /billing | Mes/año, total emitido/cobrado/pendiente, filtros todos/pendientes/pagados/vencidos; vista previa/generar/emitir; detalle por sesión |
 | /academy/{academyId}/billing/annual | Matriz de alumnos por doce meses desde el mes seleccionado. Filtros por nombre y estado actual. Cada cuota emitida enlaza con su saldo e historial. |
 | /academy/{academyId}/billing/cash | Cobros recibidos por fecha, totales por método y relación de movimientos. |
 | /academy/{academyId}/billing/payments/{paymentId}/receipt | Justificante interno de un pago. Si está vigente se puede imprimir desde el navegador. Al anularse conserva su referencia y muestra la marca de anulación y el motivo. |
@@ -51,9 +53,9 @@ Emitido 4.000 € | Aplicado 3.000 € | Pendiente 1.000 €
 [Buscar alumno] [Todos | Pendientes | Pagados]
 Alumno       Cuota    Abonado    Pendiente    Estado     Acción
 Lucía G.     98,00    0,00       98,00        Pendiente  [Cobrar]
-Pablo M.     48,00    20,00      28,00        Parcial    [Cobrar]
+Pablo M.     48,00    48,00       0,00        Pagado     [Historial]
 ```
-Diálogo: alumno, cuotas seleccionadas, importe recibido (predeterminado saldo), fecha, método efectivo/Bizum/transferencia, referencia opcional, confirmar/cancelar. Mostrar resultado solo tras éxito servidor. Justificante PDF opcional, no factura fiscal. Objetivo de uso habitual ~10 s, no SLA probado. Vista anual con estado sin cuota distinto de pendiente; mes futuro distinto de deuda.
+Diálogo: alumno, cuota emitida, saldo completo, fecha, método efectivo/Bizum/transferencia y acciones para confirmar o cancelar. Mostrar resultado solo tras éxito servidor. Justificante PDF opcional, no factura fiscal. Objetivo de uso habitual ~10 s, no SLA probado. Vista anual con estado sin cuota distinto de pendiente; mes futuro distinto de deuda.
 
 ## Profesor (móvil)
 ```text
@@ -87,11 +89,23 @@ El propietario puede abrir Estadísticas desde el menú económico o desde el re
 El propietario abre «Cierre mensual» desde el menú económico. La vista propone el último mes finalizado y separa las incidencias bloqueantes, con enlaces a los módulos operativos, de los avisos informativos y saldos vivos. El historial lleva a los valores conservados en cada versión. Cerrar y reabrir requieren introducir el motivo y confirmar la acción.
 
 ## Interacciones generales
-Confirmación de acciones económicas, aviso de cambios no guardados, errores de validación cercanos a campo, reintento seguro, estado de reconexión Blazor y formularios que no dupliquen operaciones. Tablas paginadas, scroll horizontal o tarjetas en móvil. Calendario muestra solapes y plazas libres. Dashboard distingue ingresos previstos de caja y resultado antes de impuestos. Mockups son guías, no diseños pixel-perfect ni componentes ya implementados.
+Consultar las [convenciones de interacción](design-system/04-interaccion.md) y la [guía responsive y de accesibilidad](design-system/05-responsive-y-accesibilidad.md). Los prototipos ilustran recorridos con datos ficticios.
+
+## Alumnos y Matrículas
+
+El [recorrido conjunto aprobado](design-system/08-recorrido-alumnos-matriculas.md) describe la ficha, los orígenes de matriculación y la navegación futura. El directorio de Alumnos ofrece búsqueda por nombre y apellidos, paginación y alta desde «Nuevo alumno». La consulta y edición actual se abre desde cada fila.
 
 ## Grupos y aulas
 
-La cabecera ofrece «Franjas semanales» como acción principal, acompañada por un icono de calendario. El acceso abre la pantalla de horarios recurrentes.
+La pantalla de Grupos y aulas abre en la pestaña «Grupos» y mantiene el enlace «Horario semanal» en la cabecera de ambas pestañas. El enlace abre el planificador de horarios recurrentes. La acción principal cambia entre «Nuevo grupo» y «Nueva aula». La edición se abre desde cada fila.
+
+Los formularios aparecen en diálogos MudBlazor, con tamaño compacto para aulas y dos columnas para grupos cuando hay espacio. El diálogo conserva los datos y marca los campos con errores, evita el envío repetido y pide confirmación al salir si hay cambios sin guardar. Tras confirmar el guardado se actualiza el listado.
+
+Cada pestaña conserva sus filtros y orden. Muestran entidades activas por defecto y permiten consultar las inactivas. Las tablas aplican filtros y búsqueda antes de ordenar y paginar en memoria, con tamaños de 10, 20 y 50 filas y total de resultados. Si se reduce el conjunto de datos, la página se mantiene dentro del rango disponible.
+
+El resumen de cada grupo enumera el profesorado y los horarios de las franjas vigentes en la fecha local de la academia. «Alumnos» cuenta alumnos distintos con matrícula vigente y sin anular en esa fecha. Las plazas físicas suman la capacidad de las aulas activas. La ficha de grupo y el detalle de ocupación por franja se aplazan.
+
+La [guía de componentes](design-system/02-componentes.md) describe cómo extender el patrón de listado y mantenimiento a otros módulos.
 
 ## Profesores y catálogos
 
@@ -114,3 +128,11 @@ El área docente abre Mi jornada desde el selector de academia. Mi horario y Mis
 El profesor abre Pasar lista desde sus tarjetas de jornada u horario. El propietario accede desde Sesiones del mes. Los cuatro estados se eligen por alumno y los cambios, incluida la acción Marcar todos presentes, se confirman con Guardar asistencia. La lista muestra las revisiones y se puede consultar antes de la hora de inicio. Mis alumnos y la ficha administrativa del alumno enlazan al historial.
 
 Configuración enlaza con Política de recuperaciones. Desde Pasar lista se puede comprobar el derecho generado y conceder manualmente uno para una ausencia guardada. El botón de concesión usa la revisión vigente de asistencia. El aviso previo se registra desde la lista de una sesión futura y muestra qué plaza se libera. La lista distingue a quienes asisten como recuperación y las plazas liberadas de origen. La ruta `/academy/{id}/recoveries` muestra derechos, sesiones compatibles e historial con confirmación de los cambios. También se accede desde la navegación móvil del profesor.
+
+### Horario semanal
+
+La vista principal muestra el horario recurrente de lunes a viernes, con opción de fin de semana. En móvil se consulta un día a la vez. Las vistas por aulas y profesores muestran la planificación diaria, incluidas las franjas sin aula. La fecha de referencia determina qué reglas están vigentes y el listado permite incluir versiones históricas y futuras.
+
+Los intervalos simultáneos se distribuyen en columnas dentro del día o recurso. Una columna vuelve a estar disponible al terminar su franja, aunque otra comience a la misma hora. Se conserva un ancho mínimo y el desplazamiento horizontal queda dentro del calendario. El bloque identifica al profesor mediante el nombre y un color consistente.
+
+«Nueva franja» y los huecos libres abren el mismo diálogo. El alta de varios días utiliza la validación existente y persiste todas las franjas en una única transacción. Los detalles dan acceso al cambio de vigencia con las restricciones existentes.

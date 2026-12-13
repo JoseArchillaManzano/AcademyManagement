@@ -3,7 +3,7 @@
 Abrir `index.html` directamente en un navegador; no se necesita servidor, npm ni conexión. Todos los datos son ficticios. El CSS y JavaScript son compartidos. Las páginas son referencias visuales y no una aplicación funcional. Los botones de navegación, búsqueda de tablas, diálogo de pago/reserva y selección de asistencia ilustran interacciones; filtros, guardado, cálculos, permisos, pestañas complejas y calendarios dinámicos deben implementarse en Blazor. No usar credenciales reales.
 
 ## Instrucciones para Codex
-- Leer `AGENTS.md`, `docs/06-ui-design.md`, requisitos, reglas, permisos y ADR del repositorio. Estos prototipos complementan la documentación; no sustituyen reglas de negocio. Si hay discrepancia, prevalece la especificación confirmada.
+- Leer `AGENTS.md`, `docs/06-ui-design.md`, requisitos, reglas, permisos y ADR del repositorio. Estos prototipos complementan la documentación; no sustituyen reglas de negocio. Si hay discrepancia, prevalecen las reglas de negocio y los ADR aprobados.
 - Crear un MainLayout con MudLayout, MudAppBar, MudDrawer y MudNavMenu; layout de profesor separado o variante por rol. MudTheme centralizado (paleta abajo), navegación responsive, sin copiar el HTML de cada página como aplicación final.
 - Mapear cards a MudPaper/MudCard, grids a MudGrid/MudItem, métricas a componentes reutilizables, tablas a MudTable/MudDataGrid con paginación y filtros, formularios a MudForm y controles tipados, diálogos a MudDialog, estados a MudChip con texto, avisos a MudAlert y feedback a Snackbar. Para calendario evaluar componente compatible y su licencia; puede implementarse con CSS grid.
 - Mantener la navegación por rol y comprobar todos los permisos en servidor, incluida academia activa y propiedad del recurso. El selector de rol en prototipos es solo para revisión, nunca un mecanismo de autorización.
@@ -33,8 +33,8 @@ PageHeader, PeriodSelector, MetricCard, StatusChip, SearchToolbar, ResponsiveDat
 
 ## Criterios de aceptación visual
 - Navegación clara y consistente, rol docente sin acceso a cobros de alumnos ni a salarios ajenos.
-- Dashboard distingue previsto, devengado, aplicado y caja. Cobros muestra saldo y permite pago parcial; el detalle conserva las líneas originales.
-- La vista anual distingue futuro, sin cuota, pagado, parcial y pendiente.
+- Dashboard distingue previsto, devengado, aplicado y caja. Cobros muestra el saldo y permite cobrarlo por completo; el detalle conserva las líneas originales.
+- La vista anual distingue futuro, sin cuota, pagado y pendiente. Un saldo tras un ajuste puede coexistir con un cobro anterior.
 - Matrícula muestra franjas fijas, capacidad y resumen real del servidor; recuperación no duplica cobro y verifica plazas.
 - Asistencia empieza sin registrar, no como ausente. Liquidaciones no dependen de presencia de alumnos.
 - La estética es una propuesta inicial, no diseño aprobado pixel-perfect. No se han definido marca, logotipo ni tipografía comercial.

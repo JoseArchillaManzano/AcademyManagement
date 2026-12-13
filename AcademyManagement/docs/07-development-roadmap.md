@@ -119,12 +119,16 @@ El bloque 6.1 está en curso conforme al [plan técnico de la Fase 6](12-phase-6
 
 - [ ] **6.1 Seguridad y autorización.** Sesiones y MFA verificados. Quedan la revisión final de accesos operativos, secretos y protección frente a intentos de autenticación.
 - [ ] **6.2 Importación y exportación.** Plantillas Excel, validación, vista previa, exportación y conciliación con cuadernos.
-- [ ] **6.3 Usabilidad y PWA.** Comparación con prototipos, accesibilidad, adaptación, reconexión e instalación.
+- [ ] **6.3 Usabilidad y PWA.** Horario semanal incluye calendario con solapamientos, vistas diarias por aula y profesor, listado con vigencias y alta atómica de varios días. Grupos y aulas incorpora pestañas, filtros, ordenación, paginación, diálogos y un resumen de horarios y matrículas vigentes. La ficha detallada del grupo queda aplazada. Quedan la revisión general de pantallas, accesibilidad, reconexión e instalación.
 - [ ] **6.4 Infraestructura.** Aceptación Docker, despliegue reproducible, proxy HTTPS, secretos y migraciones.
 - [ ] **6.5 Copias y monitorización.** Copias externas cifradas, restauración probada, alertas y recuperación.
 - [ ] **6.6 Piloto.** Datos sintéticos, aceptación, formación, privacidad de menores, licencias y puesta en producción autorizada.
 
 **Aceptación:** restauración comprobada, pruebas de uso real aprobadas por propietario y profesores, datos iniciales conciliados, sin acceso cruzado. No introducir datos reales hasta cumplir seguridad y privacidad.
+
+### Adopción del Design System
+
+El propietario aprobó el [Design System](design-system/README.md) y el orden de adopción. Alumnos y Matrículas forman un mismo bloque con [entregas independientes](design-system/08-recorrido-alumnos-matriculas.md). El primer incremento de Alumnos incorpora búsqueda conjunta tolerante a tildes, ordenación y paginación, y diálogo de alta con validación y descarte. Release y la regresión con PostgreSQL y Edge están verificadas. La entrega espera validación del propietario antes de continuar con la ficha o Matrículas. [Pruebas y limitaciones](08-testing-strategy.md#primer-incremento-de-alumnos)
 
 ## Posterior al piloto
 Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos complejos, apps nativas, offline, contratación SaaS y multisede según demanda. Antes de vender: revisar aislamiento reforzado (RLS), soporte auditado, licencias, contratos y operación. No incluir automáticamente en MVP.

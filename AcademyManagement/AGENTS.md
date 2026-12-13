@@ -1,7 +1,7 @@
 # Instrucciones permanentes para agentes de desarrollo
 
 ## Fuente de verdad y alcance
-Leer README.md y docs/ antes de implementar. Las reglas con identificadores de docs/02-business-rules.md y las decisiones de docs/10-open-decisions.md son el contrato funcional. No inventar tarifas, políticas de devoluciones, remuneraciones o permisos. Las propuestas técnicas pueden ajustarse justificadamente mediante ADR; cambios funcionales necesitan aprobación. No avanzar a otra fase sin autorización. Mantener el roadmap y documentos sincronizados con lo realmente implementado.
+Leer README.md y docs/ antes de implementar. Las reglas con identificadores de docs/02-business-rules.md y las decisiones de docs/10-open-decisions.md son el contrato funcional. Las reglas de negocio y los ADR aprobados prevalecen sobre ejemplos visuales y prototipos. No inventar tarifas, políticas de devoluciones, remuneraciones o permisos. Las propuestas técnicas pueden ajustarse justificadamente mediante ADR; cambios funcionales necesitan aprobación. No avanzar a otra fase sin autorización. Mantener el roadmap y documentos sincronizados con lo realmente implementado.
 
 ## Convenciones
 - Código, clases, propiedades, tablas y mensajes técnicos en inglés; interfaz y documentación funcional en español. Nullable reference types habilitados, async/await y CancellationToken donde proceda, estilo consistente, dependencias centralizadas.
@@ -12,6 +12,21 @@ Leer README.md y docs/ antes de implementar. Las reglas con identificadores de d
 - Usar decimal/numeric para dinero, minutos enteros y fechas locales para vigencias; instantes UTC para sesiones, zona de academia para periodos. No usar double para cálculos monetarios. No destruir historia de tarifas, sesiones, matrículas, cuotas, pagos ni liquidaciones.
 - No hacer cobros, reservas ni generación de cuotas mediante check-then-insert sin protección concurrente. Usar restricciones únicas, transacciones y bloqueos/reintentos cuando proceda.
 - No guardar secretos, datos reales de menores ni credenciales en Git. No registrar información personal innecesaria en logs. Migraciones revisables; nunca borrar DB ni ejecutar migraciones destructivas en producción sin autorización.
+
+## Convenciones de UI/UX
+Antes de implementar o modificar cualquier interfaz de usuario:
+- Consulta obligatoriamente el [diseño de interfaz y navegación](docs/06-ui-design.md) y el [Design System](docs/design-system/README.md). Aplica sus convenciones al alcance aprobado y usa el [checklist de aceptación](docs/design-system/06-checklist.md) para verificar las interfaces.
+- Sigue los fundamentos visuales y los patrones de página aprobados. Consulta la [auditoría y el plan de adopción](docs/design-system/07-auditoria-y-adopcion.md) al preparar un incremento.
+- Reutiliza los componentes compartidos existentes antes de introducir otros nuevos.
+- Mantén la coherencia con las pantallas de referencia aprobadas.
+- Evita los formularios de creación visibles de forma permanente para operaciones ocasionales.
+- Asegúrate de que las listas crecientes admitan paginación, filtrado y búsqueda.
+- Preserva la accesibilidad, el comportamiento adaptativo y la validación del lado del servidor.
+- No introduzcas nuevos patrones visuales o dependencias sin justificación.
+- No modifiques las reglas de negocio únicamente para simplificar la interfaz de usuario.
+- Actualiza la documentación del sistema de diseño cuando cambie un patrón de diseño aprobado.
+
+Traducción realizada con la versión gratuita del traductor DeepL.com
 
 ## Control de versiones
 - Antes de empezar una funcionalidad, comprobar el estado del repositorio y la rama activa con `git status --short --branch`. Revisar los cambios locales antes de crear o cambiar de rama.

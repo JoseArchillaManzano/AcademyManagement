@@ -15,7 +15,7 @@ xUnit para dominio y casos de uso; Testcontainers con PostgreSQL real para persi
 | T09 | Falta individual o justificada | Cargo original intacto |
 | T10 | Recuperación en otra sesión | Sin cargo adicional; falta original intacta |
 | T11 | Baja a mitad de mes | Sin devolución automática; ajustar solo con acción autorizada |
-| T12 | Cuota 100, pago 40 y luego 60 | Saldo 60 y después 0; parcial y pagada |
+| T12 | Cobros parciales de 40 y 60 sobre cuota de 100 | Caso aplazado. La aceptación vigente comprueba el rechazo de importes inferiores al saldo. |
 | T13 | Pago aplicado a varias cuotas del mismo alumno | Suma de aplicaciones <= importe; saldos correctos |
 | T14 | Importe inválido, sobreaplicación, alumno ajeno | Rechazo transaccional |
 | T15 | Cambio tarifa tras emisión | Historia intacta; nuevos cargos usan vigencia correspondiente |
@@ -50,7 +50,7 @@ xUnit para dominio y casos de uso; Testcontainers con PostgreSQL real para persi
 | T44 | Reconexión/doble clic en cobro | Sin duplicados; UI recupera estado servidor |
 
 ## Pruebas de aceptación de UI
-Propietario: alta alumno y dos grupos, ver primera cuota, emitir mes, registrar pago parcial/completo, consultar anual, ajustar baja, revisar liquidación y gastos. Profesor: login móvil, jornada, marcar todos presentes y excepción, reservar recuperación con plaza, confirmar asistencia. Comprobar navegación teclado, foco en diálogos, contraste y estados de carga/error/ausencia de datos. Probar permisos tanto en UI como invocación directa de caso de uso.
+Propietario: alta alumno y dos grupos, ver primera cuota, emitir mes, registrar un cobro completo, consultar anual, ajustar baja, revisar liquidación y gastos. Profesor: login móvil, jornada, marcar todos presentes y excepción, reservar recuperación con plaza, confirmar asistencia. Comprobar navegación teclado, foco en diálogos, contraste y estados de carga/error/ausencia de datos. Probar permisos tanto en UI como invocación directa de caso de uso.
 
 ## Aceptación de la Fase 4
 
@@ -113,6 +113,22 @@ PostgreSQL comprueba la conciliación de grupos con servicios, el tratamiento se
 Edge y PostgreSQL comprueban que una cuenta de propietario recién autenticada con contraseña solo puede configurar el autenticador. Se comprueba el rechazo de solicitudes de cierre de sesión sin token antifalsificación, la revocación en dos pestañas del mismo navegador y la conservación de un inicio de sesión separado de la misma cuenta. Una revocación por cambio del sello de Identity impide guardar desde una pestaña abierta.
 
 El recorrido de MFA ejecuta el comando con una academia en la que el usuario solo es profesor, cancela un restablecimiento antes de confirmarlo, comprueba los datos de auditoría y vuelve a entrar con otro autenticador. Se comprueban las sesiones revocadas, el bloqueo de la academia hasta el alta nueva y el rechazo de los códigos de recuperación anteriores. El ensayo usa cuentas y claves sintéticas.
+
+## Planificador de franjas semanales
+
+Las pruebas de distribución cubren la anchura completa de una franja aislada, la reutilización de columnas en intervalos consecutivos, duraciones distintas, solapamientos de más de tres franjas y vigencia con fecha final exclusiva. PostgreSQL verifica la creación de varios días, el rechazo completo ante un conflicto en uno de ellos y el aislamiento entre academias.
+
+El recorrido en Edge comprueba las vistas y filtros, la consulta histórica y futura, la apertura desde un hueco libre y el cambio de vigencia. A 390, 768, 1024 y 1440 px, comprueba tres clases simultáneas, la anchura mínima de los bloques y que el desplazamiento horizontal queda dentro del calendario. La validación en Release completó 62 pruebas sin fallos ni omisiones con PostgreSQL 16 temporal y Edge.
+
+## Grupos y aulas
+
+El recorrido de Edge cubre las pestañas, estados vacíos, 5 y 56 grupos, filtros por nombre, servicio y estado, paginación, ordenación de aulas, diálogos, conservación del formulario al cancelar el descarte y errores de aforo. Comprueba el acceso al horario y el diseño a 390, 768, 1024 y 1440 px. La integración con PostgreSQL verifica la vigencia de franjas y matrículas, profesores distintos en el mismo grupo y aislamiento entre academias. La regresión en Release pasó 63 pruebas sin fallos ni omisiones con PostgreSQL 16 temporal y Edge.
+
+## Primer incremento de Alumnos
+
+La regresión Release con PostgreSQL 16 temporal y Microsoft Edge superó 63 pruebas sin omisiones. En Edge se verificaron estado vacío, alta y descarte sin guardar, errores de campo, búsqueda conjunta de «ALVARO SINTETICO», limpieza, conservación de búsqueda al registrar y tamaños de 10, 20 y 50 filas. El recorrido conserva edición, baja, tutor, contactos e historial de nivel. La comprobación de adaptación abarca 390, 768, 1024 y 1440 px. La autorización del alta se conserva en el caso de uso y la regresión incluye las pruebas de aislamiento existentes.
+
+Quedan para la revisión de accesibilidad las comprobaciones manuales con lector de pantalla, zoom y contraste. El piloto utiliza búsqueda y paginación en memoria en este directorio. El autocompletado de alumnos y las entradas contextuales pertenecen a los incrementos de ficha y Matrículas.
 
 ## CI propuesta
 Restore → build Release → unit tests → integration tests (Docker) → E2E cuando exista entorno → publicar artefacto/imagen solo tras éxito. Sin secretos en logs; no desplegar automáticamente al piloto sin aprobación. Cobertura prioritaria en cálculos, invariantes y permisos, sin porcentaje arbitrario. Documentar fallos de infraestructura y no confundirlos con pruebas superadas.

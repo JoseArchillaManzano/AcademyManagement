@@ -1,0 +1,20 @@
+# Recorrido conjunto de Alumnos y Matrículas
+
+Alumnos y Matrículas forman un bloque funcional. Cada incremento tiene una entrega y validación propias.
+
+| Paso | Recorrido previsto |
+|---|---|
+| Alta de alumno | Desde Alumnos, «Nuevo alumno» abre el formulario con nombre, apellidos, fecha de alta y tutor opcional. Al confirmar se actualiza el listado y se conserva la búsqueda. |
+| Consulta de ficha | Desde el listado se abre la ficha. Reúne datos personales, contactos, tutores y nivel. Ofrece navegación a matrículas y sus horarios, cuotas, asistencia y recuperaciones según permisos. |
+| Matriculación | «Nueva matrícula» admite un alumno preseleccionado desde su ficha. El listado de Matrículas permite elegirlo. Se seleccionan grupo, franjas y vigencia y se revisa el resultado antes de confirmar. |
+| Modificación y finalización | Desde la matrícula vigente, mostrar las franjas y fechas actuales. El cambio o la finalización usan fecha efectiva y las validaciones existentes. Al volver se conserva la ficha del alumno o el listado de origen. |
+| Consulta de horarios y plazas | Desde la matrícula se consultan sus franjas fijas. Horario semanal podrá abrir el detalle de una franja con alumnos y plazas referidos a una vigencia o fecha explícita, e iniciar una matrícula con grupo y franja preseleccionados. Las plazas de una sesión concreta mantienen su propio contexto. |
+| Cuotas, asistencia y recuperaciones | Desde la ficha se abre el módulo correspondiente con el alumno y, cuando proceda, el periodo preseleccionados. Cada acción usa el mismo formulario, caso de uso y autorización que desde su módulo. |
+
+## Entregas
+
+1. **Alumnos, incremento 1 · implementado y pendiente de validación del propietario.** Directorio con búsqueda conjunta por nombre y apellidos, ordenación, paginación y un diálogo de alta. Mantener el acceso a la consulta y edición actual. Los listados, el título, los mensajes por campo y el diálogo aprovechan el patrón existente. La búsqueda funciona en memoria con la carga del directorio del piloto.
+2. **Alumnos, incremento posterior.** Organizar la ficha y el retorno contextual de los enlaces existentes. Introducir los accesos adicionales cuando se acuerde cada conexión con su módulo.
+3. **Matrículas.** Revisar el alta con selección de alumno y franjas, el cambio y el fin efectivo, reutilizando la autorización y las validaciones existentes. Incorporar el origen desde Horario semanal y la consulta de ocupación por franja en un incremento propio.
+
+El propietario prueba y valida cada entrega antes de pasar a la siguiente. La ficha detallada del grupo sigue aplazada.

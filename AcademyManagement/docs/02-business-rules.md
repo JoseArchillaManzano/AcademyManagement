@@ -44,7 +44,7 @@
 | COB-05 | D | Recuperación sin segundo cobro. |
 | COB-06 | C | Pago a principios de mes. |
 | COB-07 | C | Efectivo, transferencia, Bizum; registro manual. |
-| COB-08 | D | Pagos parciales y aplicación a varias cuotas del mismo alumno. |
+| COB-08 | D | Pagos parciales y aplicación a varias cuotas del mismo alumno, aplazados. El flujo vigente cubre el saldo completo de una cuota emitida. |
 | COB-09 | D | Conservar deuda histórica. |
 | COB-10 | C | Baja a mitad de mes: decisión manual sobre devolución/ajuste. |
 | COB-11 | D | Cuota emitida no se edita silenciosamente; ajustes auditados. |
