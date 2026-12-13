@@ -14,7 +14,7 @@ Usar MudBlazor directamente cuando resuelva la interacción. Extraer un componen
 | Avisos y validación | `MudAlert`, `FieldErrors` y `FieldError` | `MudSnackbar` para éxitos breves después de guardar. `MudAlert` persistente para incidencias accionables. Usar errores de MudBlazor o los existentes según el control y compartir las pautas de foco y texto. |
 | Resumen | `MetricCard` y `FinancialClosingAmounts` | Usar `MetricCard` para una cifra con etiqueta y contexto. Mantener el componente de finanzas cuando la agrupación de cifras ya sea específica del dominio. |
 | Calendario | `ScheduleGrid`, `SchedulePlannerLayout`, `TeacherAgenda` y `TeacherSessionCard` | Compartir la distribución temporal, el bloque visual o el selector de día cuando encajen. Mantener modelos separados para franjas recurrentes y sesiones fechadas. |
-| Importes y fechas | `PaymentMethodText`, `TeacherSettlementText`, formateadores locales | Extraer funciones de presentación comunes para importes, fechas y periodos al tocar Cobros. Reutilizar etiquetas existentes de método. Mantener reglas de redondeo, precisión de tarifas y moneda donde ya se aplican. |
+| Importes y fechas | `PaymentMethodText`, `TeacherSettlementText`, `BillingText` | Cobros comparte el formato de importes y fechas. Reutilizar etiquetas existentes de método. Mantener reglas de redondeo, precisión de tarifas y moneda donde ya se aplican. |
 
 ## Presentación de datos
 

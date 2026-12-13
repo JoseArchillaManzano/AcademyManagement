@@ -150,3 +150,11 @@ Restore → build Release → unit tests → integration tests (Docker) → E2E 
 La prueba de integración con PostgreSQL 16 comprueba una franja antes de su vigencia, con plaza libre, completa y después del fin exclusivo de matrícula y de franja. Verifica el rechazo a un profesor sin permiso, a un usuario de otra academia y la ausencia de resultados al buscar el identificador de otra academia desde la propia.
 
 El recorrido de Edge abre el detalle desde Listado, comprueba el estado vacío, cancela un alta y vuelve al mismo detalle. Reabre el formulario y verifica los valores preseleccionados, guarda y comprueba la lista de alumnos y la reducción de plazas libres. Comprueba el ancho del diálogo y del formulario a 390, 768, 1024 y 1440 px. La regresión Release con PostgreSQL temporal y Edge pasó 64 pruebas sin omisiones. El recorrido volvió a pasar en Edge tras añadir la comprobación de que se conserva el filtro de grupo. La revisión manual con lector de pantalla, zoom y contraste sigue pendiente.
+
+## Adopción de Cobros
+
+El recorrido de navegador cubre la emisión con validación del vencimiento, el ajuste, el cobro completo con validación de método, el justificante, la anulación y su conciliación con Caja y Control anual. Comprueba búsqueda parcial y tolerante a tildes en Caja, retorno al periodo desde Control anual y desde el justificante, y ancho del diálogo de cobro a 390, 768, 1024 y 1440 px. La impresión se comprueba mediante la llamada del navegador y los estilos de impresión.
+
+Release compiló sin errores ni avisos. La ejecución completa con PostgreSQL 16 temporal y Edge superó 63 de 64 pruebas. El recorrido general completó Cobros y agotó la espera en el acceso posterior a una academia. La repetición de ese recorrido en Edge pasó de principio a fin con la misma compilación.
+
+Queda pendiente la comprobación manual con lector de pantalla, zoom e impresión física. Los filtros de fechas y de estado de Control anual se conservan en los retornos verificados. Las búsquedas de texto se reinician al navegar entre páginas.
