@@ -216,3 +216,11 @@ Quedan pendientes el zoom y el lector de pantalla en revisión manual.
 Las pruebas específicas con PostgreSQL 16 comprueban que un alta múltiple con conflictos se revierte junto con la tarea pendiente, que los cambios se agrupan por academia y mes y que las solicitudes concurrentes no se pierden. Cubren la autorización, el horizonte, el tratamiento de periodos reabiertos y el bloqueo de la actualización automática cuando afecta a cuotas emitidas. El recorrido con Hangfire simula cambios mientras el proceso está detenido y verifica que el reinicio recupera sesiones, borradores y gastos pendientes y vacía la cola.
 
 La compilación Release terminó sin errores ni avisos. EF Core confirmó que el modelo de negocio coincide con la última migración. Pasaron las 68 pruebas de regresión, incluidas 46 de integración y cinco de navegador, con una instancia temporal de PostgreSQL 16 y Edge local. La aceptación con Docker y la revisión manual con lector de pantalla siguen pendientes.
+
+## Agenda de clases, gestión y cancelación puntual
+
+Las pruebas específicas verifican el guardado con motivo, los reintentos concurrentes, la autorización, los bloqueos por cuotas emitidas, liquidaciones aprobadas y periodos cerrados, y el recálculo de borradores. También comprueban que una cancelación puntual sobreviva a la reconciliación, que se anulen las reservas de la clase cancelada, que se invaliden sus avisos anticipados y que se conserve el histórico si la clase o una recuperación ya ha comenzado.
+
+En Edge se verifica la revisión de consecuencias, la vuelta al detalle, el motivo obligatorio, la confirmación, la conservación de la fecha y la consulta del motivo guardado. Se comprueba el ancho del diálogo a 390, 768, 1024 y 1440 px.
+
+Pasaron primero las cinco pruebas específicas y después las 73 de regresión, incluidas 51 de integración y cinco de navegador, en PostgreSQL 16 temporal y Edge. Release terminó sin errores y EF Core confirmó que el modelo coincide con la última migración. El compilador notificó cuatro avisos NuGet de auditoría de las dependencias Identity 10.0.15. Docker y la comprobación manual con lector de pantalla siguen pendientes.

@@ -134,3 +134,9 @@ El margen directo atribuye las líneas emitidas al grupo y servicio guardados al
 ## Actualización automática de la Agenda
 
 La planificación recurrente y las matrículas actualizan la Agenda dentro del horizonte de 60 días más el resto del último mes. Tras una interrupción se pueden generar sesiones faltantes de meses abiertos desde el primer arranque automatizado, conservando el historial de asistencia. Los meses anteriores al primer arranque y los periodos reabiertos requieren intervención explícita del propietario. Los periodos cerrados permanecen protegidos y los conflictos con cuotas emitidas, liquidaciones aprobadas o recuperaciones quedan pendientes de revisión.
+
+## Cancelación puntual de clases
+
+El propietario puede cancelar una sesión concreta antes de su hora de inicio. Debe revisar las consecuencias y registrar un motivo. La clase y su historial se conservan; la franja semanal y las matrículas siguen vigentes. La clase deja de ser facturable y se recalculan los borradores afectados. Una cuota emitida, una liquidación aprobada o un periodo cerrado bloquean el guardado. Un ajuste manual genérico carece de vínculo con la clase y por sí solo no desbloquea la operación.
+
+Las reservas de recuperación con destino a la clase cancelada se anulan y dejan disponible su derecho. Los avisos que tenían origen en la clase cancelada se invalidan con sus reservas futuras. Si una recuperación vinculada ya empezó, se consumió o está pendiente de revisión, se exige resolver la incidencia histórica. La cancelación no concede derechos a alumnos habituales. El propietario puede decidir la remuneración o dejarla pendiente para Liquidaciones. [ADR 016](adr/016-session-cancellation.md)

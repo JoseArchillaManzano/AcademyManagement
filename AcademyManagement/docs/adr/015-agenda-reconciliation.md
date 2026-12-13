@@ -12,4 +12,4 @@ Se conserva el horizonte de 60 días más el resto de su último mes. La tarea d
 
 Agenda muestra los meses pendientes y distingue incidencias de negocio de fallos transitorios reconocidos. Los conflictos remiten a la operación que requiere revisión. La generación y reconciliación manual permanecen disponibles en Mantenimiento avanzado. Resolver un conflicto puede requerir revisar recuperaciones, liquidaciones o cierre económico antes de aplicar cambios.
 
-El alcance es automatizar la preparación de la agenda. La cancelación puntual y sus efectos económicos pertenecen al incremento siguiente.
+El alcance es automatizar la preparación de la agenda. La reconciliación respeta las cancelaciones puntuales registradas en el [ADR 016](016-session-cancellation.md).
