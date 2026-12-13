@@ -158,3 +158,11 @@ El recorrido de navegador cubre la emisión con validación del vencimiento, el 
 Release compiló sin errores ni avisos. La ejecución completa con PostgreSQL 16 temporal y Edge superó 63 de 64 pruebas. El recorrido general completó Cobros y agotó la espera en el acceso posterior a una academia. La repetición de ese recorrido en Edge pasó de principio a fin con la misma compilación.
 
 Queda pendiente la comprobación manual con lector de pantalla, zoom e impresión física. Los filtros de fechas y de estado de Control anual se conservan en los retornos verificados. Las búsquedas de texto se reinician al navegar entre páginas.
+
+## Adopción de Asistencia
+
+El recorrido de Edge cubre la búsqueda parcial con tildes equivalentes, el estado sin coincidencias, el marcado masivo con teclado cuando hay filas ocultas, los cambios pendientes, el guardado y la corrección por el profesor. Comprueba el regreso al mes de Sesiones y el retorno desde una sesión al historial filtrado del alumno. Se verifica el ancho de Pasar lista a 390, 768, 1024 y 1440 px. La regresión de integración verifica el bloqueo antes de que comience la clase, la autorización por recurso, el aislamiento, los reintentos, la concurrencia y la trazabilidad.
+
+La compilación Release terminó sin errores ni avisos. Pasaron 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador.
+
+Quedan para la revisión manual el lector de pantalla y el zoom. El listado de sesiones y el historial conservan el periodo en los recorridos de vuelta. Las búsquedas de texto y la página del listado se reinician al navegar entre pantallas.
