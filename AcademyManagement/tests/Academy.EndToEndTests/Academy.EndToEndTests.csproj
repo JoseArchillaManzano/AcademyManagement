@@ -2,6 +2,8 @@
   <ItemGroup>
     <Compile Include="../PostgresFixture.cs" Link="PostgresFixture.cs" />
     <ProjectReference Include="../../src/Academy.Web/Academy.Web.csproj" />
+    <!-- Keep the standalone validation dependency of the test graph patched. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" />
     <PackageReference Include="Microsoft.Playwright" />
     <PackageReference Include="Testcontainers.PostgreSql" />
     <PackageReference Include="xunit" />
