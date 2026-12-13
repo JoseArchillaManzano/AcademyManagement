@@ -4,8 +4,8 @@
 @using Academy.Domain.Billing
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
-@using System.Globalization
 @using System.Security.Claims
+@using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
 <PageTitle>Resumen de caja</PageTitle>
@@ -28,7 +28,7 @@
         </div>
         <button class="primary-action" @onclick="Refresh">Mostrar cobros</button>
     </fieldset>
-    <p>Cobros recibidos del @view.From.ToString("dd/MM/yyyy") al @view.Through.ToString("dd/MM/yyyy")</p>
+    <p>Cobros recibidos del @Date(view.From) al @Date(view.Through)</p>
     <div class="metric-strip">
         @foreach (var method in Enum.GetValues<PaymentMethod>())
         {
@@ -36,10 +36,11 @@
         }
         <MetricCard Label="Total recibido">@Money(totals.Values.Sum()) @view.Currency</MetricCard>
     </div>
-    <RecordsTable TItem="CashReceipt" Label="Cobros recibidos" Columns="@Columns" Items="view.Entries"
+    <RecordsTable TItem="CashReceipt" Label="Cobros recibidos" Columns="@Columns" Items="view.Entries" SearchText="@(receipt => receipt.Student)" SearchLabel="Buscar cobro por alumno"
+                  AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true"
                   EmptyText="No hay cobros registrados entre estas fechas.">
         <Row Context="receipt">
-            <td>@receipt.Date.ToString("dd/MM/yyyy")</td>
+            <td>@Date(receipt.Date)</td>
             <td>@receipt.Student</td>
             <td>@PaymentMethodText.Label(receipt.Method)</td>
             <td>@Money(receipt.Amount) @view.Currency</td>
@@ -50,7 +51,7 @@
                     <span class="status-chip charge-overdue">Anulado</span>
                     @if (receipt.Reversal is { } reversal)
                     {
-                        <div>Corregido el @reversal.Date.ToString("dd/MM/yyyy"). Motivo: @reversal.Reason</div>
+                        <div>Corregido el @Date(reversal.Date). Motivo: @reversal.Reason</div>
                     }
                 }
                 else
@@ -58,7 +59,7 @@
                     <span class="status-chip charge-settled">Recibido</span>
                 }
             </td>
-            <td><a href="@($"/academy/{AcademyId}/billing/payments/{receipt.Id}/receipt")" data-enhance-nav="false">Ver justificante</a></td>
+            <td><a href="@($"/academy/{AcademyId}/billing/payments/{receipt.Id}/receipt?from={view.From:yyyy-MM-dd}&through={view.Through:yyyy-MM-dd}")" data-enhance-nav="false">Ver justificante</a></td>
         </Row>
     </RecordsTable>
 }
@@ -72,7 +73,6 @@ else if (!busy && canRetry)
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private static readonly string[] Columns = ["Fecha", "Alumno", "Método", "Importe", "Registrado por", "Estado", "Justificante"];
     private readonly FieldErrors fieldErrors = new();
     private CashReceiptsView? view;
@@ -119,5 +119,4 @@ else if (!busy && canRetry)
         finally { busy = false; }
     }
 
-    private static string Money(decimal value) => value.ToString("N2", Spanish);
 }

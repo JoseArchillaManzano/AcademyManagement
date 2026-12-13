@@ -1,50 +1,64 @@
 @page "/academy/{AcademyId:guid}/billing/preview"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using MudBlazor
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
 @using Microsoft.EntityFrameworkCore
+@using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
 <PageTitle>Vista previa de cuotas</PageTitle>
 <ViewHeading Title="Vista previa de cuotas" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
 <p>Los borradores se calculan por sesión. Al guardar, se generan las sesiones que falten y se incorporan los cambios de las sesiones futuras.</p>
+<MudDialogProvider />
 <p role="status">@message</p>
 @if (overview is { } view)
 {
     <fieldset disabled="@busy">
         <legend>Mes de cálculo</legend>
         <label>Fecha del mes de cuotas<input type="date" @bind="date" /></label>
-        <button class="primary-action" @onclick="Load">Calcular vista previa</button>
+        <button @onclick="Load">Calcular vista previa</button>
         <button class="primary-action" @onclick="SaveDrafts">Generar borradores</button>
     </fieldset>
     <h2>@view.Month.ToString("MMMM yyyy", Spanish)</h2>
     <h3>Borradores guardados</h3>
-    @if (view.Drafts.Count == 0) { <p>Todavía no hay borradores guardados para este mes.</p> }
-    <ul>
-        @foreach (var draft in view.Drafts)
-        {
-            <li>@draft.Student · @(draft.Total is decimal total ? $"{Money(total)} {view.Currency}" : "Requiere revisión")</li>
-        }
-    </ul>
+    <RecordsTable TItem="SavedMonthlyDraft" ResetPageToken="@view.Month.ToString("yyyy-MM-dd")" Label="Borradores guardados" Columns="@DraftColumns"
+                  Items="view.Drafts" EmptyText="Todavía no hay borradores guardados para este mes.">
+        <Row Context="draft">
+            <td>@draft.Student · @(draft.Total is decimal total ? $"{Money(total)} {view.Currency}" : "Requiere revisión")</td>
+        </Row>
+    </RecordsTable>
     @if (view.Drafts.Any(x => !x.RequiresReview && x.Total.HasValue))
     {
-        <fieldset disabled="@busy">
-            <legend>Emitir borradores listos</legend>
-            <label>Vencimiento común<input type="date" min="@view.Today.ToString("yyyy-MM-dd")" @bind="dueDate" @bind:after="ResetConfirmation" /></label>
-            @if (confirmIssue)
-            {
-                <p>Se emitirán los borradores listos de @view.Month.ToString("MMMM yyyy", Spanish) que sigan coincidiendo con el cálculo vigente.</p>
-                <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
-                <button @onclick="ResetConfirmation">Cancelar emisión</button>
-            }
-            else
-            {
-                <button class="primary-action" @onclick="PrepareIssue">Emitir borradores listos</button>
-            }
-        </fieldset>
+        <button class="primary-action" disabled="@busy" @onclick="OpenIssue">Emitir borradores listos</button>
     }
+        <MudDialog Visible="issueOpen" Options="IssueOptions" @ref="issueDialog">
+            <TitleContent>Emitir borradores listos</TitleContent>
+            <DialogContent>
+                <fieldset disabled="@busy" aria-label="Datos de la emisión">
+                    @if (message.Length > 0) { <p role="alert">@message</p> }
+                    <div class="validated-field">
+                        <label>Vencimiento común<input type="date" min="@view.Today.ToString("yyyy-MM-dd")"
+                            @attributes="fieldErrors.Attributes(nameof(dueDate))" @bind="dueDate" @bind:after="ResetConfirmation" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(dueDate)" />
+                    </div>
+                    @if (confirmIssue)
+                    {
+                        var ready = view.Drafts.Where(draft => !draft.RequiresReview && draft.Total.HasValue).ToArray();
+                        <p>@ready.Length @(ready.Length == 1 ? "borrador listo" : "borradores listos") de @view.Month.ToString("MMMM yyyy", Spanish) · @Money(ready.Sum(draft => draft.Total!.Value)) @view.Currency</p>
+                        <p>Vencimiento común: @(dueDate is { } reviewedDue ? Date(reviewedDue) : ""). Se emitirán los borradores que sigan coincidiendo con el cálculo vigente.</p>
+                        <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
+                    }
+                    else
+                    {
+                        <button class="primary-action" @onclick="PrepareIssue">Revisar emisión</button>
+                    }
+                    <button @onclick="CloseIssue">Cancelar emisión</button>
+                </fieldset>
+            </DialogContent>
+        </MudDialog>
     <h3>Cuotas emitidas</h3>
     @if (view.Issued.Count > 0)
     {
@@ -54,31 +68,33 @@
             <MetricCard Label="Pendiente">@Money(view.Issued.Sum(x => x.Balance)) @view.Currency</MetricCard>
         </div>
     }
-    @if (view.Issued.Count == 0) { <p>Todavía no hay cuotas emitidas para este mes.</p> }
-    @foreach (var issued in view.Issued)
-    {
-        <details>
+    <RecordsTable @key="view.Month" TItem="IssuedMonthlyCharge" Label="Cuotas emitidas" Columns="@ChargeColumns"
+                  Items="view.Issued" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
+                  AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="Todavía no hay cuotas emitidas para este mes.">
+        <Row Context="issued">
+        <td><details>
             <summary>
                 <span>@issued.Student · @Money(issued.AdjustedTotal) @view.Currency</span>
                 <span class="status-chip">@(issued.Balance == 0 ? "Saldada" : issued.DueOn < view.Today ? "Vencida" : "Pendiente")</span>
             </summary>
-            <p>Emitida el @issued.IssuedOn.ToString("dd/MM/yyyy") · Vence el @issued.DueOn.ToString("dd/MM/yyyy")</p>
+            <p>Emitida el @Date(issued.IssuedOn) · Vence el @Date(issued.DueOn)</p>
             <p>Importe original: @Money(issued.Total) @view.Currency</p>
             <p>Saldo pendiente: @Money(issued.Balance) @view.Currency</p>
-            <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/payments")" data-enhance-nav="false">@(issued.Balance > 0 ? "Registrar cobro completo" : "Historial de cobros")</a>
+            <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/payments{(issued.Balance > 0 ? "?record=true" : "")}")" data-enhance-nav="false">@(issued.Balance > 0 ? "Registrar cobro completo" : "Historial de cobros")</a>
             <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/adjustments")" data-enhance-nav="false">Ajustes de cuota</a>
             @if (issued.AdditionalTotal != 0) { <p>Cargos por altas posteriores: @Money(issued.AdditionalTotal) @view.Currency</p> }
             <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/supplement")" data-enhance-nav="false">Cargos por altas posteriores</a>
             <ul>
                 @foreach (var line in issued.Lines)
                 {
-                    <li>@line.Date.ToString("dd/MM/yyyy") · @line.Description · @line.Minutes min · @Money(line.Amount) @view.Currency
+                    <li>@Date(line.Date) · @line.Description · @line.Minutes min · @Money(line.Amount) @view.Currency
                         @if (line.SupplementalAt.HasValue) { <span> · Alta posterior</span> }
                     </li>
                 }
             </ul>
-        </details>
-    }
+        </details></td>
+        </Row>
+    </RecordsTable>
     <h3>Detalle del cálculo</h3>
     @if (view.Students.Count == 0) { <p>No hay participantes facturables en las sesiones guardadas para este mes.</p> }
     @foreach (var entry in view.Students)
@@ -99,7 +115,7 @@
                     @foreach (var line in entry.Lines)
                     {
                         <tr>
-                            <td>@line.Date.ToString("dd/MM/yyyy")</td><td>@line.Group · @line.Service</td>
+                            <td>@Date(line.Date)</td><td>@line.Group · @line.Service</td>
                             <td>@(line.Minutes?.ToString() ?? "—")</td>
                             <td>
                                 @if (line.HourlyRate is decimal price)
@@ -129,15 +145,21 @@ else if (message.Length == 0)
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
+    private readonly FieldErrors fieldErrors = new();
     private MonthlyBillingPreview? overview;
     private DateOnly? date, dueDate;
-    private bool busy, confirmIssue;
+    private static readonly DialogOptions IssueOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly string[] DraftColumns = ["Alumno y borrador"];
+    private static readonly string[] ChargeColumns = ["Cuota y detalle"];
+    private MudDialog? issueDialog;
+    private bool busy, confirmIssue, issueOpen;
     private string actor = "", message = "";
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
         dueDate = null;
+        issueOpen = false;
         date = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var selected) ? selected : null;
         ResetConfirmation();
@@ -160,7 +182,24 @@ else if (message.Length == 0)
         message = $"Borradores listos: {saved.Ready}. Para revisar: {saved.RequiresReview}. Retirados: {saved.Removed}.";
     });
 
-    private void ResetConfirmation() => confirmIssue = false;
+    private void OpenIssue()
+    {
+        message = "";
+        issueOpen = true;
+    }
+
+    private void CloseIssue()
+    {
+        issueOpen = false;
+        message = "";
+        ResetConfirmation();
+    }
+
+    private void ResetConfirmation()
+    {
+        confirmIssue = false;
+        fieldErrors.Clear(nameof(dueDate));
+    }
 
     private void PrepareIssue()
     {
@@ -172,7 +211,7 @@ else if (message.Length == 0)
         }
         if (dueDate is not DateOnly due || due < view.Today)
         {
-            message = "Indica un vencimiento igual o posterior a la fecha de emisión.";
+            fieldErrors.Add(nameof(dueDate), "Indica un vencimiento igual o posterior a la fecha de emisión.");
             return;
         }
 
@@ -193,6 +232,8 @@ else if (message.Length == 0)
         var reviewed = view.Drafts.Where(x => !x.RequiresReview && x.Total.HasValue)
             .Select(x => new DraftForIssue(x.Id, x.Version)).ToList();
         var result = await Store.IssueMonthlyDraftsAsync(actor, AcademyId, view.Month, due, reviewed, default);
+        CloseIssue();
+        if (issueDialog is not null) await issueDialog.CloseAsync();
         await LoadPreview();
         message = $"Cuotas emitidas: {result.Issued}. Borradores que requieren revisión: {result.RequiresReview}.";
     });
@@ -212,8 +253,13 @@ else if (message.Length == 0)
         try { await action(); }
         catch (TeacherSettlementException ex) { message = ex.Message; }
         catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { message = "No se pudo completar la operación. Revisa las cuotas antes de reintentar."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
-        catch (ChargeDueDateException) { ResetConfirmation(); message = "El vencimiento no puede ser anterior a la fecha de emisión."; }
+        catch (ChargeDueDateException)
+        {
+            ResetConfirmation();
+            fieldErrors.Add(nameof(dueDate), "El vencimiento no puede ser anterior a la fecha de emisión.");
+        }
         catch (ArgumentOutOfRangeException) { message = "Indica una fecha de mes válida."; }
         catch (RecoveryReviewRequiredException ex) { message = ex.Message + " Revisa las sesiones futuras antes de reintentar."; }
         catch (RecoveryBookingException ex) { message = ex.Message; }
@@ -225,7 +271,6 @@ else if (message.Length == 0)
         finally { busy = false; }
     }
 
-    private static string Money(decimal value) => value.ToString("0.00", Spanish);
 
     private static string Problem(PreviewRateSource source) => source switch
     {

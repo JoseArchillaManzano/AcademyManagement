@@ -1,15 +1,18 @@
 @page "/academy/{AcademyId:guid}/billing/charges/{ChargeId:guid}/adjustments"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using MudBlazor
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using System.Globalization
 @using System.Security.Claims
+@using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
 <PageTitle>Ajustes de cuota</PageTitle>
 <ViewHeading Title="Ajustes de cuota" BackHref="@BackLink" BackText="Volver a cuotas" />
+<MudDialogProvider />
 <p role="status">@message</p>
 @if (overview is { } view)
 {
@@ -21,36 +24,44 @@
     </div>
 
     <h3>Historial de ajustes</h3>
-    @if (view.Adjustments.Count == 0) { <p>Todavía no hay ajustes registrados.</p> }
-    <ul>
-        @foreach (var entry in view.Adjustments)
-        {
-            <li>@entry.CreatedAt.ToString("dd/MM/yyyy HH:mm") UTC · @Signed(entry.Amount) @view.Currency · @entry.Reason</li>
-        }
-    </ul>
+    <RecordsTable TItem="AdjustmentRow" Label="Historial de ajustes" Columns="@AdjustmentColumns"
+                  Items="view.Adjustments" EmptyText="Todavía no hay ajustes registrados.">
+        <Row Context="entry">
+            <td>@entry.CreatedAt.ToString("dd/MM/yyyy HH:mm") UTC</td>
+            <td>@Signed(entry.Amount) @view.Currency</td>
+            <td>@entry.Reason</td>
+        </Row>
+    </RecordsTable>
 
-    <fieldset disabled="@busy">
-        <legend>Nuevo ajuste</legend>
-        @if (pending is { } candidate)
-        {
-            <p>Importe @Signed(candidate.Amount) @view.Currency. Motivo: @candidate.Reason.</p>
-            <button class="primary-action" @onclick="Save">Confirmar ajuste</button>
-            <button @onclick="() => pending = null">Volver a editar</button>
-        }
-        else
-        {
-            <div class="validated-field">
-                <label>Importe del ajuste<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(amount))" @bind="amount" @bind:after="() => fieldErrors.Clear(nameof(amount))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(amount)" />
-            </div>
-            <p>Usa un importe negativo para reducir la cuota o uno positivo para aumentarla.</p>
-            <div class="validated-field">
-                <label>Motivo del ajuste<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
-            </div>
-            <button class="primary-action" @onclick="Prepare">Revisar ajuste</button>
-        }
-    </fieldset>
+    <button class="primary-action" disabled="@busy" @onclick="OpenAdjustment">Nuevo ajuste</button>
+    <MudDialog Visible="adjustmentOpen" Options="AdjustmentOptions">
+        <TitleContent>Nuevo ajuste</TitleContent>
+        <DialogContent>
+            <fieldset disabled="@busy" aria-label="Datos del ajuste">
+                @if (message.Length > 0) { <p role="alert">@message</p> }
+                @if (pending is { } candidate)
+                {
+                    <p>Importe @Signed(candidate.Amount) @view.Currency. Motivo: @candidate.Reason.</p>
+                    <button class="primary-action" @onclick="Save">Confirmar ajuste</button>
+                    <button @onclick="() => pending = null">Volver a editar</button>
+                }
+                else
+                {
+                    <div class="validated-field">
+                        <label>Importe del ajuste<input inputmode="decimal" @attributes="fieldErrors.Attributes(nameof(amount))" @bind="amount" @bind:after="() => fieldErrors.Clear(nameof(amount))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(amount)" />
+                    </div>
+                    <p>Usa un importe negativo para reducir la cuota o uno positivo para aumentarla.</p>
+                    <div class="validated-field">
+                        <label>Motivo del ajuste<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
+                    </div>
+                    <button class="primary-action" @onclick="Prepare">Revisar ajuste</button>
+                }
+                <button @onclick="CloseAdjustment">Cancelar ajuste</button>
+            </fieldset>
+        </DialogContent>
+    </MudDialog>
 }
 else if (message.Length == 0)
 {
@@ -66,7 +77,9 @@ else if (message.Length == 0)
     private sealed record PendingAdjustment(Guid OperationId, decimal Amount, string Reason);
     private ChargeAdjustmentView? overview;
     private PendingAdjustment? pending;
-    private bool busy;
+    private static readonly DialogOptions AdjustmentOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly string[] AdjustmentColumns = ["Fecha", "Importe", "Motivo"];
+    private bool busy, adjustmentOpen;
     private string actor = "", amount = "", reason = "", message = "";
     private string BackLink => $"/academy/{AcademyId}/billing/preview" +
         (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
@@ -74,13 +87,26 @@ else if (message.Length == 0)
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
-        pending = null;
-        amount = reason = "";
+        CloseAdjustment();
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Run(Load);
     }
 
     private async Task Load() => overview = await Store.ChargeAdjustmentsAsync(actor, AcademyId, ChargeId, default);
+
+    private void OpenAdjustment()
+    {
+        message = "";
+        adjustmentOpen = true;
+    }
+
+    private void CloseAdjustment()
+    {
+        adjustmentOpen = false;
+        pending = null;
+        amount = reason = message = "";
+        fieldErrors.Clear();
+    }
 
     private void Prepare()
     {
@@ -101,8 +127,7 @@ else if (message.Length == 0)
 
         var saved = await Store.AddChargeAdjustmentAsync(actor, AcademyId, ChargeId, candidate.OperationId,
             candidate.Amount, candidate.Reason, default);
-        pending = null;
-        amount = reason = "";
+        CloseAdjustment();
         await Load();
         message = saved ? "Ajuste registrado." : "El ajuste ya estaba registrado.";
     });
@@ -114,6 +139,7 @@ else if (message.Length == 0)
         message = "";
         try { await action(); }
         catch (UnauthorizedAccessException) { overview = null; pending = null; message = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { message = "No se pudo completar el ajuste. Comprueba el historial o vuelve a intentarlo."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (ChargeCreditPendingException)
         {
@@ -126,6 +152,5 @@ else if (message.Length == 0)
         finally { busy = false; }
     }
 
-    private static string Money(decimal value) => value.ToString("0.00", Spanish);
     private static string Signed(decimal value) => value.ToString("+0.00;-0.00;0.00", Spanish);
 }
