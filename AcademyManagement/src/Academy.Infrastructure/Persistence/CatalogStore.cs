@@ -7,7 +7,8 @@ namespace Academy.Infrastructure.Persistence;
 public sealed record CatalogSubject(Guid Id, string Name, bool IsActive, uint Version);
 public sealed record CatalogService(Guid Id, string Name, string? Description, bool IsActive, uint Version);
 public sealed record CatalogLevel(Guid Id, string Name, LevelCategory Category, bool IsActive, uint Version);
-public sealed record CatalogView(List<CatalogSubject> Subjects, List<CatalogService> Services, List<CatalogLevel> Levels);
+public sealed record CatalogView(List<CatalogSubject> Subjects, List<CatalogService> Services, List<CatalogLevel> Levels,
+    string Currency, IReadOnlyDictionary<Guid, List<decimal>> CurrentRates);
 public sealed record ServiceRateRow(Guid Id, decimal Price, DateOnly From, DateOnly? To, uint Version, bool Archived, bool Used);
 
 public sealed partial class AcademyStore
@@ -25,7 +26,12 @@ public sealed partial class AcademyStore
                 .ThenBy(x => x.Name)
                 .Select(x => new CatalogLevel(x.Id, x.Name, x.Category, x.IsActive, EF.Property<uint>(x, "Version")))
                 .ToListAsync(token);
-            return new CatalogView(subjects, services, levels);
+            var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+            var rates = await db.Set<HourlyRate>().Where(rate => !rate.IsArchived && rate.ValidFrom <= today &&
+                    (rate.ValidTo == null || rate.ValidTo > today))
+                .Select(rate => new { rate.TeachingServiceId, rate.PricePerHour }).ToListAsync(token);
+            return new CatalogView(subjects, services, levels, await BillingCurrencyAsync(db, token),
+                rates.GroupBy(rate => rate.TeachingServiceId).ToDictionary(group => group.Key, group => group.Select(rate => rate.PricePerHour).ToList()));
         }, token);
 
     public Task<Guid> AddSubjectAsync(string actor, Guid academy, string name, CancellationToken token) =>

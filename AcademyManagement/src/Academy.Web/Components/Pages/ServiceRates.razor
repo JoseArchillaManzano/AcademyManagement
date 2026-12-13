@@ -10,7 +10,7 @@
 @inject AcademyStore Store
 
 <PageTitle>@Title</PageTitle>
-<ViewHeading Title="@Title" BackHref="@($"/academy/{AcademyId}/catalog")" BackText="Volver a catálogos" />
+<ViewHeading Title="@Title" BackHref="@($"/academy/{AcademyId}/catalog?tab=1")" BackText="Volver a catálogos" />
 @if (message is not null) { <MudAlert Severity="Severity.Success" role="status">@message</MudAlert> }
 @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Procesando tarifas" /> }

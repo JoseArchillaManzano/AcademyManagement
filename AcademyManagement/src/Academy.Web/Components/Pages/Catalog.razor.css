@@ -1,0 +1,9 @@
+.catalog-panel { min-width: 0; overflow: hidden; background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-divider); border-radius: 12px; }
+.catalog-toolbar { display: flex; justify-content: flex-end; padding: .35rem .85rem; }
+.catalog-panel ::deep .mud-tab, .catalog-toolbar ::deep button { text-transform: none; }
+.catalog-panel ::deep .records-panel { margin: 0; border: 0; border-radius: 0; }
+.catalog-panel ::deep .records-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; }
+.catalog-panel ::deep .records-filters label { min-width: 0; margin: 0; }
+.catalog-panel ::deep .table-search { flex: 1 1 14rem; padding: 0; }
+.catalog-active { color: var(--mud-palette-success); background: #e5f5ec; }
+.catalog-inactive { color: #47566a; background: #edf1f7; }

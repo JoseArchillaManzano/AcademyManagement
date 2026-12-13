@@ -1,178 +1,293 @@
 @page "/academy/{AcademyId:guid}/catalog"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
-@using Academy.Infrastructure.Persistence
 @using Academy.Domain.Academic
-@using Microsoft.EntityFrameworkCore
+@using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Globalization
 @using System.Security.Claims
 @inject AcademyStore Store
+@inject ISnackbar Snackbar
 
 <PageTitle>Catálogos</PageTitle>
+<MudDialogProvider />
+<MudSnackbarProvider />
 <ViewHeading Title="Catálogos" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
-<p role="status">@message</p>
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (catalog is { } view)
 {
-    <div class="catalog-grid">
-    <section><h2>Asignaturas</h2>
-    @if (view.Subjects.Count == 0) { <p>Todavía no hay asignaturas.</p> }
-    <ul>
-        @foreach (var subject in view.Subjects)
-        {
-            <li>@subject.Name · @Status(subject.IsActive)
-                <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/edit/subject/{subject.Id}")" aria-label="@($"Editar asignatura {subject.Name}")">Editar</a>
-            </li>
-        }
-    </ul>
-    <fieldset disabled="@busy">
-        <legend>Nueva asignatura</legend>
-        <div class="validated-field">
-            <label>Nombre de la asignatura<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(subjectName))" @bind="subjectName" @bind:after="() => fieldErrors.Clear(nameof(subjectName))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(subjectName)" />
-        </div>
-        <button class="primary-action" @onclick="AddSubject">Añadir asignatura</button>
-    </fieldset>
-
-    </section>
-    <section><h2>Servicios educativos</h2>
-    @if (view.Services.Count == 0) { <p>Todavía no hay servicios.</p> }
-    <ul>
-        @foreach (var item in view.Services)
-        {
-            <li>
-                @item.Name · @Status(item.IsActive)
-                <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/edit/service/{item.Id}")" aria-label="@($"Editar servicio {item.Name}")">Editar</a>
-                @if (item.Description != null) { <span> · @item.Description</span> }
-                <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/services/{item.Id}/rates")" aria-label="@($"Ver tarifas de {item.Name}")">Ver tarifas</a>
-            </li>
-        }
-    </ul>
-    <fieldset disabled="@busy">
-        <legend>Nuevo servicio</legend>
-        <div class="validated-field">
-            <label>Nombre del servicio<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(serviceName))" @bind="serviceName" @bind:after="() => fieldErrors.Clear(nameof(serviceName))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(serviceName)" />
-        </div>
-        <label>Descripción (opcional)<textarea maxlength="500" @bind="description"></textarea></label>
-        <button class="primary-action" @onclick="AddService">Añadir servicio</button>
-    </fieldset>
-
-    </section>
-    <section><h2>Niveles educativos</h2>
-    @if (view.Levels.Count == 0) { <p>Todavía no hay niveles educativos.</p> }
-    <ul>
-        @foreach (var level in view.Levels)
-        {
-            <li>@level.Name (@CategoryLabel(level.Category)) · @Status(level.IsActive)
-                <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/edit/level/{level.Id}")" aria-label="@($"Editar nivel {level.Name}")">Editar</a>
-            </li>
-        }
-    </ul>
-    <fieldset disabled="@busy">
-        <legend>Nuevo nivel educativo</legend>
-        <div class="validated-field">
-            <label>Nombre del nivel<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(levelName))" @bind="levelName" @bind:after="() => fieldErrors.Clear(nameof(levelName))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(levelName)" />
-        </div>
-        <label>Categoría del nivel
-            <select @bind="newCategory">
-                @foreach (var category in Enum.GetValues<LevelCategory>())
+    <div class="catalog-panel">
+        <MudTabs @bind-ActivePanelIndex="tab" KeepPanelsAlive="true" MinimumTabWidth="4rem">
+            <Header>
+                <div class="catalog-toolbar">
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@busy" OnClick="() => Open(tab)">
+                        @CreateLabels[tab]
+                    </MudButton>
+                </div>
+            </Header>
+            <ChildContent>
+                @foreach (var index in Enumerable.Range(0, Labels.Length))
                 {
-                    <option value="@category">@CategoryLabel(category)</option>
+                    var kind = index;
+                    <MudTabPanel Text="@Labels[kind]">
+                        <RecordsTable TItem="Entry" Label="@Labels[kind]" Columns="@Headers[kind]" Items="@Rows(view, kind)"
+                                      SearchLabel="Buscar por nombre" SearchText="@(row => row.Name)" IgnoreSearchDiacritics="true"
+                                      AllowClearSearch="true" ShowPaginationOptions="true" SortBy="@Sort[kind]"
+                                      ResetPageToken="@($"{states[kind]}:{categoryFilter}")"
+                                      EmptyText="No hay entradas con estos filtros.">
+                            <FilterContent>
+                                <label>Estado
+                                    <select aria-label="Estado del catálogo" @bind="states[kind]">
+                                        <option value="active">Activos</option>
+                                        <option value="inactive">Inactivos</option>
+                                        <option value="all">Todos</option>
+                                    </select>
+                                </label>
+                                @if (kind == 2)
+                                {
+                                    <label>Categoría
+                                        <select aria-label="Categoría de los niveles" @bind="categoryFilter">
+                                            <option value="">Todas las categorías</option>
+                                            @foreach (var item in Enum.GetValues<LevelCategory>())
+                                            {
+                                                <option value="@item">@CategoryLabel(item)</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
+                            </FilterContent>
+                            <Row Context="entry">
+                                <td><strong>@entry.Name</strong>
+                                    @if (entry.Description is { } description) { <div>@description</div> }
+                                </td>
+                                @if (kind == 1)
+                                {
+                                    <td>
+                                        @if (view.CurrentRates.TryGetValue(entry.Id, out var rates))
+                                        {
+                                            @if (rates.Count == 1)
+                                            {
+                                                <span>@($"{rates[0].ToString("0.00##", Spanish)} {view.Currency}/h")</span>
+                                            }
+                                            else { <span class="status-chip">Revisar vigencias</span> }
+                                        }
+                                        else { <span class="status-chip">Sin tarifa vigente</span> }
+                                    </td>
+                                }
+                                @if (kind == 2) { <td>@CategoryLabel(entry.Category)</td> }
+                                <td><span class="status-chip @(entry.Active ? "catalog-active" : "catalog-inactive")">@(entry.Active ? "Activo" : "Inactivo")</span></td>
+                                <td>
+                                    <button type="button" disabled="@busy" aria-label="@($"Editar {EntityLabels[kind]} {entry.Name}")"
+                                            @onclick="() => Open(kind, entry)">Editar</button>
+                                    @if (kind == 1)
+                                    {
+                                        <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/services/{entry.Id}/rates")"
+                                           aria-label="@($"Ver tarifas de {entry.Name}")">Ver tarifas</a>
+                                    }
+                                </td>
+                            </Row>
+                        </RecordsTable>
+                    </MudTabPanel>
                 }
-            </select>
-        </label>
-        <button class="primary-action" @onclick="AddLevel">Añadir nivel</button>
-    </fieldset>
-
-    </section>
+            </ChildContent>
+        </MudTabs>
     </div>
 
+    <MudDialog Visible="editorOpen" Options="EditorOptions">
+        <TitleContent>@(editing is null ? CreateLabels[editorKind] : $"Editar {EntityLabels[editorKind]}")</TitleContent>
+        <DialogContent>
+            <fieldset disabled="@busy" aria-label="Datos de catálogo">
+                @if (editorError is not null) { <MudAlert Severity="Severity.Error" role="alert">@editorError</MudAlert> }
+                <div class="validated-field">
+                    <label>@(editing is null ? NameLabels[editorKind] : "Nombre de la entrada")
+                        <input maxlength="120" @bind="name" @attributes="fieldErrors.Attributes(nameof(name))"
+                               @bind:after="() => fieldErrors.Clear(nameof(name))" />
+                    </label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+                </div>
+                @if (editorKind == 1)
+                {
+                    <label>Descripción (opcional)<textarea maxlength="500" @bind="description"></textarea></label>
+                }
+                @if (editorKind == 2)
+                {
+                    <label>Categoría del nivel
+                        <select @bind="category">
+                            @foreach (var item in Enum.GetValues<LevelCategory>())
+                            {
+                                <option value="@item">@CategoryLabel(item)</option>
+                            }
+                        </select>
+                    </label>
+                }
+                @if (editing is not null)
+                {
+                    <label><input type="checkbox" @bind="active" /> Entrada activa</label>
+                    @if (editing.Active && !active)
+                    {
+                        <p>La entrada dejará de estar disponible para nuevas asignaciones. Se conservarán las asociaciones y el historial existentes.</p>
+                    }
+                }
+                <button type="button" class="primary-action" disabled="@stale" @onclick="Save">
+                    @(editing is null ? AddLabels[editorKind] : "Guardar cambios")
+                </button>
+                <button type="button" @onclick="Close">Cancelar</button>
+            </fieldset>
+        </DialogContent>
+    </MudDialog>
 }
-else if (message.Length == 0)
-{
-    <p role="status">Cargando catálogos…</p>
-}
+else if (!loaded) { <p role="status">Cargando catálogos…</p> }
+else if (canRetry) { <button type="button" @onclick="Load">Reintentar</button> }
 
 @code {
-    private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "tab")] public int? InitialTab { get; set; }
+    [SupplyParameterFromQuery] public Guid? Edit { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    [SupplyParameterFromQuery] public bool Saved { get; set; }
+
+    private sealed record Entry(Guid Id, string Name, bool Active, uint Version, string? Description = null, LevelCategory Category = default);
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    private static readonly StringComparer NaturalNames = StringComparer.Create(Spanish, CompareOptions.IgnoreCase | CompareOptions.NumericOrdering);
+    private static readonly string[] Labels = ["Asignaturas", "Servicios educativos", "Niveles educativos"];
+    private static readonly string[] EntityLabels = ["asignatura", "servicio", "nivel educativo"];
+    private static readonly string[] CreateLabels = ["Nueva asignatura", "Nuevo servicio", "Nuevo nivel educativo"];
+    private static readonly string[] AddLabels = ["Añadir asignatura", "Añadir servicio", "Añadir nivel"];
+    private static readonly string[] NameLabels = ["Nombre de la asignatura", "Nombre del servicio", "Nombre del nivel"];
+    private static readonly string[][] Headers =
+        [["Nombre", "Estado", "Acciones"], ["Nombre", "Tarifa vigente", "Estado", "Acciones"], ["Nombre", "Categoría", "Estado", "Acciones"]];
+    private static readonly IReadOnlyDictionary<int, Func<Entry, IComparable>>[] Sort =
+    [
+        new Dictionary<int, Func<Entry, IComparable>> { [0] = row => NameKey(row), [1] = row => !row.Active },
+        new Dictionary<int, Func<Entry, IComparable>> { [0] = row => NameKey(row), [2] = row => !row.Active },
+        new Dictionary<int, Func<Entry, IComparable>> { [0] = row => NameKey(row), [1] = row => row.Category, [2] = row => !row.Active }
+    ];
+    private readonly string[] states = ["active", "active", "active"];
+    private readonly FieldErrors fieldErrors = new();
     private CatalogView? catalog;
-    private string actor = "", subjectName = "", serviceName = "", description = "", message = "";
-    private bool busy;
-    private LevelCategory newCategory;
-    private string levelName = "";
+    private Entry? editing;
+    private LevelCategory category;
+    private LevelCategory? categoryFilter;
+    private string actor = "", name = "", description = "";
+    private string? error, editorError;
+    private int tab, editorKind;
+    private bool loaded, canRetry, editorOpen, active, busy, stale;
 
     protected override async Task OnParametersSetAsync()
     {
-        catalog = null;
+        tab = InitialTab is >= 0 and <= 2 ? InitialTab.Value : 0;
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        await Run(Load);
-        if (Saved && catalog is not null) message = "Cambios guardados.";
+        await Load();
+        if (catalog is { } view && Edit is Guid id)
+        {
+            var entry = AllRows(view, tab).FirstOrDefault(row => row.Id == id);
+            if (entry is not null) Open(tab, entry);
+            else error = "La entrada no está disponible.";
+        }
     }
 
-    private async Task Load() => catalog = await Store.CatalogAsync(actor, AcademyId, default);
-
-    private Task AddSubject() => Run(async () =>
+    private async Task Load()
     {
-        if (string.IsNullOrWhiteSpace(subjectName)) fieldErrors.Add(nameof(subjectName), "Introduce el nombre de la asignatura.");
-        if (fieldErrors.Any) return;
-        await Store.AddSubjectAsync(actor, AcademyId, subjectName, default);
-        subjectName = "";
-        await Load();
-        message = "Asignatura añadida.";
-    });
+        error = null;
+        canRetry = false;
+        try { catalog = await Store.CatalogAsync(actor, AcademyId, default); }
+        catch (UnauthorizedAccessException) { catalog = null; error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { canRetry = true; error = "No se pudieron cargar los catálogos."; }
+        finally { loaded = true; }
+    }
 
-    private Task AddService() => Run(async () =>
+    private static IEnumerable<Entry> AllRows(CatalogView view, int kind) => kind switch
     {
-        if (string.IsNullOrWhiteSpace(serviceName)) fieldErrors.Add(nameof(serviceName), "Introduce el nombre del servicio.");
-        if (fieldErrors.Any) return;
-        await Store.AddServiceAsync(actor, AcademyId, serviceName, description, default);
-        serviceName = description = "";
-        await Load();
-        message = "Servicio añadido.";
-    });
+        0 => view.Subjects.Select(row => new Entry(row.Id, row.Name, row.IsActive, row.Version)),
+        1 => view.Services.Select(row => new Entry(row.Id, row.Name, row.IsActive, row.Version, row.Description)),
+        _ => view.Levels.Select(row => new Entry(row.Id, row.Name, row.IsActive, row.Version, Category: row.Category))
+    };
 
-    private Task AddLevel() => Run(async () =>
+    private List<Entry> Rows(CatalogView view, int kind) => AllRows(view, kind)
+        .Where(row => (states[kind] == "all" || row.Active == (states[kind] == "active")) &&
+            (kind != 2 || categoryFilter is null || row.Category == categoryFilter))
+        .OrderBy(row => row.Category).ThenBy(row => row.Name, NaturalNames).ToList();
+
+    private static IComparable NameKey(Entry row) => new NaturalName(row.Name);
+
+    private sealed record NaturalName(string Value) : IComparable
     {
-        if (string.IsNullOrWhiteSpace(levelName)) fieldErrors.Add(nameof(levelName), "Introduce el nombre del nivel.");
-        if (fieldErrors.Any) return;
-        await Store.AddEducationLevelAsync(actor, AcademyId, levelName, newCategory, default);
-        levelName = "";
-        await Load();
-        message = "Nivel añadido.";
-    });
-
-    private static string Status(bool active) => active ? "Activo" : "Inactivo";
+        public int CompareTo(object? other) => other is NaturalName name ? NaturalNames.Compare(Value, name.Value) : 1;
+    }
 
     private static string CategoryLabel(LevelCategory value) => value switch
     {
-        LevelCategory.School => "Escolar",
-        LevelCategory.Language => "Idioma",
-        _ => "Otro"
+        LevelCategory.School => "Escolar", LevelCategory.Language => "Idioma", _ => "Otro"
     };
 
-    private async Task Run(Func<Task> operation)
+    private void Open(int kind, Entry? entry = null)
     {
-        if (busy) return;
-        busy = true;
+        editorKind = kind;
+        editing = entry;
+        name = entry?.Name ?? "";
+        description = entry?.Description ?? "";
+        category = entry?.Category ?? LevelCategory.School;
+        active = entry?.Active ?? true;
+        stale = false;
+        editorError = null;
         fieldErrors.Clear();
-        message = "";
-        try { await operation(); }
-        catch (UnauthorizedAccessException) { catalog = null; message = "Acceso denegado."; }
-        catch (DbUpdateConcurrencyException)
+        editorOpen = true;
+    }
+
+    private void Close() => editorOpen = false;
+
+    private async Task Save()
+    {
+        if (busy || stale) return;
+        editorError = null;
+        fieldErrors.Clear();
+        if (string.IsNullOrWhiteSpace(name))
         {
+            fieldErrors.Add(nameof(name), "Introduce el nombre.");
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            if (editing is { } entry)
+            {
+                var changed = await (editorKind switch
+                {
+                    0 => Store.UpdateSubjectAsync(actor, AcademyId, entry.Id, entry.Version, name, active, default),
+                    1 => Store.UpdateServiceAsync(actor, AcademyId, entry.Id, entry.Version, name, description, active, default),
+                    _ => Store.UpdateEducationLevelAsync(actor, AcademyId, entry.Id, entry.Version, name, category, active, default)
+                });
+                if (changed) Snackbar.Add("Cambios guardados.", Severity.Success);
+            }
+            else
+            {
+                await (editorKind switch
+                {
+                    0 => Store.AddSubjectAsync(actor, AcademyId, name, default),
+                    1 => Store.AddServiceAsync(actor, AcademyId, name, description, default),
+                    _ => Store.AddEducationLevelAsync(actor, AcademyId, name, category, default)
+                });
+                Snackbar.Add(editorKind switch { 0 => "Asignatura añadida.", 1 => "Servicio añadido.", _ => "Nivel añadido." }, Severity.Success);
+            }
+            Close();
             await Load();
-            message = "La entrada ha cambiado. Vuelve a abrirla y revisa los datos.";
         }
-        catch (ArgumentException) { message = "Revisa los datos y comprueba que las fechas de vigencia no se solapen."; }
-        catch (Exception ex) when (ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
-            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        catch (UnauthorizedAccessException) { stale = true; editorError = "Acceso denegado."; }
+        catch (DbUpdateConcurrencyException) { stale = true; editorError = "La entrada ha cambiado. Cierra el diálogo y vuelve a abrirla."; await Load(); }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: "23505" })
         {
-            message = "El valor ya existe o se ha guardado otro cambio al mismo tiempo.";
+            fieldErrors.Add(nameof(name), "Ya existe una entrada con ese nombre.");
         }
+        catch (DbUpdateException) { editorError = "No se pudo guardar la entrada. Vuelve a intentarlo."; }
+        catch (Npgsql.NpgsqlException) { editorError = "No se pudo confirmar el guardado. Cierra el diálogo y revisa el catálogo."; stale = true; await Load(); }
+        catch (ArgumentException) { editorError = "Revisa los datos de la entrada."; }
         finally { busy = false; }
     }
+
+    private static readonly DialogOptions EditorOptions = new()
+    {
+        FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false
+    };
 }
