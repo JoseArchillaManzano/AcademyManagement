@@ -41,4 +41,39 @@ public sealed class SchedulePlannerTests
             Assert.Equal(template.Capacity, row.Capacity);
         });
     }
+
+    [Fact]
+    public async Task OccupancyUsesEffectiveEnrollmentLinksAndEnforcesAcademyAccess()
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var date = scenario.Today.AddDays(10);
+        var end = date.AddDays(7);
+        var slot = await store.AddScheduleAsync(scenario.Owner, scenario.Academy,
+            new(scenario.Group, scenario.Teacher, null, date.DayOfWeek, new(16, 0), new(17, 0), 1, date, end.AddDays(7)), default);
+        var student = new Academy.Domain.Students.Student(scenario.Academy, "Alumno", "Sintético", scenario.Today);
+        await using (var data = scenario.Data())
+        {
+            data.Add(student);
+            await data.SaveChangesAsync();
+        }
+
+        Task<ScheduleOccupancy?> At(DateOnly day) =>
+            store.ScheduleOccupancyAsync(scenario.Owner, scenario.Academy, slot, day, default);
+
+        Assert.Null(await At(date.AddDays(-1)));
+        Assert.True((await At(date))!.CanEnroll);
+        await store.RegisterEnrollmentAsync(scenario.Owner, scenario.Academy, student.Id, scenario.Group, date, end, [slot], default);
+        var full = (await At(date))!;
+        Assert.Equal(1, full.Capacity);
+        Assert.Equal(student.Id, Assert.Single(full.Students).Id);
+        Assert.False(full.CanEnroll);
+        Assert.Empty((await At(end))!.Students);
+        Assert.Null(await At(end.AddDays(7)));
+        Assert.Null(await store.ScheduleOccupancyAsync(scenario.ForeignOwner, scenario.ForeignAcademy, slot, date, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.ScheduleOccupancyAsync(scenario.ForeignOwner, scenario.Academy, slot, date, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.ScheduleOccupancyAsync(scenario.TeacherActor, scenario.Academy, slot, date, default));
+    }
 }

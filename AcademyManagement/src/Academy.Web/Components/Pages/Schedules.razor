@@ -7,6 +7,7 @@
 @using Microsoft.EntityFrameworkCore
 @inject AcademyStore Store
 @inject IJSRuntime JS
+@inject NavigationManager Navigation
 @implements IAsyncDisposable
 
 <PageTitle>Horario semanal</PageTitle>
@@ -135,7 +136,33 @@ else if (message.Length == 0)
                 <dt>Capacidad</dt><dd>@slot.Capacity plazas</dd>
                 <dt>Vigencia</dt><dd>@Vigency(slot)</dd>
             </dl>
+            <section aria-label="Plazas de la franja">
+                <h3>Plazas a fecha de @((reference ?? editorView.Today).ToString("dd/MM/yyyy"))</h3>
+                @if (loadingOccupancy) { <p role="status">Cargando plazas…</p> }
+                else if (occupancyError)
+                {
+                    <p role="alert">No se han podido consultar las plazas.</p>
+                    <button type="button" @onclick="() => SelectSlot(slot)">Reintentar</button>
+                }
+                else if (occupancy is { } seats)
+                {
+                    <p>@Math.Max(0, seats.Capacity - seats.Students.Count) libres · @seats.Students.Count ocupadas de @seats.Capacity</p>
+                    @if (seats.Students.Count == 0) { <p>No hay alumnos matriculados en esta franja.</p> }
+                    else
+                    {
+                        <ul aria-label="Alumnos matriculados">
+                            @foreach (var student in seats.Students) { <li>@student.Name</li> }
+                        </ul>
+                    }
+                    <p>Plazas del horario recurrente. La disponibilidad se comprueba para toda la vigencia al guardar.</p>
+                }
+                else { <p>La franja no está vigente en la fecha de referencia.</p> }
+            </section>
             <div class="schedule-actions">
+                @if (occupancy?.CanEnroll == true)
+                {
+                    <a class="action-link" href="@EnrollmentLink(slot)" data-enhance-nav="false">Matricular en esta franja</a>
+                }
                 <button type="button" @onclick="CloseDialog">Cerrar</button>
                 @if (slot.To == null || slot.To > editorView.Today)
                 {
@@ -254,6 +281,16 @@ else if (message.Length == 0)
     private static IReadOnlyList<DayOfWeek> Days => SchedulePlannerLayout.Weekdays;
 
     [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery] public string? PlannerDate { get; set; }
+    [SupplyParameterFromQuery] public int? PlannerViewIndex { get; set; }
+    [SupplyParameterFromQuery] public int? PlannerDay { get; set; }
+    [SupplyParameterFromQuery] public Guid? PlannerTeacher { get; set; }
+    [SupplyParameterFromQuery] public Guid? PlannerGroup { get; set; }
+    [SupplyParameterFromQuery] public string? PlannerRoom { get; set; }
+    [SupplyParameterFromQuery] public bool PlannerAllDates { get; set; }
+    [SupplyParameterFromQuery] public bool PlannerWeekend { get; set; }
+    [SupplyParameterFromQuery] public Guid? PlannerSlot { get; set; }
+    [SupplyParameterFromQuery] public bool EnrollmentSaved { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
 
     private readonly FieldErrors fieldErrors = new();
@@ -269,6 +306,9 @@ else if (message.Length == 0)
     private IJSObjectReference? module;
     private bool showDialog, busy, editing;
     private ScheduleRow? detail;
+    private ScheduleOccupancy? occupancy;
+    private bool loadingOccupancy, occupancyError;
+    private int occupancyRequest;
     private string actor = "", message = "", editorMessage = "";
     private Guid? group, teacher, room;
     private DayOfWeek day;
@@ -293,7 +333,17 @@ else if (message.Length == 0)
         try
         {
             await Load();
-            reference = overview?.Today;
+            reference = DateOnly.TryParseExact(PlannerDate, "yyyy-MM-dd", out var date) ? date : overview?.Today;
+            activeView = PlannerViewIndex is >= 0 and <= 3 ? (PlannerView)PlannerViewIndex.Value : PlannerView.Week;
+            shownDay = PlannerDay is >= 0 and <= 6 ? (DayOfWeek)PlannerDay.Value : DayOfWeek.Monday;
+            teacherFilter = PlannerTeacher;
+            groupFilter = PlannerGroup;
+            roomFilter = PlannerRoom;
+            allDates = PlannerAllDates;
+            weekend = PlannerWeekend;
+            if (EnrollmentSaved) message = "Matrícula guardada.";
+            if (overview?.Schedules.FirstOrDefault(row => row.Id == PlannerSlot) is { } slot)
+                await SelectSlot(slot);
         }
         catch (UnauthorizedAccessException) { message = "Acceso denegado."; }
     }
@@ -379,12 +429,43 @@ else if (message.Length == 0)
         showDialog = true;
     }
 
-    private void SelectSlot(ScheduleRow row)
+    private string EnrollmentLink(ScheduleRow row)
+    {
+        var date = (reference ?? overview!.Today).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var planner = Navigation.GetUriWithQueryParameters($"/academy/{AcademyId}/schedules",
+            new Dictionary<string, object?>
+            {
+                ["plannerDate"] = date, ["plannerViewIndex"] = (int)activeView, ["plannerDay"] = (int)shownDay,
+                ["plannerTeacher"] = teacherFilter, ["plannerGroup"] = groupFilter, ["plannerRoom"] = roomFilter,
+                ["plannerAllDates"] = allDates, ["plannerWeekend"] = weekend, ["plannerSlot"] = row.Id
+            });
+        return Navigation.GetUriWithQueryParameters($"/academy/{AcademyId}/enrollments/new",
+            new Dictionary<string, object?> { ["schedule"] = row.Id, ["scheduleDate"] = date, ["planner"] = planner });
+    }
+
+    private async Task SelectSlot(ScheduleRow row)
     {
         ResetEditor();
         detail = row;
         editing = false;
         showDialog = true;
+        occupancy = null;
+        loadingOccupancy = true;
+        occupancyError = false;
+        var request = ++occupancyRequest;
+        try
+        {
+            var result = await Store.ScheduleOccupancyAsync(actor, AcademyId, row.Id, reference ?? overview!.Today, default);
+            if (request == occupancyRequest) occupancy = result;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or Npgsql.NpgsqlException)
+        {
+            if (request == occupancyRequest) occupancyError = true;
+        }
+        finally
+        {
+            if (request == occupancyRequest) loadingOccupancy = false;
+        }
     }
 
     private void Edit(ScheduleRow row, DateOnly today)

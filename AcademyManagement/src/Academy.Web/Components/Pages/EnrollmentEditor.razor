@@ -15,7 +15,7 @@
 <MudPopoverProvider />
 <ViewHeading Title="@Title">
     <a class="view-back" href="@ReturnPath" data-enhance-nav="false" @onclick="Cancel" @onclick:preventDefault>
-        @(FromStudentProfile ? "Volver a la ficha" : "Volver a matrículas")
+        @(FromPlanner ? "Volver al horario semanal" : FromStudentProfile ? "Volver a la ficha" : "Volver a matrículas")
     </a>
 </ViewHeading>
 
@@ -192,12 +192,18 @@ else if (error is null)
     [Parameter] public Guid? EnrollmentId { get; set; }
     [SupplyParameterFromQuery(Name = "student")] public Guid? StudentContext { get; set; }
     [SupplyParameterFromQuery] public bool FromProfile { get; set; }
+    [SupplyParameterFromQuery] public Guid? Schedule { get; set; }
+    [SupplyParameterFromQuery] public string? ScheduleDate { get; set; }
+    [SupplyParameterFromQuery] public string? Planner { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
 
     private string Root => $"/academy/{AcademyId}/enrollments";
     private string Title => EnrollmentId is null ? "Nueva matrícula" : "Editar matrícula";
     private bool FromStudentProfile => FromProfile && context is not null && EnrollmentId is null;
-    private string ReturnPath => FromStudentProfile ? $"/academy/{AcademyId}/students/{context!.Id}"
+    private bool FromPlanner => EnrollmentId is null && Schedule.HasValue &&
+        Planner?.StartsWith($"/academy/{AcademyId}/schedules?", StringComparison.Ordinal) == true &&
+        !Planner.Contains('#');
+    private string ReturnPath => FromPlanner ? Planner! : FromStudentProfile ? $"/academy/{AcademyId}/students/{context!.Id}"
         : $"{Root}?resume=true{(context is { } learner ? $"&student={learner.Id}" : "")}";
     private EnrollmentSlot[] GroupSlots => overview?.Slots.Where(slot => slot.GroupId == group).ToArray() ?? [];
 
@@ -257,6 +263,19 @@ else if (error is null)
                 group = entry.GroupId;
                 from = entry.From > view.Today ? entry.From : view.Today.AddDays(1);
                 selectedSlots.UnionWith(entry.Slots.Where(slot => slot.From <= from && (slot.To == null || slot.To > from)).Select(slot => slot.Id));
+            }
+            if (FromPlanner)
+            {
+                var slot = view.Slots.FirstOrDefault(row => row.Id == Schedule);
+                if (slot is null || !DateOnly.TryParseExact(ScheduleDate, "yyyy-MM-dd", out var date) ||
+                    date < view.Today || date < slot.From || date >= slot.To)
+                {
+                    error = "La franja no está disponible para matricular en esa fecha. Vuelve al horario y comprueba su vigencia.";
+                    return;
+                }
+                group = slot.GroupId;
+                from = date;
+                selectedSlots.Add(slot.Id);
             }
             overview = view;
         }
@@ -396,7 +415,7 @@ else if (error is null)
             else return;
 
             dirty = false;
-            Navigation.NavigateTo(FromStudentProfile ? $"{ReturnPath}?enrollmentSaved=true" : $"{ReturnPath}&saved={saved}", forceLoad: true);
+            Navigation.NavigateTo(FromPlanner ? $"{ReturnPath}&enrollmentSaved=true" : FromStudentProfile ? $"{ReturnPath}?enrollmentSaved=true" : $"{ReturnPath}&saved={saved}", forceLoad: true);
         }
         catch (RecoveryReviewRequiredException ex)
         {

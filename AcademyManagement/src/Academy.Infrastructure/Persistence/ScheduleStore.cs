@@ -8,6 +8,7 @@ public sealed record ScheduleInput(Guid GroupId, Guid TeacherId, Guid? RoomId, D
     TimeOnly End, int Capacity, DateOnly From, DateOnly? To);
 public sealed record ScheduleRow(Guid Id, string Group, string Teacher, string? Room, DayOfWeek Day, TimeOnly Start,
     TimeOnly End, int Capacity, DateOnly From, DateOnly? To, Guid GroupId, Guid TeacherId, Guid? RoomId, uint Version);
+public sealed record ScheduleOccupancy(int Capacity, List<GroupOption> Students, bool CanEnroll);
 public sealed record SchedulesView(List<ScheduleRow> Schedules, List<GroupOption> Groups, List<GroupOption> Teachers,
     List<ClassroomRow> Rooms, DateOnly Today);
 
@@ -32,6 +33,27 @@ public sealed partial class AcademyStore
                 .Select(x => new ClassroomRow(x.Id, x.Name, x.Capacity, x.IsActive, EF.Property<uint>(x, "Version"))).ToListAsync(token);
             var now = await AcademyLocalTimeAsync(db, token);
             return new SchedulesView(schedules, groups, teachers, rooms, DateOnly.FromDateTime(now));
+        }, token);
+
+    public Task<ScheduleOccupancy?> ScheduleOccupancyAsync(string actor, Guid academy, Guid id, DateOnly date, CancellationToken token) =>
+        WithTenantAccessAsync<ScheduleOccupancy?>(actor, academy, ManageSchedules, false, async (directory, db) =>
+        {
+            var slot = await db.Set<ClassSchedule>().Where(x => x.Id == id && x.ValidFrom <= date &&
+                    (x.ValidTo == null || x.ValidTo > date))
+                .Select(x => new { x.Capacity, ActiveGroup = x.Group.IsActive }).SingleOrDefaultAsync(token);
+            if (slot is null) return null;
+
+            var students = await db.Set<EnrollmentSchedule>()
+                .Where(x => x.ClassScheduleId == id && x.ValidFrom <= date && (x.ValidTo == null || x.ValidTo > date) &&
+                    !x.Enrollment.IsCancelled && x.Enrollment.StartDate <= date &&
+                    (x.Enrollment.EndDate == null || x.Enrollment.EndDate > date))
+                .Select(x => new { x.Enrollment.StudentId, x.Enrollment.Student.FirstName, x.Enrollment.Student.LastName })
+                .Distinct().OrderBy(x => x.LastName).ThenBy(x => x.FirstName).ThenBy(x => x.StudentId)
+                .Select(x => new GroupOption(x.StudentId, x.FirstName + " " + x.LastName)).ToListAsync(token);
+            var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+            var canEnroll = slot.ActiveGroup && date >= today && students.Count < slot.Capacity &&
+                await HasAccess(directory, actor, academy, ManageEnrollments, token);
+            return new ScheduleOccupancy(slot.Capacity, students, canEnroll);
         }, token);
 
     public async Task<Guid> AddScheduleAsync(string actor, Guid academy, ScheduleInput input, CancellationToken token) =>

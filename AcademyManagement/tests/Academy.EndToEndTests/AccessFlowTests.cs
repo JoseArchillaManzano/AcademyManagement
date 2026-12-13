@@ -479,17 +479,37 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Tarifa personalizada guardada.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a matrículas" }).ClickAsync();
             await Assertions.Expect(enrollmentSearch).ToHaveValueAsync("actualizado");
-            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Nueva matrícula", Exact = true }).ClickAsync();
+            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Grupos y aulas" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Horario semanal" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Listado", Exact = true }).ClickAsync();
+            var plannerDate = effectiveDate.AddDays(7).ToString("yyyy-MM-dd");
+            var plannerGroup = page.GetByLabel("Filtrar por grupo");
+            var selectedGroup = Assert.Single(await plannerGroup.SelectOptionAsync(new SelectOptionValue { Label = "Grupo actualizado" }));
+            await page.GetByLabel("Fecha de referencia").FillAsync(plannerDate);
+            var plannedRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Lunes 17:00–18:00" });
+            await plannedRow.GetByRole(AriaRole.Button, new() { Name = "Ver detalles de Grupo actualizado", Exact = false }).ClickAsync();
+            var slotDialog = page.GetByRole(AriaRole.Dialog);
+            await slotDialog.GetByText("10 libres · 0 ocupadas de 10").WaitForAsync();
+            await slotDialog.GetByText("No hay alumnos matriculados en esta franja.").WaitForAsync();
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                var bounds = (await slotDialog.BoundingBoxAsync())!;
+                Assert.True(bounds.X >= 0 && bounds.X + bounds.Width <= width + 1);
+            }
+            var enrollHere = slotDialog.GetByRole(AriaRole.Link, new() { Name = "Matricular en esta franja" });
+            await enrollHere.ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver al horario semanal" }).ClickAsync();
+            await enrollHere.ClickAsync();
             var learner = page.GetByLabel("Alumno", new() { Exact = true });
             await learner.FillAsync("LUIS PRU");
             await page.GetByRole(AriaRole.Option, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await Assertions.Expect(learner).ToHaveValueAsync("Luis Prueba");
             var learnerOutline = page.Locator(".enrollment-fields .mud-input-outlined-border");
             Assert.Equal("rgba(0, 0, 0, 0)", await learnerOutline.EvaluateAsync<string>("outline => getComputedStyle(outline).backgroundColor"));
-            await page.GetByLabel("Grupo", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Grupo actualizado" });
-            await page.GetByLabel("Fecha de inicio").FillAsync(effectiveDate.AddDays(7).ToString("yyyy-MM-dd"));
-            await page.GetByLabel("lunes 17:00–18:00", new() { Exact = false }).CheckAsync();
+            Assert.Equal("Grupo actualizado", await page.GetByLabel("Grupo", new() { Exact = true }).Locator("option:checked").InnerTextAsync());
+            await Assertions.Expect(page.GetByLabel("Fecha de inicio")).ToHaveValueAsync(plannerDate);
+            await Assertions.Expect(page.GetByLabel("lunes 17:00–18:00", new() { Exact = false })).ToBeCheckedAsync();
             var enrollmentScreenshots = Environment.GetEnvironmentVariable("ACADEMY_ENROLLMENT_SCREENSHOTS");
             foreach (var width in new[] { 390, 768, 1024, 1440 })
             {
@@ -500,7 +520,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             }
             await page.GetByRole(AriaRole.Button, new() { Name = "Revisar matrícula" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Matricular alumno" }).ClickAsync();
-            await page.GetByText("Matrícula guardada.", new() { Exact = true }).WaitForAsync();
+            await slotDialog.GetByText("9 libres · 1 ocupadas de 10").WaitForAsync();
+            await slotDialog.GetByText("Luis Prueba").WaitForAsync();
+            await slotDialog.GetByRole(AriaRole.Button, new() { Name = "Cerrar", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Fecha de referencia")).ToHaveValueAsync(plannerDate);
+            await Assertions.Expect(plannerGroup).ToHaveValueAsync(selectedGroup);
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Listado", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nuevas franjas", Exact = true }).ClickAsync();
             await page.GetByText("Las franjas siguen igual.", new() { Exact = true }).WaitForAsync();
