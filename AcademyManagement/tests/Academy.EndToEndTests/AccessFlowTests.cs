@@ -453,30 +453,60 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Heading, new() { Name = "Historial de asistencia" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba", Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a alumnos" }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
-            await page.GetByLabel("Alumno", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Luis Prueba" });
+            await page.GetByRole(AriaRole.Link, new() { Name = "Nueva matrícula", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Nueva matrícula", Exact = true }).WaitForAsync();
+            await page.GetByText("Luis Prueba", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Revisar matrícula" }).ClickAsync();
+            await page.GetByText("Selecciona un grupo.", new() { Exact = true }).WaitForAsync();
             await page.GetByLabel("Grupo", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Grupo actualizado" });
             await page.GetByLabel("Fecha de inicio").FillAsync("2026-09-07");
             await page.GetByLabel("Fecha de fin (exclusiva, opcional)").FillAsync("2026-10-01");
             await page.GetByLabel("lunes 16:00–17:00", new() { Exact = false }).CheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Revisar matrícula" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Revisar matrícula" }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Matricular alumno" }).ClickAsync();
             await page.GetByText("Matrícula guardada.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Navigation, new() { Name = "Consultas del alumno" })
+                .GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Matrículas de Luis Prueba" }).WaitForAsync();
+            var enrollmentSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno o grupo" });
+            await enrollmentSearch.FillAsync("actualizado");
             await page.GetByRole(AriaRole.Link, new() { Name = "Tarifa personalizada" }).ClickAsync();
             await page.GetByLabel("Importe personalizado por hora").FillAsync("9,50");
             await page.GetByLabel("Motivo de la tarifa").FillAsync("Acuerdo de prueba");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa personalizada" }).ClickAsync();
             await page.GetByText("Tarifa personalizada guardada.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a matrículas" }).ClickAsync();
-            await page.GetByLabel("Alumno", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Luis Prueba" });
+            await Assertions.Expect(enrollmentSearch).ToHaveValueAsync("actualizado");
+            await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Nueva matrícula", Exact = true }).ClickAsync();
+            var learner = page.GetByLabel("Alumno", new() { Exact = true });
+            await learner.FillAsync("LUIS PRU");
+            await page.GetByRole(AriaRole.Option, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
+            await Assertions.Expect(learner).ToHaveValueAsync("Luis Prueba");
+            var learnerOutline = page.Locator(".enrollment-fields .mud-input-outlined-border");
+            Assert.Equal("rgba(0, 0, 0, 0)", await learnerOutline.EvaluateAsync<string>("outline => getComputedStyle(outline).backgroundColor"));
             await page.GetByLabel("Grupo", new() { Exact = true }).SelectOptionAsync(new SelectOptionValue { Label = "Grupo actualizado" });
             await page.GetByLabel("Fecha de inicio").FillAsync(effectiveDate.AddDays(7).ToString("yyyy-MM-dd"));
             await page.GetByLabel("lunes 17:00–18:00", new() { Exact = false }).CheckAsync();
+            var enrollmentScreenshots = Environment.GetEnvironmentVariable("ACADEMY_ENROLLMENT_SCREENSHOTS");
+            foreach (var width in new[] { 390, 768, 1024, 1440 })
+            {
+                await page.SetViewportSizeAsync(width, 900);
+                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+                if (enrollmentScreenshots is not null)
+                    await page.ScreenshotAsync(new() { Path = Path.Combine(enrollmentScreenshots, $"matricula-{width}.png"), FullPage = true });
+            }
+            await page.GetByRole(AriaRole.Button, new() { Name = "Revisar matrícula" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Matricular alumno" }).ClickAsync();
             await page.GetByText("Matrícula guardada.", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Button, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nuevas franjas", Exact = true }).ClickAsync();
+            await page.GetByText("Las franjas siguen igual.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Cerrar matrícula", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Revisar cierre" }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar cierre de matrícula" }).ClickAsync();
             await page.GetByText("Matrícula anulada.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();

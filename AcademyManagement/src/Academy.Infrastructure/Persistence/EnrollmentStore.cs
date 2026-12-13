@@ -6,7 +6,7 @@ namespace Academy.Infrastructure.Persistence;
 
 public sealed record EnrollmentSlot(Guid Id, Guid GroupId, DayOfWeek Day, TimeOnly Start, TimeOnly End,
     DateOnly From, DateOnly? To);
-public sealed record EnrollmentRow(string Student, string Group, DateOnly From, DateOnly? To, List<EnrollmentSlot> Slots, Guid Id, Guid GroupId, uint Version, bool Cancelled);
+public sealed record EnrollmentRow(string Student, string Group, DateOnly From, DateOnly? To, List<EnrollmentSlot> Slots, Guid Id, Guid GroupId, uint Version, bool Cancelled, Guid StudentId);
 public sealed record EnrollmentsView(List<GroupOption> Students, List<GroupOption> Groups, List<EnrollmentSlot> Slots,
     List<EnrollmentRow> Enrollments, DateOnly Today);
 
@@ -30,7 +30,7 @@ public sealed partial class AcademyStore
                     x.StartDate, x.EndDate, db.Set<EnrollmentSchedule>().Where(l => l.EnrollmentId == x.Id)
                         .OrderBy(l => l.Schedule.DayOfWeek).ThenBy(l => l.Schedule.StartTime)
                         .Select(l => new EnrollmentSlot(l.ClassScheduleId, l.ClassGroupId, l.Schedule.DayOfWeek,
-                            l.Schedule.StartTime, l.Schedule.EndTime, l.ValidFrom, l.ValidTo)).ToList(), x.Id, x.ClassGroupId, EF.Property<uint>(x, "Version"), x.IsCancelled)).ToListAsync(token);
+                            l.Schedule.StartTime, l.Schedule.EndTime, l.ValidFrom, l.ValidTo)).ToList(), x.Id, x.ClassGroupId, EF.Property<uint>(x, "Version"), x.IsCancelled, x.StudentId)).ToListAsync(token);
             return new EnrollmentsView(students, groups, slots, rows, DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)));
         }, token);
 
