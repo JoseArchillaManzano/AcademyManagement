@@ -166,3 +166,11 @@ El recorrido de Edge cubre la búsqueda parcial con tildes equivalentes, el esta
 La compilación Release terminó sin errores ni avisos. Pasaron 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador.
 
 Quedan para la revisión manual el lector de pantalla y el zoom. El listado de sesiones y el historial conservan el periodo en los recorridos de vuelta. Las búsquedas de texto y la página del listado se reinician al navegar entre pantallas.
+
+## Catálogos en el Design System
+
+El recorrido de Edge cubre las pestañas de asignaturas y servicios, alta en diálogo, validación de nombre, vuelta desde Tarifas, importe vigente, búsqueda tolerante a tildes y desactivación desde el diálogo de edición. Comprueba el acceso de solo lectura al historial de tarifas del servicio desactivado. La regresión de integración cubre el aislamiento, el rechazo de una versión obsoleta y la conservación de asociaciones tras desactivar entradas.
+
+Release compiló sin errores ni avisos. Pasaron 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador.
+
+Quedan para la revisión manual los niveles con varias categorías, la paginación con catálogos grandes, el lector de pantalla y el zoom.
