@@ -56,13 +56,14 @@ public sealed partial class AcademyStore
             async db =>
             {
                 var period = MonthRange(month).From;
-                var current = MonthRange(DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token))).From;
+                var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+                var historical = period < MonthRange(today).From;
                 var result = await SynchronizeSessionsCoreAsync(db, academy, month, reconcile, actor, token, ownerReview);
-                if ((reconcile ? period >= current : period < current) &&
-                    await db.Set<AgendaReconciliation>().AnyAsync(x => x.Month == period, token))
+                var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x => x.Month == period, token);
+                if (item is not null && (reconcile ? !historical : historical || item.Issue == "missing"))
                 {
-                    if (period < current) await RequireOpenFinancialPeriodAsync(db, period, token);
-                    await db.Set<AgendaReconciliation>().Where(x => x.Month == period).ExecuteDeleteAsync(token);
+                    if (historical) await RequireOpenFinancialPeriodAsync(db, period, token);
+                    await FinishAgendaPeriodAsync(db, item, today, historical, token);
                 }
                 return result;
             }, token);

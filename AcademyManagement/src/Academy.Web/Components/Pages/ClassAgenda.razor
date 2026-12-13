@@ -30,7 +30,7 @@
     @if (updates.Count > 0)
     {
         <MudAlert Severity="Severity.Warning" role="status">
-            <strong>Hay cambios pendientes de aplicar en la agenda.</strong>
+            <strong>Hay cambios o revisiones pendientes en la agenda.</strong>
             @if (!AutomationEnabled)
             {
                 <p>La actualización automática está desactivada para esta academia. Puedes actualizar las clases en Mantenimiento avanzado.</p>
@@ -44,9 +44,23 @@
                         @if (update.Issue == "settlement") { <a href="@($"{Root}/settlements")">Revisar liquidaciones</a> }
                         @if (update.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={update.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> }
                         @if (update.Issue == "closed") { <a href="@($"{Root}/closing")">Consultar cierre mensual</a> }
+                        @if (update.Issue == "historical-finance")
+                        {
+                            <a href="@($"{Root}/billing/preview?month={update.Month:yyyy-MM-dd}")">Revisar facturación</a>
+                            <a href="@($"{Root}/closing")">Consultar cierre mensual</a>
+                            <button type="button" disabled="@busy" @onclick="() => CompleteHistoricReview(update.Month)">Comprobar obligaciones</button>
+                        }
+                        @if (update.RosterReview && update.Issue != "roster")
+                        {
+                            <div>@UpdateMessage("roster")</div>
+                        }
                     </li>
                 }
             </ul>
+            @if (historicReviewMessage is not null)
+            {
+                <p role="status">@historicReviewMessage</p>
+            }
             <button type="button" disabled="@busy" @onclick="Load">Comprobar actualización</button>
         </MudAlert>
     }
@@ -305,6 +319,7 @@
         { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     private List<CalendarClosure> closures = [];
     private List<AgendaUpdate> updates = [];
+    private string? historicReviewMessage;
     private SessionRow? detail;
     private SessionCancellationImpact? cancellation;
     private string? cancellationError;
@@ -503,10 +518,34 @@
         finally { cancellationBusy = false; }
     }
 
+    private async Task CompleteHistoricReview(DateOnly month)
+    {
+        if (busy) return;
+        busy = true;
+        historicReviewMessage = null;
+        try
+        {
+            if (await Store.CompleteHistoricAgendaReviewAsync(actor, AcademyId, month, default))
+            {
+                updates = await Store.AgendaUpdatesAsync(actor, AcademyId, default);
+                Snackbar.Add("Revisión económica comprobada.", Severity.Success);
+            }
+            else historicReviewMessage = "El periodo aún tiene obligaciones pendientes. Consulta las incidencias del cierre mensual.";
+        }
+        catch (UnauthorizedAccessException) { historicReviewMessage = "No tienes permiso para revisar este periodo."; }
+        catch (FinancialPeriodClosedException ex) { historicReviewMessage = ex.Message; }
+        catch (DbUpdateConcurrencyException) { historicReviewMessage = "El periodo cambió durante la comprobación. Vuelve a intentarlo."; }
+        catch (Npgsql.NpgsqlException) { historicReviewMessage = "No se pudo comprobar el periodo. Vuelve a intentarlo."; }
+        finally { busy = false; }
+    }
+
     private static string UpdateMessage(string? issue) => issue switch
     {
         "closed" => "Periodo cerrado. Consulta el cierre económico antes de aplicar cambios.",
-        "review" => "El propietario debe revisar el histórico antes de actualizarlo.",
+        "review" => "Revisa y genera las sesiones pendientes del periodo.",
+        "historical-finance" => "Sesiones revisadas. Quedan por comprobar las obligaciones económicas.",
+        "roster" => "Hay cambios de matrícula que no pudieron aplicarse a las listas. Revisa las clases del periodo.",
+        "missing" => "Faltan clases por generar. Revisa la generación del periodo.",
         "recovery" => "Revisa las recuperaciones pendientes o afectadas antes de actualizar las clases.",
         "billing" => "Hay cuotas emitidas afectadas. Revisa el efecto económico antes de actualizar las clases.",
         "settlement" => "Revisa la liquidación aprobada antes de actualizar las clases.",

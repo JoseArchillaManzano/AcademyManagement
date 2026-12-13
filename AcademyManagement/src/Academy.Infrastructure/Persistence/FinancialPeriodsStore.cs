@@ -81,6 +81,9 @@ public sealed partial class AcademyStore
             {
                 if ((await ReviewFinancialIssuesAsync(db, month, end, today, token)).BlocksClosing)
                     throw new FinancialPeriodValidationException("Resuelve las incidencias bloqueantes antes de cerrar el periodo.");
+                var agenda = db.Set<AgendaReconciliation>().Where(x => x.Month == month && x.Issue == "historical-finance");
+                await agenda.Where(x => x.RosterSessionIds.Length == 0).ExecuteDeleteAsync(token);
+                await agenda.Where(x => x.RosterSessionIds.Length > 0).ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Issue, "roster"), token);
                 snapshot = JsonSerializer.Serialize(await ReadClosingSnapshotAsync(db, month, end, today, token));
                 number++;
             }

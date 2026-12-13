@@ -65,6 +65,7 @@ public sealed partial class AcademyStore
             await AddGroupAuditAsync(db, actor, enrollment.Id, "enrollment.created", token);
             await QueueAgendaRangeAsync(db, from, to, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, from, to, token);
             return enrollment.Id;
         }, token);
 
@@ -104,6 +105,7 @@ public sealed partial class AcademyStore
             await AddGroupAuditAsync(db, actor, id, "enrollment.schedule_changed", token);
             await QueueAgendaRangeAsync(db, effective, enrollment.EndDate, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, effective, enrollment.EndDate, token);
             return true;
         }, token);
 
@@ -128,6 +130,7 @@ public sealed partial class AcademyStore
             }
             await QueueAgendaRangeAsync(db, effective, previousEnd, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, effective, previousEnd, token);
             return true;
         }, token);
 

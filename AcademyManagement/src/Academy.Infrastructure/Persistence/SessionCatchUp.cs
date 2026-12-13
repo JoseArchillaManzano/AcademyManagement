@@ -49,9 +49,10 @@ public sealed partial class AcademyStore
             {
                 await WithTenantAccessAsync(actor, academy, ManageSchedules, true, db =>
                     db.Database.ExecuteSqlInterpolatedAsync($"""
-                        INSERT INTO "AgendaReconciliation" ("AcademyId", "Month", "Revision", "Issue")
-                        VALUES ({academy}, {month}, {Guid.NewGuid()}, {issue})
-                        ON CONFLICT ("AcademyId", "Month") DO NOTHING
+                        INSERT INTO "AgendaReconciliation" ("AcademyId", "Month", "Revision", "Issue", "RosterSessionIds")
+                        VALUES ({academy}, {month}, {Guid.NewGuid()}, {issue}, ARRAY[]::uuid[])
+                        ON CONFLICT ("AcademyId", "Month") DO UPDATE SET "Issue" = EXCLUDED."Issue"
+                        WHERE "AgendaReconciliation"."Issue" IS NULL OR "AgendaReconciliation"."Issue" = 'transient'
                         """, token), token);
             }
         }
@@ -65,8 +66,8 @@ public sealed partial class AcademyStore
             if (automatic) await RequireAutomaticAgendaPeriodAsync(db, month, token);
             var generated = await SynchronizeSessionsCoreAsync(db, academy, month, false, actor, token);
             var reconciled = await SynchronizeSessionsCoreAsync(db, academy, month, true, actor, token, automatic: automatic);
-            if (!automatic)
-                await db.Set<AgendaReconciliation>().Where(x => x.Month == month).ExecuteDeleteAsync(token);
+            if (!automatic && await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x => x.Month == month, token) is { } item)
+                await FinishAgendaPeriodAsync(db, item, DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)), historical: false, token);
             return reconciled with
             {
                 Sessions = generated.Sessions + reconciled.Sessions,

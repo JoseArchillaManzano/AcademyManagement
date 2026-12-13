@@ -169,8 +169,21 @@ public sealed class SchedulePlannerTests
         await Assert.ThrowsAsync<AcademyStore.AgendaManualReviewException>(() =>
             store.GenerateMonthlyDraftsAsync(scenario.Owner, scenario.Academy, day, default, automatic: true));
 
+        var checkpoint = await store.CurrentSessionMonthAsync(scenario.Owner, scenario.Academy, default);
+        await store.CatchUpSessionsAsync(scenario.Owner, scenario.Academy, checkpoint, default, automatic: true);
+        Assert.Equal("review", Assert.Single(await store.AgendaUpdatesAsync(scenario.Owner, scenario.Academy, default)).Issue);
+
         await store.GenerateSessionsAsync(scenario.Owner, scenario.Academy, day, default);
         Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, day, default)).Sessions);
+        Assert.Equal("historical-finance", Assert.Single(await store.AgendaUpdatesAsync(scenario.Owner, scenario.Academy, default)).Issue);
+        Assert.False(await store.CompleteHistoricAgendaReviewAsync(scenario.Owner, scenario.Academy, day, default));
+        Assert.False(await store.CompleteHistoricAgendaReviewAsync(scenario.Owner, scenario.Academy, day, default));
+
+        await store.GenerateTeacherSettlementDraftsAsync(scenario.Owner, scenario.Academy, day, default);
+        var settlement = Assert.Single((await store.TeacherSettlementsAsync(scenario.Owner, scenario.Academy, day, default)).Rows);
+        var details = await store.TeacherSettlementAsync(scenario.Owner, scenario.Academy, settlement.Id, default);
+        await store.ApproveTeacherSettlementAsync(scenario.Owner, scenario.Academy, settlement.Id, details.Version, Guid.NewGuid(), default);
+        Assert.True(await store.CompleteHistoricAgendaReviewAsync(scenario.Owner, scenario.Academy, day, default));
         Assert.Empty(await store.AgendaUpdatesAsync(scenario.Owner, scenario.Academy, default));
     }
 
