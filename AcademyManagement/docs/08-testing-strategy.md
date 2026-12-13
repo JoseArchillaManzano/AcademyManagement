@@ -182,3 +182,13 @@ El recorrido de navegador consulta una clase guardada en la fecha elegida, abre 
 Release compiló sin errores ni avisos. La regresión completa pasó 64 pruebas con PostgreSQL 16 temporal y Edge, incluidas 42 de integración y cinco de navegador. Tras compactar los indicadores en móvil, se volvieron a comprobar los cuatro tamaños y a capturar Día y Listado.
 
 Los filtros estructurados forman parte de la vuelta desde Pasar lista. El texto de búsqueda y la página de la tabla se reinician al navegar. Quedan pendientes la revisión manual con lector de pantalla y zoom.
+
+## Agenda de clases, Semana, Mes y Festivos
+
+El recorrido de navegador registra un festivo en diálogo, consulta su marca en el mes, abre Día desde la celda, anula el festivo y comprueba su historial. Con sesiones guardadas abre el detalle desde la cuadrícula semanal y regresa a la misma semana después de consultar la asistencia. Las capturas incluyen Semana en escritorio, Mes en escritorio y móvil y el historial de festivos en móvil.
+
+La prueba de integración prepara una semana entre dos meses. Comprueba que estén ambas sesiones, que la reconciliación de un cierre conserve la identidad de la sesión y la deje cancelada y no facturable, y que la anulación mantenga el cierre en el historial y permita recuperar la clase futura al reconciliar. La consulta de cierres rechaza al propietario de otra academia. Se mantienen los bloqueos existentes por recuperaciones y liquidaciones aprobadas.
+
+Release compiló sin errores ni avisos. Pasaron 65 pruebas con PostgreSQL 16 temporal y Edge, incluidas 43 de integración y cinco de navegador. La ejecución final amplió el límite de conexiones de la instancia temporal tras detectar que el recorrido general agotaba el límite anterior.
+
+Quedan pendientes el zoom y el lector de pantalla en revisión manual.
