@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Academy.Infrastructure.Persistence;
 
 public sealed record SessionRow(Guid Id, DateOnly Date, DateTime LocalStart, DateTime LocalEnd, string Group, string Teacher,
-    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId);
+    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId, string? CancellationReason);
 public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions, DateOnly Today);
 public sealed record SessionGeneration(int Sessions, int Participants, int Updated = 0, int Withdrawn = 0, int ParticipantsRemoved = 0);
 
@@ -36,12 +36,12 @@ public sealed partial class AcademyStore
                     Pending = db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.IsActive &&
                         !p.ReleasedForRecovery && db.Set<AttendanceMark>().Where(m => m.ParticipantId == p.Id)
                             .OrderByDescending(m => m.Revision).Select(m => m.Status).FirstOrDefault() == AttendanceStatus.Unrecorded),
-                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId
+                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason
                 }).ToListAsync(token);
             return new SessionMonth(month, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
                 TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(x.EndsAt, zone),
                 x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.StartsAt <= now, x.EndsAt <= now,
-                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId)).ToList(), today);
+                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason)).ToList(), today);
         }, token);
 
     public Task<SessionGeneration> GenerateSessionsAsync(string actor, Guid academy, DateOnly month, CancellationToken token) =>
@@ -112,7 +112,7 @@ public sealed partial class AcademyStore
             {
                 expected.Add((schedule.Id, day));
                 var found = existing.TryGetValue((schedule.Id, day), out var session);
-                if (found && (!reconcile || session!.StartsAt <= now)) continue;
+                if (found && (!reconcile || session!.CancelledAt != null || session.StartsAt <= now)) continue;
                 if (reconcile && day == today && schedule.StartTime <= TimeOnly.FromDateTime(localNow)) continue;
 
                 var starts = ToSessionUtc(day, schedule.StartTime, zone);
@@ -178,7 +178,7 @@ public sealed partial class AcademyStore
         {
             foreach (var (key, session) in existing)
             {
-                if (expected.Contains(key) || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
+                if (expected.Contains(key) || session.CancelledAt != null || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
                 if (approvedIds.Contains(session.Id)) throw ApprovedSessionChange();
                 if (issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
                 if (currentParticipants[session.Id].Any(p => p.EnrollmentId == null && p.IsActive))

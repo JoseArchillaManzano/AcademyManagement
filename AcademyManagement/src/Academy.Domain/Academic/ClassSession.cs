@@ -21,6 +21,9 @@ public sealed class ClassSession
     public ClassSessionStatus Status { get; set; }
     public bool IsBillable { get; set; }
     public bool? IsTeacherPayable { get; set; }
+    public string? CancellationReason { get; set; }
+    public string? CancelledBy { get; set; }
+    public DateTimeOffset? CancelledAt { get; set; }
     public ClassGroup Group { get; set; } = null!;
     public Teacher Teacher { get; set; } = null!;
     public Classroom? Classroom { get; set; }

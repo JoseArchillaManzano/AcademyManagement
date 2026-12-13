@@ -273,6 +273,16 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<Guid>("AcademyId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledBy")
+                        .HasColumnType("text");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("integer");
 
@@ -310,6 +320,8 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CancelledBy");
 
                     b.HasIndex("AcademyId", "ClassroomId");
 
@@ -2340,6 +2352,11 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
 
             modelBuilder.Entity("Academy.Domain.Academic.ClassSession", b =>
                 {
+                    b.HasOne("Academy.Infrastructure.Persistence.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CancelledBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Academy.Domain.Academic.ClassGroup", "Group")
                         .WithMany()
                         .HasForeignKey("AcademyId", "ClassGroupId")

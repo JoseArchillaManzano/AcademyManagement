@@ -234,6 +234,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         session.HasOne(x => x.Classroom).WithMany().HasForeignKey(x => new { x.AcademyId, x.ClassroomId })
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        session.Property(x => x.CancellationReason).HasMaxLength(200);
+        session.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.CancelledBy).OnDelete(DeleteBehavior.Restrict);
         session.ToTable(t =>
         {
             t.HasCheckConstraint("CK_ClassSession_Times", "\"EndsAt\" > \"StartsAt\"");
