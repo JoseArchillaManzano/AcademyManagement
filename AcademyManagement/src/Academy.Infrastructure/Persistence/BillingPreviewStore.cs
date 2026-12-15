@@ -12,9 +12,9 @@ public sealed record StudentMonthlyPreview(Guid StudentId, string Student, List<
 public sealed record SavedMonthlyDraft(Guid StudentId, string Student, bool RequiresReview, decimal? Total, Guid Id, uint Version);
 public sealed record IssuedChargeLine(DateOnly Date, string Description, int Minutes, decimal HourlyRate, decimal Amount, DateTimeOffset? SupplementalAt);
 public sealed record IssuedMonthlyCharge(string Student, DateOnly IssuedOn, DateOnly DueOn, decimal Total,
-    List<IssuedChargeLine> Lines, Guid Id, decimal AdjustedTotal, decimal AdditionalTotal, decimal Paid)
+    List<IssuedChargeLine> Lines, Guid Id, decimal AdjustedTotal, decimal AdditionalTotal, decimal Paid, decimal Compensated = 0m)
 {
-    public decimal Balance => AdjustedTotal - Paid;
+    public decimal Balance => AdjustedTotal - Paid - Compensated;
 }
 public sealed record MonthlyBillingPreview(DateOnly Month, string Currency, List<StudentMonthlyPreview> Students, List<SavedMonthlyDraft> Drafts, List<IssuedMonthlyCharge> Issued, DateOnly Today);
 public sealed record DraftGeneration(int Ready, int RequiresReview, int Removed);
@@ -104,9 +104,12 @@ public sealed partial class AcademyStore
             .Select(x => new IssuedMonthlyCharge(x.Student.FirstName + " " + x.Student.LastName, x.IssueDate!.Value,
                 x.DueDate!.Value, x.Lines.Where(l => l.SupplementalAt == null).Sum(l => l.Amount), x.Lines.OrderBy(l => l.SessionDate).ThenBy(l => l.Description)
                     .Select(l => new IssuedChargeLine(l.SessionDate, l.Description, l.BillableMinutes, l.HourlyRate, l.Amount, l.SupplementalAt))
-                    .ToList(), x.Id, x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount),
+                    .ToList(), x.Id, x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount)
+                        - x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.DebtAdjustment && c.Cancellation.RestoredAt == null).Sum(c => c.Amount)
+                        + x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.LinkedAdjustment && c.Cancellation.RestoredAt != null).Sum(c => c.Amount),
                     x.Lines.Where(l => l.SupplementalAt != null).Sum(l => l.Amount),
-                    x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount))).ToListAsync(token);
+                    x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount),
+                    x.Compensations.Where(a => a.ReversedAt == null).Sum(a => a.Amount))).ToListAsync(token);
         var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
         return new MonthlyBillingPreview(monthStart, currency, students, drafts, issued, today);
     }

@@ -353,6 +353,47 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         adjustment.ToTable(t => t.HasCheckConstraint("CK_ChargeAdjustment_Amount", "\"Amount\" <> 0"));
         monthlyCharge.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });
+        var classCancellation = builder.Entity<ClassCancellationEvent>();
+        classCancellation.HasQueryFilter(x => x.AcademyId == TenantId);
+        classCancellation.HasAlternateKey(x => new { x.AcademyId, x.Id });
+        classCancellation.HasIndex(x => new { x.AcademyId, x.SessionId }).IsUnique().HasFilter("\"RestoredAt\" IS NULL");
+        classCancellation.HasOne<ClassSession>().WithMany().HasForeignKey(x => new { x.AcademyId, x.GroupId, x.SessionId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.ClassGroupId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        classCancellation.Property(x => x.Reason).HasMaxLength(200);
+        classCancellation.Property(x => x.RestorationReason).HasMaxLength(200);
+
+        chargeLine.HasAlternateKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id });
+        adjustment.HasAlternateKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id });
+        var correction = builder.Entity<CancellationCorrection>();
+        correction.HasQueryFilter(x => x.AcademyId == TenantId);
+        correction.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });
+        correction.HasIndex(x => new { x.AcademyId, x.CancellationId, x.LineId }).IsUnique();
+        correction.HasIndex(x => new { x.AcademyId, x.LinkedAdjustmentId }).IsUnique().HasFilter("\"LinkedAdjustmentId\" IS NOT NULL");
+        correction.Property(x => x.Amount).HasPrecision(14, 2);
+        correction.Property(x => x.ReviewReason).HasMaxLength(200);
+        correction.HasOne(x => x.Cancellation).WithMany().HasForeignKey(x => new { x.AcademyId, x.CancellationId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne(x => x.SourceCharge).WithMany(x => x.CancellationCorrections)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.SourceChargeId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne(x => x.Line).WithMany().HasForeignKey(x => new { x.AcademyId, x.SourceChargeId, x.LineId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne<ChargeAdjustment>().WithMany().HasForeignKey(x => new { x.AcademyId, x.SourceChargeId, x.LinkedAdjustmentId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
+        var application = builder.Entity<CompensationApplication>();
+        application.HasQueryFilter(x => x.AcademyId == TenantId);
+        application.HasIndex(x => new { x.AcademyId, x.CorrectionId }).IsUnique().HasFilter("\"ReversedAt\" IS NULL");
+        application.HasIndex(x => new { x.AcademyId, x.ReversalId }).IsUnique().HasFilter("\"ReversalId\" IS NOT NULL");
+        application.Property(x => x.Amount).HasPrecision(14, 2);
+        application.Property(x => x.ReversalReason).HasMaxLength(200);
+        application.HasOne(x => x.Correction).WithMany(x => x.Applications)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.CorrectionId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        application.HasOne(x => x.Charge).WithMany(x => x.Compensations)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.ChargeId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
         var payment = builder.Entity<Payment>();
         payment.HasQueryFilter(x => x.AcademyId == TenantId);
         payment.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });

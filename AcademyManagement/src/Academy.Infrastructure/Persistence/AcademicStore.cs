@@ -131,7 +131,9 @@ public sealed partial class AcademyStore
                         "IX_Expense_AcademyId_OperationId" or "IX_ExpensePayment_AcademyId_OperationId" or "IX_ExpensePayment_AcademyId_ExpenseId" or
                         "UX_Expense_Rule_Month" or "PK_ExpensePaymentReversal" or "IX_ExpensePaymentReversal_AcademyId_OperationId" or
                         "IX_RecurringExpense_AcademyId_CreationOperationId" or "IX_RecurringExpenseVersion_AcademyId_OperationId" or
-                        "IX_RecurringExpenseVersion_AcademyId_RuleId_Revision" or "IX_FinancialPeriodEvent_AcademyId_OperationId"
+                        "IX_RecurringExpenseVersion_AcademyId_RuleId_Revision" or "IX_FinancialPeriodEvent_AcademyId_OperationId" or "PK_CompensationApplication" or
+                        "IX_CompensationApplication_AcademyId_CorrectionId" or "IX_CompensationApplication_AcademyId_ReversalId" or
+                        "IX_CancellationCorrection_AcademyId_LinkedAdjustmentId" or "IX_ClassCancellationEvent_AcademyId_SessionId"
                         or "IX_ExpenseChange_AcademyId_OperationId"
                 })
                 return true;

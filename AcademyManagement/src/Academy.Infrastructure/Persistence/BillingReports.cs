@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Infrastructure.Persistence;
 
-public sealed record AnnualCharge(Guid Id, Guid StudentId, int Year, int Month, DateOnly DueDate, decimal Total, decimal Paid)
+public sealed record AnnualCharge(Guid Id, Guid StudentId, int Year, int Month, DateOnly DueDate, decimal Total, decimal Paid, decimal Compensated = 0m)
 {
-    public decimal Balance => Total - Paid;
+    public decimal Balance => Total - Paid - Compensated;
 }
 
 public sealed record AnnualStudent(Guid Id, string Name, bool Active);
@@ -43,10 +43,10 @@ public sealed partial class AcademyStore
         }, token);
 
     private static IQueryable<AnnualCharge> IssuedChargeTotals(IQueryable<MonthlyCharge> charges) =>
-        charges.Where(x => x.Status == MonthlyChargeStatus.Issued)
-            .Select(x => new AnnualCharge(x.Id, x.StudentId, x.Year, x.Month, x.DueDate!.Value,
-                x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount),
-                x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount)));
+        ChargeAmountsFor(charges.Where(c => c.Status == MonthlyChargeStatus.Issued))
+            .Select(x => new AnnualCharge(x.Charge.Id, x.Charge.StudentId, x.Charge.Year, x.Charge.Month,
+                x.Charge.DueDate!.Value, x.Total, x.Paid, x.Compensated));
+
 
     public Task<CashReceiptsView> CashReceiptsAsync(string actor, Guid academy, DateOnly? from, DateOnly? through,
         CancellationToken token) =>

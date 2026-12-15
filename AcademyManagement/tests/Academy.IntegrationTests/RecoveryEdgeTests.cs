@@ -207,7 +207,16 @@ public sealed class RecoveryEdgeTests
         Assert.True(await scenario.HasAuditAsync(booking,
             cancelOrigin ? "recovery.cancelled_after_origin_correction" : "recovery.target_session_cancelled", scenario.Owner));
         Assert.True(await scenario.HasAuditAsync(session, "session.cancelled", scenario.Owner));
-        if (!cancelOrigin) Assert.True(right.Released);
+        if (!cancelOrigin)
+        {
+            Assert.True(right.Released);
+            var cancelled = Assert.Single((await scenario.Store.SessionsAsync(scenario.Owner, scenario.Academy,
+                scenario.TargetDay, default)).Sessions, s => s.Id == session);
+            Assert.True(await scenario.Store.RestoreCancelledSessionAsync(scenario.Owner, scenario.Academy, session,
+                cancelled.CancelledAt!.Value, "Restauración de prueba", default));
+            Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single((await scenario.ReadRightAsync(credit)).Bookings).Status);
+            Assert.Empty((await scenario.Store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, session, default)).Participants);
+        }
         await scenario.AssertNoEconomicMovementsAsync();
     }
 

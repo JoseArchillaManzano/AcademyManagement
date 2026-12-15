@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Academy.Infrastructure.Persistence;
 
 public sealed record SessionCancellationImpact(Guid SessionId, DateTime StartsAt, DateTime EndsAt, Guid TeacherId,
-    int RegularParticipants, int ReservedRecoveries, int AdvanceNotices, string? Blocker);
+    int RegularParticipants, int ReservedRecoveries, int AdvanceNotices, string? Blocker,
+    int IssuedLines, decimal IssuedAmount);
 
 public sealed partial class AcademyStore
 {
@@ -20,11 +21,13 @@ public sealed partial class AcademyStore
         }, token);
 
     public Task<bool> CancelSessionAsync(string actor, Guid academy, SessionCancellationImpact expected, string reason,
-        bool? teacherPayable, CancellationToken token) =>
+        bool? teacherPayable, CancellationToken token, Guid? operationId = null) =>
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
         {
             var session = await db.Set<ClassSession>().SingleOrDefaultAsync(x => x.Id == expected.SessionId, token)
                 ?? throw new UnauthorizedAccessException();
+            if (operationId is Guid operation && await db.Set<ClassCancellationEvent>()
+                .AnyAsync(c => c.Id == operation && c.SessionId == session.Id && c.CreatedBy == actor, token)) return false;
             if (session.CancelledAt is not null) return false;
 
             reason = reason.Trim();
@@ -48,6 +51,15 @@ public sealed partial class AcademyStore
             var cancelledAt = DateTimeOffset.UtcNow;
             if (session.StartsAt <= cancelledAt.UtcDateTime)
                 throw new SessionCancellationException("La clase ya ha comenzado. Revisa el histórico de asistencia.");
+
+            var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(cancelledAt, await SessionTimeZoneAsync(db, token)).DateTime);
+            var cancellation = new ClassCancellationEvent
+            {
+                Id = operationId ?? Guid.NewGuid(), AcademyId = academy, SessionId = session.Id, GroupId = session.ClassGroupId,
+                Date = day, CreatedAt = cancelledAt, CreatedBy = actor, Reason = reason
+            };
+            db.Add(cancellation);
+            await RegisterCancellationCorrectionsAsync(db, cancellation, token);
 
             session.Status = ClassSessionStatus.Cancelled;
             session.IsBillable = false;
@@ -88,17 +100,17 @@ public sealed partial class AcademyStore
             blocker = "El periodo económico está cerrado. Revisa el cierre mensual.";
         else if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.Id == session.Id, token))
             blocker = ApprovedSessionChange().Message;
-        else if (await db.Set<MonthlyCharge>().AnyAsync(c => c.Status == MonthlyChargeStatus.Issued &&
-            c.Lines.Any(l => l.ClassSessionId == session.Id), token))
-            blocker = "La clase figura en cuotas emitidas. Revisa las cuotas y resuelve la incidencia económica antes de cancelar.";
         else if (await db.Set<RecoveryBooking>().AnyAsync(b => originCredits.Any(c => c.Id == b.CreditId) &&
             (b.Status == RecoveryBookingStatus.Completed || b.Status == RecoveryBookingStatus.NeedsReview ||
              b.Status == RecoveryBookingStatus.Reserved && b.Target.Session.StartsAt <= now), token))
             blocker = "Un aviso de esta clase tiene una recuperación ya iniciada o pendiente de revisión. Revisa su historial antes de cancelar.";
 
+        var issued = await db.Set<MonthlyCharge>().Where(c => c.Status == MonthlyChargeStatus.Issued)
+            .SelectMany(c => c.Lines).Where(l => l.ClassSessionId == session.Id && l.Amount > 0)
+            .Select(l => l.Amount).ToListAsync(token);
         return new SessionCancellationImpact(session.Id, session.StartsAt, session.EndsAt, session.TeacherId,
             await participants.CountAsync(p => p.EnrollmentId != null && p.IsActive, token),
-            await targetBookings.CountAsync(token), await originCredits.CountAsync(token), blocker);
+            await targetBookings.CountAsync(token), await originCredits.CountAsync(token), blocker, issued.Count, issued.Sum());
     }
 }
 

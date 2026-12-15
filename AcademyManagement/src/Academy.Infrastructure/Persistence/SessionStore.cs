@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Academy.Infrastructure.Persistence;
 
 public sealed record SessionRow(Guid Id, DateOnly Date, DateTime LocalStart, DateTime LocalEnd, string Group, string Teacher,
-    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId, string? CancellationReason);
+    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId, string? CancellationReason, DateTimeOffset? CancelledAt);
 public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions, DateOnly Today);
 public sealed record SessionGeneration(int Sessions, int Participants, int Updated = 0, int Withdrawn = 0, int ParticipantsRemoved = 0);
 
@@ -36,12 +36,12 @@ public sealed partial class AcademyStore
                     Pending = db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.IsActive &&
                         !p.ReleasedForRecovery && db.Set<AttendanceMark>().Where(m => m.ParticipantId == p.Id)
                             .OrderByDescending(m => m.Revision).Select(m => m.Status).FirstOrDefault() == AttendanceStatus.Unrecorded),
-                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason
+                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason, x.CancelledAt
                 }).ToListAsync(token);
             return new SessionMonth(month, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
                 TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(x.EndsAt, zone),
                 x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.StartsAt <= now, x.EndsAt <= now,
-                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason)).ToList(), today);
+                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason, x.CancelledAt)).ToList(), today);
         }, token);
 
     public Task<SessionGeneration> GenerateSessionsAsync(string actor, Guid academy, DateOnly month, CancellationToken token) =>
