@@ -10,8 +10,14 @@ El propietario puede aplicar íntegramente cada compensación a una cuota emitid
 
 El devengo se corrige en el mes local de la cancelación. Vincular un ajuste previo conserva su registro y atribuye una sola corrección a la cancelación. Su aplicación posterior reduce la deuda y liquida la obligación sin duplicar el devengo. Caja, cobros y justificantes siguen sus registros originales. Las compensaciones reconocidas se muestran como obligaciones informativas y las revisiones económicas pendientes bloquean el cierre de los periodos de cancelación y de la cuota original. Los saldos de cierre conservan la instantánea del momento de cada cierre.
 
-Las compensaciones sin cuota elegible siguen visibles, incluso tras la baja. Se conserva el aplazamiento de aplicaciones parciales, saldos acreedores generales y devoluciones. El registro de devoluciones externas queda para una decisión separada.
+Las compensaciones sin cuota elegible siguen visibles, incluso tras la baja. Se conserva el aplazamiento de aplicaciones parciales, saldos acreedores generales y devoluciones ajenas a estas compensaciones.
 
 ## Restauración
 
-Solo se restauran clases futuras mediante una operación motivada y auditada. Se validan vigencia, horarios, profesor, aula, capacidad, matrículas, liquidaciones y periodos. Se deja constancia de la restauración y se revierten los efectos económicos vinculados en la fecha efectiva que corresponda. Si existe una aplicación vigente se bloquea la restauración hasta revisión económica. Las reservas de recuperación liberadas se conservan en su historial.
+Solo se restauran clases futuras mediante una operación motivada y auditada. Se validan vigencia, horarios, profesor, aula, capacidad, matrículas, liquidaciones y periodos. Se deja constancia de la restauración y se revierten los efectos económicos vinculados en la fecha efectiva que corresponda. Si existe una aplicación o devolución vigente se bloquea la restauración hasta revisión económica explícita. Las reservas de recuperación liberadas se conservan en su historial.
+
+## Devoluciones externas
+
+El propietario registra una devolución íntegra ya realizada fuera de la aplicación. La operación conserva fecha efectiva entre la cancelación y hoy, importe derivado de la compensación, método, referencia opcional y motivo obligatorio. La aplicación a cuota y la devolución comparten una restricción de una sola resolución vigente por compensación. La devolución activa genera una salida en Caja y en el flujo de caja en su fecha efectiva. El devengo y el justificante original se conservan.
+
+La anulación se reserva a errores de registro y conserva el motivo, fecha y autor. Retira la salida del día original y vuelve a dejar pendiente la compensación. Los periodos cerrados exigen reapertura autorizada. Una devolución real vigente impide la restauración ordinaria hasta que se revise explícitamente su tratamiento económico.

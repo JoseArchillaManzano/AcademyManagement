@@ -254,3 +254,13 @@ Las comprobaciones de PostgreSQL cubren el ajuste de deuda de una cuota emitida,
 Release compiló sin errores ni avisos y EF Core confirmó que el modelo coincide con la última migración. Pasaron las ocho pruebas específicas de cancelaciones y las diez pruebas de cancelaciones y cierre de la última comprobación acotada. Los recorridos de Edge de la regresión cubren la navegación habitual de Agenda, Cobros y Alumnos. La comprobación manual con lector de pantalla y la aceptación en Compose siguen pendientes.
 
 La regresión completa pasó las 79 pruebas, incluidas 57 de integración y cinco de extremo a extremo, con PostgreSQL 16 temporal y Edge.
+
+## Devoluciones externas y revisión del flujo de Agenda
+
+Las pruebas específicas verifican el importe derivado de la compensación, el acceso exclusivo del propietario, el rechazo a un propietario ajeno y a un docente, la fecha efectiva, los reintentos, la competencia con una aplicación a cuota y la conservación del cobro. Comprueban la salida en Caja y el flujo neto, el devengo original, el bloqueo de la reversión en periodo cerrado y la restauración después de corregir un registro erróneo.
+
+La revisión recorre cancelación de clase, ajuste de cuota emitida, compensación reconocida, aplicación o devolución exclusiva, reversión auditada, impacto en cierre y restauración. En el recorrido ordinario, una devolución real vigente bloquea la restauración y remite a revisión económica. No hay un procedimiento aprobado para volver a cobrar una devolución real tras decidir que la clase debe restaurarse. Queda fuera del recorrido de aceptación ordinaria y debe resolverse antes de aplicar ese caso con datos reales.
+
+La validación local usa PostgreSQL 16 temporal. La aceptación del flujo en Compose y la restauración real de una copia siguen pendientes. Al comprobar Docker Desktop, el motor Linux no estaba accesible en el entorno de verificación.
+
+Release compiló sin errores ni avisos. EF Core confirmó la sincronización de la migración. Pasaron las 80 pruebas de regresión, incluidas 58 de integración y cinco de extremo a extremo con Edge, y la repetición específica de concurrencia entre aplicación y devolución.
