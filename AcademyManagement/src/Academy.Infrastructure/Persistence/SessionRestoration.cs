@@ -73,6 +73,8 @@ public sealed partial class AcademyStore
             }
             var corrections = await db.Set<CancellationCorrection>().Where(c => c.CancellationId == cancellation.Id)
                 .Include(c => c.SourceCharge).Include(c => c.Applications).ToListAsync(token);
+            if (corrections.Any(c => c.Applications.Any(a => a.ReversedAt == null && a.RefundMethod != null)))
+                throw new SessionCancellationException("Hay compensaciones devueltas. Se necesita revisión económica explícita antes de restaurar.");
             if (corrections.Any(c => c.Applications.Any(a => a.ReversedAt == null)))
                 throw new SessionCancellationException("Hay compensaciones aplicadas. Se necesita revisión económica antes de restaurar.");
             foreach (var source in corrections.Select(c => new DateOnly(c.SourceCharge.Year, c.SourceCharge.Month, 1)).Distinct().Order())

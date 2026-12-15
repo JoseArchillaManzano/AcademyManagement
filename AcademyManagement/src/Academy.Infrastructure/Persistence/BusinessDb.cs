@@ -386,6 +386,11 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         application.HasIndex(x => new { x.AcademyId, x.CorrectionId }).IsUnique().HasFilter("\"ReversedAt\" IS NULL");
         application.HasIndex(x => new { x.AcademyId, x.ReversalId }).IsUnique().HasFilter("\"ReversalId\" IS NOT NULL");
         application.Property(x => x.Amount).HasPrecision(14, 2);
+        application.Property(x => x.RefundReference).HasMaxLength(120);
+        application.Property(x => x.RefundReason).HasMaxLength(200);
+        application.ToTable(t => t.HasCheckConstraint("CK_CompensationApplication_Resolution",
+            "\"Amount\" > 0 AND ((\"ChargeId\" IS NOT NULL AND \"RefundMethod\" IS NULL AND \"RefundReference\" IS NULL AND \"RefundReason\" IS NULL) OR " +
+            "(\"ChargeId\" IS NULL AND \"RefundMethod\" IS NOT NULL AND \"RefundMethod\" IN (0, 1, 2) AND \"RefundReason\" IS NOT NULL AND length(btrim(\"RefundReason\")) > 0))"));
         application.Property(x => x.ReversalReason).HasMaxLength(200);
         application.HasOne(x => x.Correction).WithMany(x => x.Applications)
             .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.CorrectionId })

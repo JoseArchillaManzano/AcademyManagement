@@ -16,7 +16,7 @@ public sealed record FinancialPeriodIssues(int MissingSessions, int UnissuedChar
 
 public sealed record FinancialClosingTotals(decimal IssuedCharges, decimal GeneralExpenses, decimal ApprovedTeacherCost,
     decimal RecordedOperatingResult, decimal Receipts, decimal GeneralPayments, decimal TeacherPayments,
-    decimal CashFlow, decimal Outstanding, decimal PendingCompensations = 0m);
+    decimal CashFlow, decimal Outstanding, decimal PendingCompensations = 0m, decimal ExternalRefunds = 0m);
 
 public sealed record FinancialClosingCurrency(string Currency, FinancialClosingTotals Totals, decimal UnpaidGeneralExpenses,
     decimal UnpaidTeacherSettlements);
@@ -95,7 +95,7 @@ public sealed partial class AcademyStore
         return new FinancialClosingSnapshot(finance.Currencies.Select(t =>
             new FinancialClosingCurrency(t.Currency,
                 new FinancialClosingTotals(t.IssuedCharges, t.GeneralExpenses, t.ApprovedTeacherCost, t.RecordedOperatingResult,
-                    t.Receipts, t.GeneralPayments, t.TeacherPayments, t.CashFlow, t.Outstanding, t.PendingCompensations),
+                    t.Receipts, t.GeneralPayments, t.TeacherPayments, t.CashFlow, t.Outstanding, t.PendingCompensations, t.ExternalRefunds),
                 expenses.GetValueOrDefault(t.Currency), pendingTeachers.GetValueOrDefault(t.Currency))).ToList());
     }
 }

@@ -44,7 +44,10 @@ public sealed class CompensationApplication
     public Guid AcademyId { get; set; }
     public Guid CorrectionId { get; set; }
     public Guid StudentId { get; set; }
-    public Guid ChargeId { get; set; }
+    public Guid? ChargeId { get; set; }
+    public PaymentMethod? RefundMethod { get; set; }
+    public string? RefundReference { get; set; }
+    public string? RefundReason { get; set; }
     public decimal Amount { get; set; }
     public DateOnly Date { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -54,5 +57,5 @@ public sealed class CompensationApplication
     public string? ReversedBy { get; set; }
     public string? ReversalReason { get; set; }
     public CancellationCorrection Correction { get; set; } = null!;
-    public MonthlyCharge Charge { get; set; } = null!;
+    public MonthlyCharge? Charge { get; set; }
 }

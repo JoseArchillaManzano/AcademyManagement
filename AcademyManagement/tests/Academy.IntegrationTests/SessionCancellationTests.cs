@@ -176,6 +176,21 @@ public sealed class SessionCancellationTests
             Guid.NewGuid(), "Cierre con compensación pendiente", default));
         var closed = await store.FinancialPeriodAsync(scenario.Owner, scenario.Academy, historical, default);
         Assert.Equal(12m, Assert.Single(Assert.Single(closed.History).Snapshot!.Amounts).Totals.PendingCompensations);
+
+        var competing = await Task.WhenAll(
+            Resolve(() => store.ApplyCancellationCompensationAsync(scenario.Owner, scenario.Academy, operations[0].Id, targetId, Guid.NewGuid(), default)),
+            Resolve(() => store.RegisterExternalCompensationRefundAsync(scenario.Owner, scenario.Academy,
+                operations[0].Id, Guid.NewGuid(), scenario.Today, PaymentMethod.BankTransfer, null, "Reembolso", default)));
+        Assert.Single(competing, success => success);
+        var resolved = Assert.Single(await store.CancellationCompensationsAsync(scenario.Owner, scenario.Academy, draft.StudentId, default),
+            row => row.Id == operations[0].Id);
+        Assert.Single(resolved.Applications, a => !a.Reversed);
+
+        static async Task<bool> Resolve(Func<Task<bool>> run)
+        {
+            try { return await run(); }
+            catch (SessionCancellationException) { return false; }
+        }
     }
 
     [Fact]
@@ -249,6 +264,72 @@ public sealed class SessionCancellationTests
         closing = await store.FinancialPeriodAsync(scenario.Owner, scenario.Academy, past, default);
         Assert.Equal(0, closing.Issues.CancellationReviews);
         Assert.True(await store.CloseFinancialPeriodAsync(scenario.Owner, scenario.Academy, past, closing.Version, Guid.NewGuid(), "Cierre", default));
+    }
+
+    [Fact]
+    public async Task ExternalRefundUsesEffectiveCashDateAndIsAuditedWithoutChangingAccrual()
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var (day, _) = await PrepareMonthAsync(scenario);
+        var draft = Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Drafts);
+        await store.IssueMonthlyDraftsAsync(scenario.Owner, scenario.Academy, day, day, [new(draft.Id, draft.Version)], default);
+        await store.RecordFullPaymentAsync(scenario.Owner, scenario.Academy, draft.Id, Guid.NewGuid(), PaymentMethod.Cash, scenario.Today, 24m, default);
+        var session = Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, day, default)).Sessions, s => s.Date == day);
+        var impact = await store.PreviewSessionCancellationAsync(scenario.Owner, scenario.Academy, session.Id, default);
+        await store.CancelSessionAsync(scenario.Owner, scenario.Academy, impact, "Cancelación", null, default);
+        var correction = Assert.Single(await store.CancellationCompensationsAsync(scenario.Owner, scenario.Academy, null, default));
+        var op = Guid.NewGuid();
+        Task<bool> Refund(string actor, DateOnly date, Guid id) =>
+            store.RegisterExternalCompensationRefundAsync(actor, scenario.Academy, correction.Id, id, date,
+                PaymentMethod.Bizum, "Referencia", "Devuelto externamente", default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Refund(scenario.TeacherActor, scenario.Today, op));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Refund(scenario.ForeignOwner, scenario.Today, op));
+        await Assert.ThrowsAsync<SessionCancellationException>(() => Refund(scenario.Owner, scenario.Today.AddDays(1), op));
+
+        var results = await Task.WhenAll(Refund(scenario.Owner, scenario.Today, op), Refund(scenario.Owner, scenario.Today, op));
+        Assert.Single(results, x => x);
+        await Assert.ThrowsAsync<SessionCancellationException>(() => Refund(scenario.Owner, scenario.Today, Guid.NewGuid()));
+        await Assert.ThrowsAsync<SessionCancellationException>(() => store.ApplyCancellationCompensationAsync(scenario.Owner,
+            scenario.Academy, correction.Id, Guid.NewGuid(), Guid.NewGuid(), default));
+        var cash = await store.CashReceiptsAsync(scenario.Owner, scenario.Academy, scenario.Today, scenario.Today, default);
+        var refund = Assert.Single(cash.Refunds);
+        Assert.Equal(PaymentMethod.Bizum, refund.Method);
+        Assert.Equal(12m, refund.Amount);
+        Assert.Equal("Referencia", refund.Reference);
+        Assert.Equal(24m, Assert.Single(cash.Receipts).Amount);
+        var current = new DateOnly(scenario.Today.Year, scenario.Today.Month, 1);
+        var totals = Assert.Single((await scenario.ReadAsync(current)).Finance.Currencies);
+        Assert.Equal(-12m, totals.IssuedCharges);
+        Assert.Equal(12m, totals.CashFlow);
+        Assert.Equal(0m, totals.PendingCompensations);
+        var cancelled = Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, day, default)).Sessions, s => s.Id == session.Id);
+        var conflict = await Assert.ThrowsAsync<SessionCancellationException>(() => store.RestoreCancelledSessionAsync(
+            scenario.Owner, scenario.Academy, session.Id, cancelled.CancelledAt!.Value, "Error", default));
+        Assert.Contains("revisión económica", conflict.Message);
+
+        await using var db = scenario.Data();
+        await db.Set<FinancialPeriod>().Where(p => p.Month == current)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.IsClosed, true));
+        var reversal = Guid.NewGuid();
+        Task<bool> Reverse() => store.ReverseCancellationApplicationAsync(scenario.Owner, scenario.Academy, op, reversal, "Registro erróneo", default);
+        await Assert.ThrowsAsync<FinancialPeriodClosedException>(Reverse);
+        await db.Set<FinancialPeriod>().Where(p => p.Month == current)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.IsClosed, false));
+
+        Assert.True(await Reverse());
+        Assert.False(await Reverse());
+        var reversed = Assert.Single((await store.CashReceiptsAsync(scenario.Owner, scenario.Academy, scenario.Today, scenario.Today, default)).Refunds);
+        Assert.True(reversed.Reversed);
+        Assert.Equal("Registro erróneo", reversed.ReversalReason);
+        totals = Assert.Single((await scenario.ReadAsync(current)).Finance.Currencies);
+        Assert.Equal(-12m, totals.IssuedCharges);
+        Assert.Equal(24m, totals.CashFlow);
+        Assert.Equal(12m, totals.PendingCompensations);
+        Assert.Equal(2, await db.Audit.CountAsync(a => a.SubjectId == op.ToString()));
+        Assert.True(await store.RestoreCancelledSessionAsync(scenario.Owner, scenario.Academy, session.Id,
+            cancelled.CancelledAt!.Value, "Error", default));
+        await Assert.ThrowsAsync<SessionCancellationException>(() => Refund(scenario.Owner, scenario.Today, Guid.NewGuid()));
     }
 
     private static async Task<(DateOnly Day, Guid Slot)> PrepareMonthAsync(OwnerDashboardTests.Scenario scenario)

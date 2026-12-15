@@ -7,7 +7,8 @@ namespace Academy.Infrastructure.Persistence;
 
 public sealed record CompensationCharge(Guid Id, DateOnly Month, decimal Balance);
 public sealed record CompensationAdjustment(Guid Id, decimal Amount, string Reason);
-public sealed record CompensationEntry(Guid Id, DateOnly Date, DateOnly ChargeMonth, bool Reversed, string? ReversalReason);
+public sealed record CompensationEntry(Guid Id, DateOnly Date, DateOnly? ChargeMonth, bool Reversed, string? ReversalReason,
+    PaymentMethod? RefundMethod, string? RefundReference, string? RefundReason, DateOnly? ReversedOn);
 public sealed record CancellationCompensation(Guid Id, Guid StudentId, string Student, bool Active, DateOnly Date,
     DateOnly SessionDate, decimal Amount, string Currency, CancellationCorrectionKind Kind, bool Restored,
     List<CompensationCharge> EligibleCharges, List<CompensationAdjustment> PreviousAdjustments, List<CompensationEntry> Applications);
@@ -76,8 +77,9 @@ public sealed partial class AcademyStore
                     c.Cancellation.Date, c.Line.SessionDate, c.Amount, c.Kind, Restored = c.Cancellation.RestoredAt != null,
                     c.SourceChargeId, c.SourceCharge.Year, c.SourceCharge.Month,
                     Applications = c.Applications.OrderByDescending(a => a.CreatedAt).Select(a => new
-                    { a.Id, a.Date, a.Charge.Year, a.Charge.Month, a.ReversedAt, a.ReversalReason }).ToList()
+                    { a.Id, a.Date, Year = (int?)a.Charge!.Year, Month = (int?)a.Charge!.Month, a.ReversedAt, a.ReversalReason, a.RefundMethod, a.RefundReference, a.RefundReason }).ToList()
                 }).ToListAsync(token);
+            var zone = await SessionTimeZoneAsync(db, token);
             var students = rows.Where(c => c.Kind == CancellationCorrectionKind.Compensation && !c.Restored &&
                 c.Applications.All(a => a.ReversedAt != null)).Select(c => c.StudentId).Distinct().ToArray();
             var candidates = await ChargeAmountsFor(db.Set<MonthlyCharge>().Where(c => c.Status == MonthlyChargeStatus.Issued &&
@@ -98,7 +100,9 @@ public sealed partial class AcademyStore
                         .Select(a => new CompensationAdjustment(a.Id, a.Amount, a.Reason)).ToListAsync(token) : [];
                 result.Add(new(row.Id, row.StudentId, row.Student, row.Active, row.Date, row.SessionDate, row.Amount, currency, row.Kind, row.Restored,
                     eligible, adjustments, row.Applications.Select(a => new CompensationEntry(a.Id, a.Date,
-                        new DateOnly(a.Year, a.Month, 1), a.ReversedAt != null, a.ReversalReason)).ToList()));
+                        a.Year is int year && a.Month is int month ? new DateOnly(year, month, 1) : null, a.ReversedAt != null, a.ReversalReason,
+                        a.RefundMethod, a.RefundReference, a.RefundReason, a.ReversedAt is { } reversedAt ?
+                            DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(reversedAt, zone).DateTime) : null)).ToList()));
             }
             return result;
         }, token);
@@ -177,7 +181,7 @@ public sealed partial class AcademyStore
         }, token);
 
     public Task<bool> ReverseCancellationApplicationAsync(string actor, Guid academy, Guid id, Guid operation, string reason,
-        CancellationToken token) => WithTenantAccessAsync(actor, academy, ManageCharges, true, async db =>
+        CancellationToken token) => WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
         {
             if (operation == Guid.Empty) throw new ArgumentException("Operation is required.");
             reason = RequiredCorrectionReason(reason);
@@ -193,12 +197,14 @@ public sealed partial class AcademyStore
             var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
             await RequireOpenFinancialPeriodAsync(db, today, token);
             await RequireOpenFinancialPeriodAsync(db, application.Date, token);
-            await RequireOpenFinancialPeriodAsync(db, new DateOnly(application.Charge.Year, application.Charge.Month, 1), token);
+            if (application.Charge is { } charge)
+                await RequireOpenFinancialPeriodAsync(db, new DateOnly(charge.Year, charge.Month, 1), token);
             application.ReversalId = operation;
             application.ReversedAt = DateTimeOffset.UtcNow;
             application.ReversedBy = actor;
             application.ReversalReason = reason;
-            await AddGroupAuditAsync(db, actor, id, "class_cancellation.application_reversed", token);
+            await AddGroupAuditAsync(db, actor, id, application.ChargeId.HasValue
+                ? "class_cancellation.application_reversed" : "class_cancellation.refund_reversed", token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

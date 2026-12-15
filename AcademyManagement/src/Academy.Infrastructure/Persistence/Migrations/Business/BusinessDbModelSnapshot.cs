@@ -1114,7 +1114,7 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasPrecision(14, 2)
                         .HasColumnType("numeric(14,2)");
 
-                    b.Property<Guid>("ChargeId")
+                    b.Property<Guid?>("ChargeId")
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("CorrectionId")
@@ -1129,6 +1129,17 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
 
                     b.Property<DateOnly>("Date")
                         .HasColumnType("date");
+
+                    b.Property<int?>("RefundMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RefundReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
 
                     b.Property<Guid?>("ReversalId")
                         .HasColumnType("uuid");
@@ -1160,7 +1171,10 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
 
                     b.HasIndex("AcademyId", "StudentId", "CorrectionId");
 
-                    b.ToTable("CompensationApplication");
+                    b.ToTable("CompensationApplication", t =>
+                        {
+                            t.HasCheckConstraint("CK_CompensationApplication_Resolution", "\"Amount\" > 0 AND ((\"ChargeId\" IS NOT NULL AND \"RefundMethod\" IS NULL AND \"RefundReference\" IS NULL AND \"RefundReason\" IS NULL) OR (\"ChargeId\" IS NULL AND \"RefundMethod\" IS NOT NULL AND \"RefundMethod\" IN (0, 1, 2) AND \"RefundReason\" IS NOT NULL AND length(btrim(\"RefundReason\")) > 0))");
+                        });
                 });
 
             modelBuilder.Entity("Academy.Domain.Billing.Expense", b =>
@@ -2884,8 +2898,7 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .WithMany("Compensations")
                         .HasForeignKey("AcademyId", "StudentId", "ChargeId")
                         .HasPrincipalKey("AcademyId", "StudentId", "Id")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Academy.Domain.Billing.CancellationCorrection", "Correction")
                         .WithMany("Applications")
