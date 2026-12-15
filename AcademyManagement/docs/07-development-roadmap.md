@@ -139,4 +139,4 @@ Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos co
 
 ### Revisión final de Agenda
 
-La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.16 y las correcciones de matrículas de última hora y seguimiento histórico. Queda para decisión de producto la resolución de compensaciones por cancelación de clases con cuotas pagadas, incluidos alumnos de baja y cuantías que excedan una mensualidad posterior. Los ajustes vinculados, las compensaciones y la restauración aún están pendientes de implementación.
+La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.16 y las correcciones de matrículas de última hora y seguimiento histórico. Se incorporan los ajustes vinculados, la aplicación de compensaciones a mensualidades posteriores, la revisión de ajustes anteriores y la restauración auditada. Las compensaciones sin cuota elegible siguen pendientes. El registro manual de devoluciones externas queda para decisión de producto. [ADR 017](adr/017-cancellation-compensations.md)

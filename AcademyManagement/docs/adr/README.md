@@ -20,3 +20,4 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [014](014-interactive-session-validation.md) | Validación de sesiones HTTP y de Blazor |
 | [015](015-agenda-reconciliation.md) | Reconciliación pendiente de Agenda de clases |
 | [016](016-session-cancellation.md) | Cancelación puntual de una clase |
+| [017](017-cancellation-compensations.md) | Compensaciones y restauración de cancelaciones |

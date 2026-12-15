@@ -246,3 +246,11 @@ Release compiló sin errores ni avisos y EF Core confirmó que el modelo coincid
 La primera regresión detectó dos supuestos desactualizados en las pruebas. Aislamiento esperaba que la reconciliación manual actualizara una lista que ya se había actualizado al guardar la matrícula. El reinicio con Hangfire agotó su espera después de un conflicto de serialización y antes del reintento programado. Se adaptó la primera comprobación para exigir que la reconciliación no tenga trabajo adicional y se amplió la espera de la segunda a dos minutos, conservando las comprobaciones del resultado. Ambas pruebas pasaron por separado después del ajuste.
 
 La regresión final pasó las 76 pruebas, incluidas 54 de integración y cinco de extremo a extremo, con PostgreSQL 16 temporal y Edge.
+
+## Cancelaciones con cuotas emitidas, compensaciones y restauración
+
+Las comprobaciones de PostgreSQL cubren el ajuste de deuda de una cuota emitida, la compensación de cuotas pagadas, el devengo de cancelación y la conservación de Caja y del justificante original. Verifican varias aplicaciones íntegras a la misma cuota, competencia por saldo insuficiente, repetición idempotente, autorización, anulación auditada y restauración. Se comprueba que las reservas liberadas conservan su historial y que solo las revisiones económicas bloquean el cierre del periodo de cancelación o de la cuota original. Una obligación pendiente reconocida queda registrada en la instantánea del cierre.
+
+Release compiló sin errores ni avisos y EF Core confirmó que el modelo coincide con la última migración. Pasaron las ocho pruebas específicas de cancelaciones y las diez pruebas de cancelaciones y cierre de la última comprobación acotada. Los recorridos de Edge de la regresión cubren la navegación habitual de Agenda, Cobros y Alumnos. La comprobación manual con lector de pantalla y la aceptación en Compose siguen pendientes.
+
+La regresión completa pasó las 79 pruebas, incluidas 57 de integración y cinco de extremo a extremo, con PostgreSQL 16 temporal y Edge.
