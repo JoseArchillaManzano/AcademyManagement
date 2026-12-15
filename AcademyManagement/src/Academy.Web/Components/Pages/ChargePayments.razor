@@ -22,6 +22,7 @@
     <div class="metric-strip">
         <MetricCard Label="Total de la cuota">@Money(view.Total) @view.Currency</MetricCard>
         <MetricCard Label="Cobrado">@Money(view.Paid) @view.Currency</MetricCard>
+        @if (view.Compensated > 0) { <MetricCard Label="Compensado">@Money(view.Compensated) @view.Currency</MetricCard> }
         <MetricCard Label="Saldo pendiente">@Money(view.Balance) @view.Currency</MetricCard>
     </div>
     @if (view.Balance == 0)
@@ -246,6 +247,7 @@ else if (message.Length == 0)
         catch (Npgsql.NpgsqlException) { message = "No se pudo completar la operación. Comprueba el historial o vuelve a intentarlo."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (ChargePaymentDateException) { pending = null; fieldErrors.Add(nameof(date), "La fecha de cobro debe estar entre la emisión y hoy."); }
+        catch (PaymentCancellationReviewException ex) { message = ex.Message; }
         catch (PaymentAlreadyReversedException) { ClearReversal(); await Load(); message = "El cobro ya estaba anulado."; }
         catch (ArgumentException) when (pendingReversal is not null) { fieldErrors.Add(nameof(reason), "Introduce un motivo de entre 1 y 200 caracteres."); }
         catch (ArgumentException) { pending = null; message = "Revisa los datos del cobro."; }

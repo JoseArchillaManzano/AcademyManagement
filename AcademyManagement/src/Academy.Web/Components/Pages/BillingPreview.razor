@@ -140,6 +140,8 @@ else if (message.Length == 0)
     <p role="status">Cargando vista previa…</p>
 }
 
+<CancellationCompensations AcademyId="AcademyId" />
+
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }

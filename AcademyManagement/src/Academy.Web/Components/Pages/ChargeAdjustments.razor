@@ -20,6 +20,7 @@
     <div class="metric-strip">
         <MetricCard Label="Importe emitido">@Money(view.Original) @view.Currency</MetricCard>
         @if (view.Additional != 0) { <MetricCard Label="Cargos por altas posteriores">@Money(view.Additional) @view.Currency</MetricCard> }
+        @if (view.CancellationAdjustment != 0) { <MetricCard Label="Ajuste por cancelaciones">@Money(view.CancellationAdjustment) @view.Currency</MetricCard> }
         <MetricCard Label="Total ajustado">@Money(view.Adjusted) @view.Currency</MetricCard>
     </div>
 

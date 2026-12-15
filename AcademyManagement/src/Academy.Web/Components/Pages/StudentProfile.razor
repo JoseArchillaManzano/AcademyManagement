@@ -137,6 +137,12 @@ else if (canRetry)
     <button type="button" @onclick="Load">Reintentar</button>
 }
 
+@if (student is not null)
+{
+    <MudDialogProvider />
+    <CancellationCompensations AcademyId="AcademyId" StudentId="StudentId" />
+}
+
 @code {
     private enum Editor { None, Name, End }
 

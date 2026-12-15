@@ -212,7 +212,7 @@
         }
     }
     <MudDialog Visible="@(detail is not null)" Options="DetailOptions">
-        <TitleContent>@(cancellation is null ? "Detalle de la clase" : "Cancelar clase")</TitleContent>
+        <TitleContent>@(restoring ? "Restaurar clase" : cancellation is null ? "Detalle de la clase" : "Cancelar clase")</TitleContent>
         <DialogContent>
             @if (detail is { } entry)
             {
@@ -232,7 +232,15 @@
                 {
                     <MudAlert Severity="Severity.Error" role="alert">@cancellationError</MudAlert>
                 }
-                @if (cancellation is { } impact)
+                @if (restoring)
+                {
+                    <p>La clase volverá a estar programada si la franja sigue disponible. Se recalcularán los borradores y se corregirán los ajustes vinculados. Las reservas liberadas se pueden gestionar desde Recuperaciones.</p>
+                    <MudTextField T="string" Label="Motivo de restauración" @bind-Value="cancellationReason"
+                                  MaxLength="200" Error="@reasonInvalid" ErrorText="Escribe el motivo." Disabled="@cancellationBusy" />
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@cancellationBusy" OnClick="ConfirmRestoration">Confirmar restauración</MudButton>
+                    <MudButton Disabled="@cancellationBusy" OnClick="() => OpenDetail(entry)">Volver al detalle</MudButton>
+                }
+                else if (cancellation is { } impact)
                 {
                     @if (impact.Blocker is { } blocker)
                     {
@@ -250,6 +258,10 @@
                         <ul>
                             <li>La clase deja de ser facturable para los @impact.RegularParticipants alumnos habituales. Se recalculan los borradores afectados.</li>
                             <li>Las @impact.ReservedRecoveries recuperaciones reservadas en esta clase se cancelan y sus derechos vuelven a estar disponibles.</li>
+                            @if (impact.IssuedLines > 0)
+                            {
+                                <li>Hay @impact.IssuedLines líneas emitidas por @impact.IssuedAmount.ToString("N2", Spanish). Se ajustará la deuda, se reconocerá una compensación o se dejará una revisión pendiente según el estado de cada cuota.</li>
+                            }
                             <li>Se invalidan @impact.AdvanceNotices avisos anticipados de esta clase y sus reservas futuras. La cancelación no concede nuevos derechos.</li>
                         </ul>
                         <MudTextField T="string" Label="Motivo de cancelación" @bind-Value="cancellationReason"
@@ -275,6 +287,10 @@
                         {
                             <MudButton Color="Color.Error" Disabled="@cancellationBusy" OnClick="PreviewCancellation">Cancelar clase</MudButton>
                         }
+                    }
+                    @if (entry.CancelledAt is not null && !entry.Started)
+                    {
+                        <MudButton Color="Color.Primary" Disabled="@cancellationBusy" OnClick="() => restoring = true">Restaurar clase</MudButton>
                     }
                     <MudButton Disabled="@cancellationBusy" OnClick="() => detail = null">Cerrar</MudButton>
                 }
@@ -324,7 +340,8 @@
     private SessionCancellationImpact? cancellation;
     private string? cancellationError;
     private string cancellationReason = "", teacherPayChoice = "pending";
-    private bool cancellationBusy, reasonInvalid;
+    private bool cancellationBusy, reasonInvalid, restoring;
+    private Guid cancellationOperation;
     private string mode = "day";
     private string? pendingMode;
     private bool busy;
@@ -473,6 +490,8 @@
     {
         detail = row;
         cancellation = null;
+        restoring = false;
+        cancellationOperation = Guid.NewGuid();
         cancellationError = null;
         cancellationReason = "";
         teacherPayChoice = "pending";
@@ -500,7 +519,7 @@
         try
         {
             bool? payable = teacherPayChoice switch { "paid" => true, "unpaid" => false, _ => null };
-            var changed = await Store.CancelSessionAsync(actor, AcademyId, impact, cancellationReason, payable, default);
+            var changed = await Store.CancelSessionAsync(actor, AcademyId, impact, cancellationReason, payable, default, cancellationOperation);
             detail = null;
             Snackbar.Add(changed ? "Clase cancelada." : "La clase ya estaba cancelada.", Severity.Success);
             await Load();
@@ -515,6 +534,30 @@
             cancellationError = "La clase ha cambiado. Consulta de nuevo las consecuencias antes de cancelar.";
         }
         catch (Npgsql.NpgsqlException) { cancellationError = "No se pudo confirmar la cancelación. Comprueba el estado antes de reintentar."; }
+        finally { cancellationBusy = false; }
+    }
+
+    private async Task ConfirmRestoration()
+    {
+        if (detail is not { CancelledAt: { } cancelledAt } entry || cancellationBusy) return;
+        reasonInvalid = string.IsNullOrWhiteSpace(cancellationReason);
+        if (reasonInvalid) return;
+        cancellationBusy = true;
+        cancellationError = null;
+        try
+        {
+            await Store.RestoreCancelledSessionAsync(actor, AcademyId, entry.Id, cancelledAt, cancellationReason, default);
+            detail = null;
+            Snackbar.Add("Clase restaurada.", Severity.Success);
+            await Load();
+        }
+        catch (UnauthorizedAccessException) { cancellationError = "No tienes permiso para restaurar esta clase."; }
+        catch (SessionCancellationException ex) { cancellationError = ex.Message; }
+        catch (FinancialPeriodClosedException ex) { cancellationError = ex.Message; }
+        catch (TeacherSettlementException ex) { cancellationError = ex.Message; }
+        catch (SessionLocalTimeException) { cancellationError = "Revisa la hora de la franja antes de restaurar."; }
+        catch (DbUpdateConcurrencyException) { cancellationError = "La clase ha cambiado. Recarga la agenda."; }
+        catch (Npgsql.NpgsqlException) { cancellationError = "No se pudo confirmar la restauración. Comprueba el estado antes de reintentar."; }
         finally { cancellationBusy = false; }
     }
 
