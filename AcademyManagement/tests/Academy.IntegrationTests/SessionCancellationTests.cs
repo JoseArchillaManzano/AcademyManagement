@@ -229,12 +229,17 @@ public sealed class SessionCancellationTests
         var row = Assert.Single(await store.CancellationCompensationsAsync(scenario.Owner, scenario.Academy, null, default));
         Assert.Equal(CancellationCorrectionKind.Review, row.Kind);
         var past = new DateOnly(scenario.Today.Year, scenario.Today.Month, 1).AddMonths(-1);
+        var sourcePeriod = past.AddMonths(1);
         await using (var db = scenario.Data())
+        {
             await db.Set<ClassCancellationEvent>().ExecuteUpdateAsync(setters => setters.SetProperty(e => e.Date, past));
+            await db.Set<MonthlyCharge>().Where(c => c.Id == draft.Id).ExecuteUpdateAsync(setters =>
+                setters.SetProperty(c => c.Year, sourcePeriod.Year).SetProperty(c => c.Month, sourcePeriod.Month));
+        }
 
         var closing = await store.FinancialPeriodAsync(scenario.Owner, scenario.Academy, past, default);
         Assert.Equal(1, closing.Issues.CancellationReviews);
-        Assert.Equal(1, (await store.FinancialPeriodAsync(scenario.Owner, scenario.Academy, day, default)).Issues.CancellationReviews);
+        Assert.Equal(1, (await store.FinancialPeriodAsync(scenario.Owner, scenario.Academy, sourcePeriod, default)).Issues.CancellationReviews);
         await Assert.ThrowsAsync<FinancialPeriodValidationException>(() =>
             store.CloseFinancialPeriodAsync(scenario.Owner, scenario.Academy, past, closing.Version, Guid.NewGuid(), "Cierre", default));
         var prior = Assert.Single(row.PreviousAdjustments).Id;
