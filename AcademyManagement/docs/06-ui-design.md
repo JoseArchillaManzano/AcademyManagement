@@ -153,4 +153,6 @@ Festivos y cierres tiene listado por mes, historial y diálogos de alta y anulac
 
 Agenda muestra avisos al haber cambios pendientes o incidencias de reconciliación. Cada aviso identifica el mes, indica si cabe un reintento automático y ofrece acceso al periodo o al flujo que requiere revisión. Mantenimiento avanzado sigue accesible y la aplicación avisa cuando la automatización está desactivada para la academia.
 
+Cuando una matrícula afecta a una clase que ya comenzó, el aviso de lista pendiente se conserva. Para un mes histórico, tras generar las sesiones aparece la revisión económica con acceso a facturación y cierre. «Comprobar obligaciones» verifica el estado del periodo y conserva el aviso mientras haya incidencias bloqueantes.
+
 El propietario abre el mismo detalle desde Día, Semana y Listado. Mes lleva al día correspondiente. El detalle conserva la fecha y filtros y ofrece Pasar lista o consulta de asistencia según el estado. Una clase programada que aún no ha comenzado permite abrir la revisión de cancelación. El diálogo presenta el impacto económico, las recuperaciones afectadas, el motivo obligatorio y la decisión de remuneración. Después de guardar se vuelve a la agenda y el detalle muestra el motivo registrado.

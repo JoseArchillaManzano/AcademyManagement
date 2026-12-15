@@ -224,3 +224,25 @@ Las pruebas específicas verifican el guardado con motivo, los reintentos concur
 En Edge se verifica la revisión de consecuencias, la vuelta al detalle, el motivo obligatorio, la confirmación, la conservación de la fecha y la consulta del motivo guardado. Se comprueba el ancho del diálogo a 390, 768, 1024 y 1440 px.
 
 Pasaron primero las cinco pruebas específicas y después las 73 de regresión, incluidas 51 de integración y cinco de navegador, en PostgreSQL 16 temporal y Edge. Release terminó sin errores y EF Core confirmó que el modelo coincide con la última migración. El compilador notificó cuatro avisos NuGet de auditoría de las dependencias Identity 10.0.15. Docker y la comprobación manual con lector de pantalla siguen pendientes.
+
+## Revisión final de Agenda
+
+Se ejecutaron tres reproducciones temporales de integración en PostgreSQL 16. Las pruebas comprobaron el comportamiento actual y se retiraron de la suite para evitar fijar como esperado el defecto de matrícula.
+
+- **Cuota emitida.** Se emitió una cuota, se aplicó un ajuste negativo por el importe de la clase y se intentó cancelar. La operación siguió bloqueada porque la línea original permanece emitida y el ajuste carece de vínculo con la sesión.
+- **Matrícula de última hora.** Con una clase ya materializada, se registró la matrícula antes del inicio y se simuló el paso de la hora de inicio antes de ejecutar el procesador que invoca Hangfire. La tarea desapareció, el alumno quedó fuera de Pasar lista y la reconciliación manual ordinaria tampoco lo añadió.
+- **Recuperación histórica.** Se reabrió un mes anterior con obligaciones pendientes y se invocó la recuperación automática. Se repitió la llamada desde el mes que guardaría el job como nuevo punto de avance. Se conservó la incidencia. Generar sesiones manualmente retiró el aviso y dejó pendiente el borrador, que se obtuvo en el paso de facturación por separado. La prueba simula el punto de avance en la llamada al almacén; no modifica ni ejecuta los jobs de Hangfire.
+
+Las tres reproducciones pasaron en Release. La configuración de Hangfire y su aceptación en Compose se registran en [Despliegue](09-deployment.md#automatización-de-agenda-con-hangfire).
+
+## Seguimiento de Agenda y parche de dependencias
+
+El parche a 10.0.16 deja la auditoría NuGet sin paquetes vulnerables en los orígenes configurados. El recorrido de Edge de cambio de academia y control de acceso pasó con login, MFA, revocación y recuperación administrativa. El runtime corregido está disponible en Windows. La comprobación de la imagen de producción se conserva en las tareas de aceptación de Compose.
+
+Las pruebas específicas de la corrección verifican el alta, cambio y finalización de matrículas sobre sesiones ya materializadas. Simulan la llegada de Hangfire después de comenzar la clase y comprueban que se conserva al alumno actualizado a tiempo o la incidencia si llegó tarde. Al verificar que la lista se ha corregido, el aviso se retira. El escenario histórico verifica que la incidencia sobrevive al nuevo punto de avance, que generar sesiones deja visible la revisión económica y que validar las obligaciones resueltas permite retirar ese aviso.
+
+Release compiló sin errores ni avisos y EF Core confirmó que el modelo coincide con la última migración. La herramienta instalada de EF Core informó que su versión 10.0.15 es inferior a la versión de las bibliotecas 10.0.16.
+
+La primera regresión detectó dos supuestos desactualizados en las pruebas. Aislamiento esperaba que la reconciliación manual actualizara una lista que ya se había actualizado al guardar la matrícula. El reinicio con Hangfire agotó su espera después de un conflicto de serialización y antes del reintento programado. Se adaptó la primera comprobación para exigir que la reconciliación no tenga trabajo adicional y se amplió la espera de la segunda a dos minutos, conservando las comprobaciones del resultado. Ambas pruebas pasaron por separado después del ajuste.
+
+La regresión final pasó las 76 pruebas, incluidas 54 de integración y cinco de extremo a extremo, con PostgreSQL 16 temporal y Edge.

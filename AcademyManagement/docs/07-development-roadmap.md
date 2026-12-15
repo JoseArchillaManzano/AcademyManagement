@@ -136,3 +136,7 @@ Agenda de clases sigue cuatro entregas aprobadas. El propietario validó Día y 
 
 ## Posterior al piloto
 Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos complejos, apps nativas, offline, contratación SaaS y multisede según demanda. Antes de vender: revisar aislamiento reforzado (RLS), soporte auditado, licencias, contratos y operación. No incluir automáticamente en MVP.
+
+### Revisión final de Agenda
+
+La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.16 y las correcciones de matrículas de última hora y seguimiento histórico. Queda para decisión de producto la resolución de compensaciones por cancelación de clases con cuotas pagadas, incluidos alumnos de baja y cuantías que excedan una mensualidad posterior. Los ajustes vinculados, las compensaciones y la restauración aún están pendientes de implementación.
