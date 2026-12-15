@@ -49,7 +49,7 @@
                 <label>Motivo de la revisión<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
                 <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Review">Confirmar revisión económica</MudButton>
             }
-            @if (!item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
+            @if (!refunding && !item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
             {
                 @if (item.EligibleCharges.Count == 0) { <p>Sin cuota posterior elegible. La compensación sigue pendiente.</p> }
                 else
@@ -67,17 +67,48 @@
                     <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Apply">Confirmar aplicación íntegra</MudButton>
                 }
             }
+            @if (!item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
+            {
+                @if (refunding)
+                {
+                    <p>Confirma únicamente una devolución íntegra de @item.Amount.ToString("N2") @item.Currency ya realizada fuera de la aplicación.</p>
+                    <label>Fecha efectiva<input type="date" @bind="refundDate" required disabled="@busy" /></label>
+                    <label>Método
+                        <select @bind="refundMethod" disabled="@busy">
+                            @foreach (var method in Enum.GetValues<PaymentMethod>())
+                            {
+                                <option value="@method">@PaymentMethodText.Label(method)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Referencia (opcional)<input @bind="refundReference" maxlength="120" disabled="@busy" /></label>
+                    <label>Motivo de la devolución<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
+                    <MudButton Color="Color.Primary" Disabled="@busy" OnClick="Refund">Confirmar devolución realizada</MudButton>
+                    <MudButton Disabled="@busy" OnClick="() => Open(item)">Volver al detalle</MudButton>
+                }
+                else { <MudButton Disabled="@busy" OnClick="() => StartRefund(item)">Registrar devolución externa</MudButton> }
+            }
             @foreach (var application in item.Applications)
             {
-                <p>Cuota @application.ChargeMonth.ToString("MM/yyyy") · @(application.Reversed ? $"Aplicación anulada · {application.ReversalReason}" : $"Aplicada el {application.Date:dd/MM/yyyy}")</p>
+                @if (application.RefundMethod is { } method)
+                {
+                    <p>Devolución externa · @application.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(method)
+                        @if (application.RefundReference is { } reference) { <span> · @reference</span> }
+                        · @application.RefundReason</p>
+                }
+                else { <p>Cuota @(application.ChargeMonth?.ToString("MM/yyyy")) · Aplicada el @application.Date.ToString("dd/MM/yyyy")</p> }
+                @if (application.Reversed)
+                {
+                    <p>Registro anulado el @(application.ReversedOn?.ToString("dd/MM/yyyy")) · @application.ReversalReason</p>
+                }
                 @if (!application.Reversed && !item.Restored)
                 {
                     @if (reversing == application.Id)
                     {
                         <label>Motivo de la anulación<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
-                        <MudButton Color="Color.Error" Disabled="@busy" OnClick="Reverse">Confirmar anulación de la aplicación</MudButton>
+                        <MudButton Color="Color.Error" Disabled="@busy" OnClick="Reverse">@(application.RefundMethod.HasValue ? "Confirmar anulación de la devolución" : "Confirmar anulación de la aplicación")</MudButton>
                     }
-                    else { <MudButton Disabled="@busy" OnClick="() => StartReversal(application.Id)">Anular aplicación errónea</MudButton> }
+                    else { <MudButton Disabled="@busy" OnClick="() => StartReversal(application.Id)">@(application.RefundMethod.HasValue ? "Anular devolución registrada por error" : "Anular aplicación errónea")</MudButton> }
                 }
             }
             <MudButton Disabled="@busy" OnClick="() => selected = null">Cerrar</MudButton>
@@ -93,7 +124,10 @@
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false };
     private List<CancellationCompensation> rows = [];
     private CancellationCompensation? selected;
-    private bool busy, loading;
+    private bool busy, loading, refunding;
+    private DateOnly? refundDate;
+    private PaymentMethod refundMethod;
+    private string? refundReference;
     private string actor = "", choice = "", reason = "";
     private string? error, message;
     private Guid operation;
@@ -117,7 +151,29 @@
         choice = reason = "";
         error = null;
         reversing = null;
+        refunding = false;
         operation = Guid.NewGuid();
+    }
+
+    private void StartRefund(CancellationCompensation item)
+    {
+        Open(item);
+        refundDate = null;
+        refundMethod = PaymentMethod.Cash;
+        refundReference = null;
+        refunding = true;
+    }
+
+    private Task Refund()
+    {
+        if (selected is not { } item || busy) return Task.CompletedTask;
+        if (refundDate is not DateOnly date)
+        {
+            error = "Indica la fecha efectiva de devolución.";
+            return Task.CompletedTask;
+        }
+        return Save(() => Store.RegisterExternalCompensationRefundAsync(actor, AcademyId, item.Id, operation,
+            date, refundMethod, refundReference, reason, default));
     }
 
     private void StartReversal(Guid id)
@@ -160,6 +216,7 @@
         CancellationCorrectionKind.Review => "Revisión económica pendiente",
         CancellationCorrectionKind.DebtAdjustment => "Ajuste de deuda",
         CancellationCorrectionKind.LinkedAdjustment => "Ajuste anterior vinculado",
+        _ when row.Applications.Any(a => !a.Reversed && a.RefundMethod.HasValue) => "Devuelta",
         _ when row.Applications.Any(a => !a.Reversed) => "Aplicada",
         _ => row.EligibleCharges.Count == 0 ? "Pendiente · sin cuota elegible" : "Compensación pendiente"
     };

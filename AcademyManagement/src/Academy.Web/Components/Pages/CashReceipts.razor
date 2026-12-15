@@ -15,7 +15,7 @@
 @if (view is not null)
 {
     <fieldset disabled="@busy">
-        <legend>Fecha de cobro</legend>
+        <legend>Fecha del movimiento</legend>
         <div class="validated-field">
             <label>Desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from"
                                @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
@@ -26,7 +26,7 @@
                                           @bind:after="() => fieldErrors.Clear(nameof(through))" /></label>
             <FieldError Errors="fieldErrors" Field="@nameof(through)" />
         </div>
-        <button class="primary-action" @onclick="Refresh">Mostrar cobros</button>
+        <button class="primary-action" @onclick="Refresh">Mostrar movimientos</button>
     </fieldset>
     <p>Cobros recibidos del @Date(view.From) al @Date(view.Through)</p>
     <div class="metric-strip">
@@ -62,6 +62,19 @@
             <td><a href="@($"/academy/{AcademyId}/billing/payments/{receipt.Id}/receipt?from={view.From:yyyy-MM-dd}&through={view.Through:yyyy-MM-dd}")" data-enhance-nav="false">Ver justificante</a></td>
         </Row>
     </RecordsTable>
+    <h2>Devoluciones externas</h2>
+    <div class="metric-strip">
+        <MetricCard Label="Total devuelto">@Money(view.Refunds.Where(r => !r.Reversed).Sum(r => r.Amount)) @view.Currency</MetricCard>
+    </div>
+    <RecordsTable TItem="CashRefund" Label="Devoluciones externas" Columns="@RefundColumns" Items="view.Refunds"
+                  SearchText="@(refund => refund.Student)" SearchLabel="Buscar devolución por alumno" ShowPaginationOptions="true"
+                  EmptyText="No hay devoluciones registradas entre estas fechas.">
+        <Row Context="refund">
+            <td>@Date(refund.Date)</td><td>@refund.Student</td><td>@PaymentMethodText.Label(refund.Method)</td>
+            <td>@Money(refund.Amount) @view.Currency</td><td>@refund.Reference</td><td>@refund.Reason</td>
+            <td>@(refund.Reversed ? $"Anulada · {refund.ReversalReason}" : "Devuelta")</td>
+        </Row>
+    </RecordsTable>
 }
 else if (!busy && canRetry)
 {
@@ -74,6 +87,7 @@ else if (!busy && canRetry)
     [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly string[] Columns = ["Fecha", "Alumno", "Método", "Importe", "Registrado por", "Estado", "Justificante"];
+    private static readonly string[] RefundColumns = ["Fecha", "Alumno", "Método", "Importe", "Referencia", "Motivo", "Estado"];
     private readonly FieldErrors fieldErrors = new();
     private CashReceiptsView? view;
     private Dictionary<PaymentMethod, decimal> totals = [];
