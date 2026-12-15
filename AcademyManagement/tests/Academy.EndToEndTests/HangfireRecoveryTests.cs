@@ -126,7 +126,8 @@ public sealed class HangfireRecoveryTests
         using var server = Process.Start(info)!;
         var output = server.StandardOutput.ReadToEndAsync();
         var errors = server.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        // Allow a Hangfire retry and the next storage poll after contention at startup.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var completed = false;
         try
         {

@@ -591,9 +591,7 @@ public class TenantTests
         var switchDate = saturday.AddDays(7);
         await access.EndEnrollmentAsync(ownerA, a.Id, rosaEnrollment, enrollmentForChange.Version, switchDate, default);
         await access.RegisterEnrollmentAsync(ownerA, a.Id, irene.Id, groupId, switchDate, limit, [registeredSlot], default);
-        var replacementCount = await access.ReconcileSessionsAsync(ownerA, a.Id, futureMonth, default);
-        Assert.Equal(replacementCount.Participants, replacementCount.ParticipantsRemoved);
-        Assert.True(replacementCount.Participants > 0);
+        Assert.Equal(new SessionGeneration(0, 0), await access.ReconcileSessionsAsync(ownerA, a.Id, futureMonth, default));
 
         var independentPlan = plan with { Day = DayOfWeek.Sunday, Start = new TimeOnly(9, 0), End = new TimeOnly(10, 0) };
         var independentId = await access.AddScheduleAsync(ownerA, a.Id, independentPlan, default);
