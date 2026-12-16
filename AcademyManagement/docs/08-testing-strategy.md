@@ -264,3 +264,9 @@ La revisión recorre cancelación de clase, ajuste de cuota emitida, compensaci�
 La validación local usa PostgreSQL 16 temporal. La aceptación del flujo en Compose y la restauración real de una copia siguen pendientes. Al comprobar Docker Desktop, el motor Linux no estaba accesible en el entorno de verificación.
 
 Release compiló sin errores ni avisos. EF Core confirmó la sincronización de la migración. Pasaron las 80 pruebas de regresión, incluidas 58 de integración y cinco de extremo a extremo con Edge, y la repetición específica de concurrencia entre aplicación y devolución.
+
+## Profesores en el Design System
+
+En Edge se comprueba el alta a 390, 768 y 1440 px, la validación junto al campo y la conservación de la cuenta vinculada. A 390 px se comprueban la apertura y validación del diálogo de tarifa, el regreso del foco al botón y el retorno desde una ficha abierta en la segunda página de una búsqueda tolerante a tildes. El listado y el diálogo conservan el ancho del documento.
+
+Release compiló sin errores ni avisos. Pasaron 79 pruebas en la regresión general y se repitió con éxito el recorrido actualizado de Profesores en una compilación aislada, con Edge y PostgreSQL 16 temporal. La revisión manual con lector de pantalla sigue pendiente.

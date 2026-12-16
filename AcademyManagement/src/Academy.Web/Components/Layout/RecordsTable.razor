@@ -112,6 +112,7 @@
 
     protected override void OnInitialized()
     {
+        previousResetToken = ResetPageToken;
         sortColumn = DefaultSortColumn;
         if (InitialState is not { } state) return;
         query = state.Query;

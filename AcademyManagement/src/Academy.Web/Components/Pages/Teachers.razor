@@ -4,25 +4,32 @@
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage
+@using System.Security.Cryptography
+@using Microsoft.JSInterop
+@inject ProtectedSessionStorage BrowserStorage
+@inject NavigationManager Navigation
 @inject AcademyStore Store
 
 <PageTitle>Profesores</PageTitle>
 <ViewHeading Title="Profesores" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
-    @if (teachers is not null)
+    @if (teachers is not null && ready)
     {
-        <a class="action-link" href="@($"/academy/{AcademyId}/teachers/new")" data-enhance-nav="false">Nuevo profesor</a>
+        <a class="action-link" href="@NewHref" @onclick="OpenNew" @onclick:preventDefault data-enhance-nav="false">Nuevo profesor</a>
     }
 </ViewHeading>
-@if (teachers is not null)
+@if (teachers is not null && ready)
 {
-    <div class="directory-tools">
-        <label>Buscar por nombre<input type="search" @bind="search" /></label>
-        <button disabled="@loading" @onclick="Search">Buscar</button>
-    </div>
-    <RecordsTable TItem="TeacherRow" Label="Profesores" Columns="@(new[] { "Profesor", "Correo electrónico", "Teléfono", "Estado", "Cuenta" })"
-                  Items="teachers" EmptyText="No hay profesores que coincidan.">
+    <RecordsTable @ref="directory" TItem="TeacherRow" Label="Profesores" Columns="@Columns"
+                  Items="VisibleTeachers" EmptyText="No hay profesores." InitialState="state"
+                  SearchLabel="Buscar por nombre o apellidos" SearchText="@(teacher => teacher.Name)"
+                  AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true"
+                  SortBy="Sort" DefaultSortColumn="0" ResetPageToken="@status">
+        <FilterContent>
+            <label>Estado<select @bind="status"><option value="">Todos</option><option value="active">Activos</option><option value="inactive">Inactivos</option></select></label>
+        </FilterContent>
         <Row Context="teacher">
-            <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}")" data-enhance-nav="false">@teacher.Name</a></td>
+            <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}")" @onclick="() => OpenProfile(teacher.Id)" @onclick:preventDefault data-enhance-nav="false">@teacher.Name</a></td>
             <td>@(string.IsNullOrWhiteSpace(teacher.Email) ? "—" : teacher.Email)</td>
             <td>@(string.IsNullOrWhiteSpace(teacher.Phone) ? "—" : teacher.Phone)</td>
             <td><span class="status-chip">@(teacher.IsActive ? "Activo" : "Inactivo")</span></td>
@@ -41,15 +48,67 @@
     [Parameter] public Guid AcademyId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private List<TeacherRow>? teachers;
-    private string actor = "", search = "";
+    [SupplyParameterFromQuery] public bool Resume { get; set; }
+    private static readonly string[] Columns = ["Profesor", "Correo electrónico", "Teléfono", "Estado", "Cuenta"];
+    private static readonly IReadOnlyDictionary<int, Func<TeacherRow, IComparable>> Sort =
+        new Dictionary<int, Func<TeacherRow, IComparable>> { [0] = row => row.Name, [3] = row => row.IsActive };
+    public sealed record DirectoryContext(RecordsTableState Table, string Status);
+    private RecordsTable<TeacherRow>? directory;
+    private RecordsTableState? state;
+    private string actor = "", status = "";
+    private bool ready;
+    private string ContextKey => $"teachers-directory:{AcademyId}:{actor}";
+    private string NewHref => $"/academy/{AcademyId}/teachers/new";
+    private IReadOnlyList<TeacherRow> VisibleTeachers => status.Length == 0 ? teachers! :
+        teachers!.Where(row => row.IsActive == (status == "active")).ToList();
     private string? error;
     private bool loading, canRetry;
 
     protected override async Task OnParametersSetAsync()
     {
         teachers = null;
+        ready = !Resume;
+        state = null;
+        status = "";
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Search();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (ready || teachers is null) return;
+        try
+        {
+            var stored = await BrowserStorage.GetAsync<DirectoryContext>(ContextKey);
+            if (stored.Success && stored.Value is { } saved)
+            {
+                state = saved.Table;
+                status = saved.Status;
+            }
+            await BrowserStorage.DeleteAsync(ContextKey);
+        }
+        catch (Exception ex) when (ex is JSException or CryptographicException) { }
+        ready = true;
+        StateHasChanged();
+    }
+
+    private async Task SaveDirectory()
+    {
+        if (directory is null) return;
+        try { await BrowserStorage.SetAsync(ContextKey, new DirectoryContext(directory.State, status)); }
+        catch (JSException) { }
+    }
+
+    private async Task OpenNew()
+    {
+        await SaveDirectory();
+        Navigation.NavigateTo(NewHref, forceLoad: true);
+    }
+
+    private async Task OpenProfile(Guid id)
+    {
+        await SaveDirectory();
+        Navigation.NavigateTo($"/academy/{AcademyId}/teachers/{id}", forceLoad: true);
     }
 
     private async Task Search()
@@ -58,7 +117,7 @@
         loading = true;
         error = null;
         canRetry = false;
-        try { teachers = await Store.TeachersAsync(actor, AcademyId, search, default); }
+        try { teachers = await Store.TeachersAsync(actor, AcademyId, "", default); }
         catch (UnauthorizedAccessException) { teachers = null; error = "Acceso denegado."; }
         catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el listado."; canRetry = true; }
         finally { loading = false; }

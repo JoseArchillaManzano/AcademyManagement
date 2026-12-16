@@ -303,9 +303,18 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                     await invited.GetByText("Actualmente no tienes alumnos asignados.", new() { Exact = true }).WaitForAsync();
                 }
             }
-            await page.GetByLabel("Importe por hora").FillAsync("13,25");
-            await page.GetByLabel("Válida desde").FillAsync("2026-10-01");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await page.SetViewportSizeAsync(390, 844);
+            var addTeacherRate = page.GetByRole(AriaRole.Button, new() { Name = "Añadir tarifa", Exact = true });
+            await addTeacherRate.ClickAsync();
+            var teacherRateDialog = page.GetByRole(AriaRole.Dialog);
+            await teacherRateDialog.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await Assertions.Expect(teacherRateDialog.GetByLabel("Importe por hora")).ToHaveAttributeAsync("aria-invalid", "true");
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+            await teacherRateDialog.GetByLabel("Importe por hora").FillAsync("13,25");
+            await teacherRateDialog.GetByLabel("Válida desde").FillAsync("2026-10-01");
+            await teacherRateDialog.GetByRole(AriaRole.Button, new() { Name = "Guardar tarifa" }).ClickAsync();
+            await Assertions.Expect(teacherRateDialog).ToBeHiddenAsync();
+            await Assertions.Expect(addTeacherRate).ToBeFocusedAsync();
             await page.GetByRole(AriaRole.Cell, new() { Name = "01/09/2026 – 01/10/2026" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al listado" }).ClickAsync();
             var teacherRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Docente ficticio" });
@@ -314,6 +323,26 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await teacherRow.GetByRole(AriaRole.Link, new() { Name = "Docente ficticio" }).ClickAsync();
             await page.GetByRole(AriaRole.Cell, new() { Name = "13,25 por hora" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al listado" }).ClickAsync();
+            await using (var teachersData = AcademyStore.ForTenant(db, north.Id))
+            {
+                teachersData.AddRange(Enumerable.Range(1, 11).Select(index => new Teacher
+                {
+                    AcademyId = north.Id, Name = $"Docente ficticio {index:00}"
+                }));
+                await teachersData.SaveChangesAsync();
+            }
+            await page.ReloadAsync();
+            var teacherSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por nombre o apellidos" });
+            await teacherSearch.FillAsync("dócente ficticio");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+            var laterTeacher = page.GetByRole(AriaRole.Link, new() { Name = "Docente ficticio 11", Exact = true });
+            await laterTeacher.ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver al listado" }).ClickAsync();
+            await Assertions.Expect(teacherSearch).ToHaveValueAsync("dócente ficticio");
+            await Assertions.Expect(laterTeacher).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Anterior", Exact = true })).ToBeEnabledAsync();
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+            await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Grupos y aulas" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Horario semanal" }).ClickAsync();
