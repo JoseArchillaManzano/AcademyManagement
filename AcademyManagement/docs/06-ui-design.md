@@ -74,7 +74,9 @@ Inicio abre el panel del mes local en curso. El selector permite consultar perio
 
 ## Liquidaciones docentes
 
-El propietario abre Liquidaciones en el menú económico, elige el mes y genera o actualiza los borradores. El listado y el detalle separan horas programadas, remunerables, no remunerables y por decidir. El detalle presenta las tarifas por sesión, las incidencias, los pagos y el historial de aprobación. Las operaciones económicas piden confirmación y los cambios motivados muestran su campo de motivo. En la lista, el propietario decide si habilita el acceso docente. Con el acceso habilitado, Mis liquidaciones muestra únicamente liquidaciones propias aprobadas y su estado de pago.
+Pagos a profesores muestra el mes local y admite enlaces con AAAA-MM o AAAA-MM-DD. Calcular importes y Actualizar cálculo guardan borradores del periodo consultado. El coste parcial excluye liquidaciones por revisar. Los indicadores agrupan por moneda y se refieren a las liquidaciones del periodo, independientemente de la fecha de caja o de los filtros. La acción por profesor lleva a las incidencias, la revisión para aprobar tras finalizar el mes, el registro de un pago ya realizado o el historial. Abrir la ficha con pay=true solo presenta el formulario si el propietario puede pagar una liquidación aprobada con saldo. Toda escritura conserva su confirmación y sus validaciones de servidor.
+
+Configuración → Acceso docente a liquidaciones controla la consulta de las propias liquidaciones aprobadas. Solo el propietario cambia este permiso. Mis liquidaciones conserva la lectura restringida. El selector mensual se comparte con Cuotas y cobros. Las flechas consultan directamente y Consultar mes aplica la entrada escrita.
 
 ## Gastos
 

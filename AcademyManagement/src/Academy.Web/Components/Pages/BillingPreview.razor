@@ -11,7 +11,13 @@
 @inject AcademyStore Store
 
 <PageTitle>Cuotas y cobros</PageTitle>
-<ViewHeading Title="Cuotas y cobros" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia" />
+<div class="finance-view">
+<ViewHeading Title="Cuotas y cobros" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
+    @if (overview is { } period && area != Area.Credits)
+    {
+        <FinancePeriod Path="@BillingPath" Label="Mes de cuotas" Month="period.Month" Today="period.Today" Busy="busy" Selected="SelectMonth" />
+    }
+</ViewHeading>
 <MudDialogProvider />
 @if (message.Length > 0) { <p role="status">@message</p> }
 @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Actualizando cuotas" /> }
@@ -32,18 +38,11 @@
     }
     else
     {
-        <form class="billing-period" action="@BillingPath" method="get" @key="view.Month.DayNumber">
-            <button type="button" disabled="@(busy || view.Month.Year == 1 && view.Month.Month == 1)" aria-label="Mes anterior" @onclick="() => SelectMonth(view.Month.AddMonths(-1))">‹</button>
-            <input aria-label="Mes de cuotas" name="month" type="month" placeholder="AAAA-MM" pattern="[0-9]{4}-[0-9]{2}" required value="@view.Month.ToString("yyyy-MM")" disabled="@busy" />
-            <button type="submit" disabled="@busy">Consultar mes</button>
-            <button type="button" disabled="@(busy || view.Month.Year == 9999 && view.Month.Month == 12)" aria-label="Mes siguiente" @onclick="() => SelectMonth(view.Month.AddMonths(1))">›</button>
-            <button type="button" disabled="@busy" @onclick="() => SelectMonth(view.Today)">Este mes</button>
-        </form>
         @if (area == Area.Payments)
         {
             @if (view.Issued.Count > 0)
             {
-                <div class="metric-strip">
+                <div class="metric-strip charge-totals">
                     <MetricCard Label="Total de las cuotas">@Money(view.Issued.Sum(x => x.AdjustedTotal)) @unit</MetricCard>
                     <MetricCard Label="Cobrado para las cuotas del mes">@Money(view.Issued.Sum(x => x.Paid)) @unit</MetricCard>
                     <MetricCard Label="Compensado">@Money(view.Issued.Sum(x => x.Compensated)) @unit</MetricCard>
@@ -104,7 +103,7 @@
         {
             var rows = preparation;
             var problems = rows.Count(x => x.State is "Desactualizada" or "Revisar");
-            <div class="metric-strip">
+            <div class="metric-strip preparation-totals">
                 <MetricCard Label="Alumnos">@rows.Count</MetricCard>
                 <MetricCard Label="Listas para emitir">@readyCount</MetricCard>
                 <MetricCard Label="Por revisar">@problems</MetricCard>
@@ -230,6 +229,8 @@ else if (!busy)
         }
     </form>
 }
+
+</div>
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }

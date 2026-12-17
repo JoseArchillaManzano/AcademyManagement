@@ -7,88 +7,176 @@
 @using System.Security.Claims
 @using MudBlazor
 @inject AcademyStore Store
+@inject NavigationManager Navigation
 
-<PageTitle>Liquidaciones</PageTitle>
-<ViewHeading Title="@(view?.IsOwner == false ? "Mis liquidaciones" : "Liquidaciones de profesores")" />
+<PageTitle>@Title</PageTitle>
+<div class="finance-view">
+<ViewHeading Title="@Title">
+    @if (view is { } period)
+    {
+        <FinancePeriod Path="@Path" Label="Mes de liquidaciones" Month="period.Month" Today="period.Today" Busy="busy" Selected="SelectMonth" />
+    }
+</ViewHeading>
 @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
 @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando liquidaciones" /> }
 @if (view is { } month)
 {
-    <fieldset disabled="@busy">
-        <legend>Periodo</legend>
-        <label>Fecha del mes<input type="date" @bind="selected" /></label>
-        <button @onclick="() => Run(Read)">Mostrar liquidaciones</button>
-        @if (month.IsOwner)
-        {
-            <button type="button" class="primary-action" disabled="@(selected is null)" @onclick="Generate">Generar o actualizar borradores</button>
-        }
-    </fieldset>
-
-    @if (month.IsOwner && visibility is not null)
+    var ended = month.Month.AddMonths(1) <= month.Today;
+    var review = month.Rows.Count(NeedsReview);
+    var periodName = month.Month.ToString("MMMM yyyy", Spanish);
+    @if (month.IsOwner)
     {
-        <MudPaper Outlined="true" Class="recovery-card">
-            <label><input type="checkbox" @bind="allowTeacher" disabled="@busy" /> Permitir a los profesores consultar sus liquidaciones aprobadas</label>
-            <button type="button" disabled="@(busy || visibility.Allowed == allowTeacher)" @onclick="SaveVisibility">Guardar acceso docente</button>
-        </MudPaper>
+        @foreach (var group in month.Rows.GroupBy(x => x.Currency))
+        {
+            var known = group.Where(x => !NeedsReview(x)).ToList();
+            var incomplete = known.Count != group.Count();
+            <div class="metric-strip">
+                <MetricCard Label="@(incomplete ? "Coste calculado (parcial)" : "Coste calculado")">
+                    @(known.Count == 0 ? "Por calcular" : TeacherSettlementText.Money(known.Sum(x => x.Total), group.Key))
+                </MetricCard>
+                <MetricCard Label="Aprobado por pagar"><span class="finance-warning">@TeacherSettlementText.Money(group.Where(x => x.ApprovedAt != null).Sum(x => x.Total - x.Paid), group.Key)</span></MetricCard>
+                <MetricCard Label="Pagado de estas liquidaciones"><span class="finance-success">@TeacherSettlementText.Money(group.Sum(x => x.Paid), group.Key)</span></MetricCard>
+                <MetricCard Label="Profesores por revisar">@(group.Count(NeedsReview))</MetricCard>
+            </div>
+        }
+        <div class="finance-banner">
+            <div>
+                <strong>@periodName</strong>
+                @if (month.Rows.Count == 0)
+                {
+                    <p>Calcula los importes según las horas programadas y las tarifas de cada profesor.</p>
+                }
+                else if (review > 0)
+                {
+                    <p>El coste excluye los importes por revisar. Comprueba las tarifas, las clases canceladas y los ajustes.</p>
+                }
+                else if (!ended)
+                {
+                    <p>Podrás aprobar los importes cuando termine el mes.</p>
+                }
+                else
+                {
+                    <p>Revisa cada importe antes de aprobarlo. Registra el pago cuando lo hayas realizado.</p>
+                }
+            </div>
+            <button type="button" class="primary-action" disabled="@busy" @onclick="Generate">@(month.Rows.Count == 0 ? "Calcular importes" : "Actualizar cálculo")</button>
+        </div>
     }
-
-    <RecordsTable TItem="TeacherSettlementSummary" Label="Liquidaciones del mes" Columns="@Columns" Items="month.Rows"
-                  EmptyText="No hay liquidaciones para este mes.">
-        <Row Context="row">
-            <td><a href="@($"/academy/{AcademyId}/settlements/{row.Id}")" data-enhance-nav="false">@row.Teacher</a></td>
-            <td>@TeacherSettlementText.Duration(row.PlannedMinutes)</td>
-            <td>@TeacherSettlementText.Duration(row.PayableMinutes)</td>
-            <td>@TeacherSettlementText.Duration(row.NonPayableMinutes)</td>
-            <td>@TeacherSettlementText.Duration(row.UndecidedMinutes)</td>
-            <td>@TeacherSettlementText.Money(row.Total, row.Currency)</td>
-            <td><span class="status-chip">@TeacherSettlementText.Status(row)</span></td>
-        </Row>
-    </RecordsTable>
+    @if (month.Rows.Count > 0)
+    {
+        <RecordsTable @key="month.Month" TItem="TeacherSettlementSummary" Label="Liquidaciones del mes" Columns="@Columns"
+            Items="@(month.Rows.Where(x => filter == "" || State(x, ended) == filter).OrderByDescending(NeedsReview).ToList())"
+            SearchText="@(x => x.Teacher)" SearchLabel="Buscar profesor" IgnoreSearchDiacritics="true" AllowClearSearch="true"
+            ResetPageToken="@filter" EmptyText="No hay profesores que coincidan con los filtros.">
+            <FilterContent>
+                <label>Estado de la liquidación
+                    <select @bind="filter">
+                        <option value="">Todos</option>
+                        @foreach (var state in month.Rows.Select(x => State(x, ended)).Append(filter).Where(x => x.Length > 0).Distinct())
+                        {
+                            <option value="@state">@state</option>
+                        }
+                    </select>
+                </label>
+            </FilterContent>
+            <Row Context="row">
+                @{
+                    var state = State(row, ended);
+                    var href = $"{Path}/{row.Id}";
+                    var pay = month.IsOwner && state == "Pendiente de pago";
+                }
+                <td><a href="@href" data-enhance-nav="false">@row.Teacher</a></td>
+                <td>@TeacherSettlementText.Duration(row.PlannedMinutes)</td>
+                <td>@TeacherSettlementText.Duration(row.PayableMinutes)
+                    @if (row.UndecidedMinutes > 0) { <small class="finance-warning">@TeacherSettlementText.Duration(row.UndecidedMinutes) por decidir</small> }
+                </td>
+                <td class="finance-amount">@TeacherSettlementText.Money(row.Total, row.Currency)</td>
+                <td><span class="status-chip @ColorFor(state)">@state</span></td>
+                <td><a href="@(pay ? href + "?pay=true" : href)" class="@(pay ? "action-link" : "")"
+                       aria-label="@($"{ActionFor(state, month.IsOwner)} · {row.Teacher}")" data-enhance-nav="false">@ActionFor(state, month.IsOwner)</a></td>
+            </Row>
+        </RecordsTable>
+    }
+    else if (!month.IsOwner)
+    {
+        <p>No tienes liquidaciones aprobadas para @periodName.</p>
+    }
+    @if (month.IsOwner)
+    {
+        <a href="@($"{Path}/access")" data-enhance-nav="false">Configurar acceso docente</a>
+    }
 }
+else if (!busy)
+{
+    <a href="@Path" data-enhance-nav="false">Consultar el mes actual</a>
+}
+</div>
 
 @code {
-    private static readonly string[] Columns = ["Profesor", "Horas programadas", "Horas remunerables", "Horas no remunerables", "Horas por decidir", "Importe", "Estado"];
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly string[] Columns = ["Profesor", "Horas previstas", "Horas a pagar", "Importe", "Estado", "Acción"];
+    private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
     private TeacherSettlementMonth? view;
-    private TeacherSettlementVisibility? visibility;
-    private DateOnly? selected;
-    private string actor = "";
+    private string actor = "", filter = "";
     private string? error, message;
-    private bool busy, allowTeacher;
+    private bool busy;
+    private string Path => $"/academy/{AcademyId}/settlements";
+    private string Title => view?.IsOwner == false ? "Mis liquidaciones" : "Pagos a profesores";
+    private static bool NeedsReview(TeacherSettlementSummary row) => row.Total is null or < 0 || row.UndecidedMinutes > 0;
+    private static string State(TeacherSettlementSummary row, bool ended) =>
+        NeedsReview(row) ? "Por revisar" : row.ApprovedAt == null ? (ended ? "Por aprobar" : "Provisional") :
+        row.Total == 0 ? "Sin saldo" : row.Paid > 0 ? "Pagada" : "Pendiente de pago";
+    private static string ColorFor(string state) => state switch
+    {
+        "Por revisar" => "charge-overdue", "Pagada" or "Sin saldo" => "charge-settled",
+        "Pendiente de pago" => "charge-due", _ => ""
+    };
+    private static string ActionFor(string state, bool owner) => !owner ? "Ver detalle" : state switch
+    {
+        "Por revisar" => "Revisar incidencias", "Por aprobar" => "Revisar y aprobar",
+        "Pendiente de pago" => "Registrar pago", "Pagada" => "Ver historial", _ => "Ver detalle"
+    };
 
     protected override async Task OnParametersSetAsync()
     {
-        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         view = null;
-        selected = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var date) ? date : null;
-        await Run(Read);
+        filter = "";
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        DateOnly? date = null;
+        if (MonthQuery is not null)
+        {
+            if (!DateOnly.TryParseExact(MonthQuery, new[] { "yyyy-MM", "yyyy-MM-dd" }, System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out var parsed))
+            {
+                error = "Indica el mes en formato AAAA-MM.";
+                return;
+            }
+            date = parsed;
+        }
+        await Run(() => Read(date));
     }
 
-    private async Task Read()
+    private async Task Read(DateOnly? date)
     {
-        view = await Store.TeacherSettlementsAsync(actor, AcademyId, selected, default);
-        selected = view.Month;
-        visibility = view.IsOwner ? await Store.TeacherSettlementVisibilityAsync(actor, AcademyId, default) : null;
-        allowTeacher = visibility?.Allowed == true;
+        view = null;
+        view = await Store.TeacherSettlementsAsync(actor, AcademyId, date, default);
+    }
+
+    private void SelectMonth(DateOnly month)
+    {
+        if (!busy) Navigation.NavigateTo($"{Path}?month={month:yyyy-MM}", forceLoad: true);
     }
 
     private Task Generate() => Run(async () =>
     {
-        if (selected is not DateOnly month) return;
-        await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, month, default);
-        await Read();
-        message = "Borradores actualizados.";
-    });
-
-    private Task SaveVisibility() => Run(async () =>
-    {
-        if (visibility is null) return;
-        await Store.ChangeTeacherSettlementVisibilityAsync(actor, AcademyId, visibility.Version, allowTeacher, default);
-        await Read();
-        message = "Acceso docente actualizado.";
+        if (view is not { IsOwner: true } current) return;
+        await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, current.Month, default);
+        await Read(current.Month);
+        filter = "";
+        message = view?.Rows.Count == 0 ? "No hay clases programadas para calcular en este mes." : "Cálculo actualizado.";
     });
 
     private async Task Run(Func<Task> action)

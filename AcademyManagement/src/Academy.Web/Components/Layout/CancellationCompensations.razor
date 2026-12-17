@@ -36,10 +36,10 @@
             <Row Context="row">
                 <td>@row.Student @if (!row.Active) { <span class="status-chip">Inactivo</span> }</td>
                 <td>@row.SessionDate.ToString("dd/MM/yyyy")</td>
-                <td>@row.Amount.ToString("N2") @row.Currency</td>
+                <td>@row.Amount.ToString("N2") @TeacherSettlementText.Unit(row.Currency)</td>
                 <td><span class="status-chip">@Status(row)</span></td>
                 <td>@Resolution(row)</td>
-                <td><MudButton OnClick="() => Open(row)" Size="Size.Small">Ver detalle</MudButton></td>
+                <td><MudButton Style="text-transform:none" OnClick="() => Open(row)" Size="Size.Small">Ver detalle</MudButton></td>
             </Row>
         </RecordsTable>
     </section>
@@ -50,7 +50,7 @@
     <DialogContent>
         @if (selected is { } item)
         {
-            <p>@item.Student · @item.Amount.ToString("N2") @item.Currency · @Status(item)</p>
+            <p>@item.Student · @item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency) · @Status(item)</p>
             @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
             @if (!item.Restored && item.Kind == CancellationCorrectionKind.Review)
             {
@@ -90,7 +90,7 @@
             {
                 @if (refunding)
                 {
-                    <p>Confirma únicamente una devolución íntegra de @item.Amount.ToString("N2") @item.Currency ya realizada fuera de la aplicación.</p>
+                    <p>Confirma únicamente una devolución íntegra de @item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency) ya realizada fuera de la aplicación.</p>
                     <label>Fecha efectiva<input type="date" @bind="refundDate" required disabled="@busy" /></label>
                     <label>Método
                         <select @bind="refundMethod" disabled="@busy">
