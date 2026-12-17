@@ -16,6 +16,7 @@ a { color: var(--mud-palette-primary); }
 .academy-menu p { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; color: #b6c6d9; margin: 20px 10px 6px; }
 .academy-menu .mud-nav-link { color: inherit; border-radius: 7px; padding: 9px 11px; }
 .academy-menu .mud-nav-link.active, .academy-menu .mud-nav-link:hover { color: white; background: #29466e; }
+.academy-menu .mud-nav-link.active, .academy-menu .mud-nav-link.active .mud-nav-link-text { color:#fff !important; }
 .academy-menu .mud-nav-link.active { box-shadow: inset 3px 0 #83b4ff; }
 .academy-menu .mud-nav-link-icon { color: inherit; }
 .academy-shell.mud-layout .academy-bar.mud-appbar { width: 100%; margin: 0; transition: none; border-bottom: 1px solid var(--mud-palette-divider); }

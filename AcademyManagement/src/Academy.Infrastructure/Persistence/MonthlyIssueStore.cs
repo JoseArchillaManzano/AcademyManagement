@@ -39,7 +39,7 @@ public sealed partial class AcademyStore
             var issued = 0;
             foreach (var draft in eligible)
             {
-                if (!current.TryGetValue(draft.StudentId, out var calculated) || !MatchesDraft(draft, calculated))
+                if (!current.TryGetValue(draft.StudentId, out var calculated) || !MatchesDraft(draft.Lines, calculated))
                 {
                     draft.RequiresReview = true;
                     requiresReview++;
@@ -62,11 +62,11 @@ public sealed partial class AcademyStore
             return new MonthlyIssueResult(issued, requiresReview, alreadyIssued, issueDate, dueDate);
         }, token);
 
-    private static bool MatchesDraft(MonthlyCharge draft, StudentMonthlyPreview calculated)
+    private static bool MatchesDraft(IReadOnlyCollection<ChargeLine> lines, StudentMonthlyPreview calculated)
     {
-        if (calculated.Total == null || draft.Lines.Count == 0 || draft.Lines.Count != calculated.Lines.Count) return false;
+        if (calculated.Total == null || lines.Count == 0 || lines.Count != calculated.Lines.Count) return false;
         var expected = calculated.Lines.ToDictionary(x => (x.EnrollmentId, x.SessionId));
-        return draft.Lines.All(saved =>
+        return lines.All(saved =>
             expected.TryGetValue((saved.EnrollmentId, saved.ClassSessionId), out var line) &&
             MatchesLine(saved, line, LineDescription(line)));
     }

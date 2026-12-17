@@ -358,6 +358,7 @@ public class TenantTests
         var storedDraft = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Drafts);
         Assert.Equal(33.01m, storedDraft.Total);
         Assert.False(storedDraft.RequiresReview);
+        Assert.True(storedDraft.Ready);
         Assert.Empty((await access.PreviewBillingAsync(ownerB, b.Id, monday, default)).Drafts);
         await using (var tenantDrafts = AcademyStore.ForTenant(db, a.Id))
         {
@@ -373,9 +374,13 @@ public class TenantTests
             slot with { GroupId = missingGroup, Day = DayOfWeek.Saturday, RoomId = null, Start = new TimeOnly(11, 0), End = new TimeOnly(12, 30) }, default);
         await access.RegisterEnrollmentAsync(ownerA, a.Id, linked.Id, missingGroup, monday, monday.AddDays(28), [missingSlot], default);
         await access.GenerateSessionsAsync(ownerA, a.Id, monday, default);
-        var missing = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Students, x => x.StudentId == linked.Id);
+        var afterEnrollment = await access.PreviewBillingAsync(ownerA, a.Id, monday, default);
+        var missing = Assert.Single(afterEnrollment.Students, x => x.StudentId == linked.Id);
         Assert.Null(missing.Total);
         Assert.Contains(missing.Lines, x => x.Source == PreviewRateSource.Missing && x.Minutes == 90 && x.Amount == null);
+        var outdated = Assert.Single(afterEnrollment.Drafts);
+        Assert.True(outdated.Outdated);
+        Assert.False(outdated.Ready);
         var dueDate = preview.Today.AddDays(10);
         var staleIssue = await access.IssueMonthlyDraftsAsync(ownerA, a.Id, monday, dueDate,
             [new(storedDraft.Id, storedDraft.Version)], default);
@@ -390,6 +395,7 @@ public class TenantTests
         await access.GenerateMonthlyDraftsAsync(ownerA, a.Id, monday, default);
         var currentDraft = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Drafts);
         Assert.Equal(51.01m, currentDraft.Total);
+        Assert.True(currentDraft.Ready);
         Assert.NotEqual(storedDraft.Version, currentDraft.Version);
         var approvals = new[] { new DraftForIssue(currentDraft.Id, currentDraft.Version) };
         await Assert.ThrowsAsync<ChargeDueDateException>(() =>

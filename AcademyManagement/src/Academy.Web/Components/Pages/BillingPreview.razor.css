@@ -25,7 +25,7 @@
 }
 .billing-note > div, .billing-note > strong { flex:1 1 18rem; }
 .billing-note p { margin:.25rem 0 0; }
-.balance-filter { display:block; max-width:16rem; margin-block:1rem; }
+.balance-filter { display:block; max-width:16rem; margin:0; }
 summary { cursor:pointer; color:#194d96; }
 details[open] summary { margin-bottom:.75rem; }
 details a { display:inline-block; margin-right:1rem; }
@@ -36,3 +36,12 @@ details a { display:inline-block; margin-right:1rem; }
     .billing-switch button { flex:1 1 auto; }
     .lines-scroll { max-width:65vw; }
 }
+
+form.billing-period input[name="month"] { flex:0 1 13rem; min-width:0; max-width:100%; }
+.amount { white-space:nowrap; font-variant-numeric:tabular-nums; }
+td .status-chip { white-space:nowrap; }
+.collect { display:inline-block; padding:.45rem .9rem; background:#2055a5; color:white; border-radius:.45rem; text-decoration:none; }
+.collect:hover { background:#173f80; }
+td details { border:none; padding:0; background:transparent; }
+td details summary { padding:.35rem 0; font-weight:600; }
+.billing-note p { max-width:65ch; }

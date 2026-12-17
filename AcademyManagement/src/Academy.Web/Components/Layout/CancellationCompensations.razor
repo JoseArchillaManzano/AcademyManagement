@@ -12,14 +12,33 @@
         <h2>Compensaciones y ajustes por clases canceladas</h2>
         @if (loading) { <p role="status">Cargando compensaciones…</p> }
         @if (message is not null) { <p role="status">@message</p> }
+        @if (StudentId is null && rows.Count > 0)
+        {
+            <p>@rows.Count(IsPending) pendientes de aplicar · @rows.Count(NeedsReview) por revisar</p>
+        }
         <RecordsTable TItem="CancellationCompensation" Label="Compensaciones y ajustes por clases canceladas"
-                      Columns="@Columns" Items="rows" SearchLabel="Buscar por alumno" SearchText="@(row => row.Student)"
-                      IgnoreSearchDiacritics="true" AllowClearSearch="true" EmptyText="Todavía no hay compensaciones ni ajustes de clases.">
+                      Columns="@Columns" Items="@VisibleRows" ResetPageToken="@filter" SearchLabel="Buscar por alumno" SearchText="@(row => row.Student)"
+                      IgnoreSearchDiacritics="true" AllowClearSearch="true" EmptyText="No hay compensaciones ni ajustes para esta consulta.">
+            <FilterContent>
+                @if (StudentId is null)
+                {
+                    <label>Estado de la compensación
+                        <select @bind="filter">
+                            <option value="all">Todos</option>
+                            <option value="pending">Pendientes de aplicar</option>
+                            <option value="review">Por revisar</option>
+                            <option value="applied">Aplicadas</option>
+                            <option value="refunded">Devueltas</option>
+                        </select>
+                    </label>
+                }
+            </FilterContent>
             <Row Context="row">
                 <td>@row.Student @if (!row.Active) { <span class="status-chip">Inactivo</span> }</td>
                 <td>@row.SessionDate.ToString("dd/MM/yyyy")</td>
                 <td>@row.Amount.ToString("N2") @row.Currency</td>
                 <td><span class="status-chip">@Status(row)</span></td>
+                <td>@Resolution(row)</td>
                 <td><MudButton OnClick="() => Open(row)" Size="Size.Small">Ver detalle</MudButton></td>
             </Row>
         </RecordsTable>
@@ -121,7 +140,7 @@
     [Parameter] public EventCallback Changed { get; set; }
     [Parameter] public Guid? StudentId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly string[] Columns = ["Alumno", "Clase", "Importe", "Estado", "Acciones"];
+    private static readonly string[] Columns = ["Alumno", "Clase", "Importe", "Estado", "Resolución", "Acciones"];
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false };
     private List<CancellationCompensation> rows = [];
     private CancellationCompensation? selected;
@@ -211,6 +230,27 @@
         catch (UnauthorizedAccessException) { error = "La operación ya no está disponible."; }
         catch (Npgsql.NpgsqlException) { error = "No se pudo confirmar la operación. Comprueba el estado antes de reintentar."; }
         finally { busy = false; }
+    }
+
+    private string filter = "all";
+    private static bool IsPending(CancellationCompensation row) => !row.Restored &&
+        row.Kind == CancellationCorrectionKind.Compensation && row.Applications.All(a => a.Reversed);
+    private static bool NeedsReview(CancellationCompensation row) =>
+        !row.Restored && row.Kind == CancellationCorrectionKind.Review;
+    private List<CancellationCompensation> VisibleRows => rows.Where(row => filter switch
+    {
+        "pending" => IsPending(row),
+        "review" => NeedsReview(row),
+        "applied" => !row.Restored && row.Applications.Any(a => !a.Reversed && !a.RefundMethod.HasValue),
+        "refunded" => !row.Restored && row.Applications.Any(a => !a.Reversed && a.RefundMethod.HasValue),
+        _ => true
+    }).ToList();
+
+    private static string Resolution(CancellationCompensation row)
+    {
+        var entry = row.Applications.FirstOrDefault(x => !x.Reversed);
+        if (entry?.RefundMethod is { } method) return PaymentMethodText.Label(method);
+        return entry?.ChargeMonth is { } month ? $"Cuota de {month:MM/yyyy}" : "—";
     }
 
     private static string Status(CancellationCompensation row) => row.Restored ? "Clase restaurada" : row.Kind switch

@@ -9,14 +9,22 @@ public enum PreviewRateSource { Missing, Service, Enrollment, Overlapping, Inval
 public sealed record MonthlyPreviewLine(DateOnly Date, string Group, string Service, int? Minutes, decimal? HourlyRate,
     decimal? Amount, PreviewRateSource Source, Guid SessionId, Guid EnrollmentId, Guid GroupId, Guid ServiceId);
 public sealed record StudentMonthlyPreview(Guid StudentId, string Student, List<MonthlyPreviewLine> Lines, decimal? Total);
-public sealed record SavedMonthlyDraft(Guid StudentId, string Student, bool RequiresReview, decimal? Total, Guid Id, uint Version);
+public sealed record SavedMonthlyDraft(Guid StudentId, string Student, bool RequiresReview, decimal? Total, Guid Id, uint Version)
+{
+    public bool Outdated { get; init; }
+    public bool Ready => !Outdated && !RequiresReview && Total.HasValue;
+}
 public sealed record IssuedChargeLine(DateOnly Date, string Description, int Minutes, decimal HourlyRate, decimal Amount, DateTimeOffset? SupplementalAt);
 public sealed record IssuedMonthlyCharge(string Student, DateOnly IssuedOn, DateOnly DueOn, decimal Total,
     List<IssuedChargeLine> Lines, Guid Id, decimal AdjustedTotal, decimal AdditionalTotal, decimal Paid, decimal Compensated = 0m)
 {
+    public Guid StudentId { get; init; }
     public decimal Balance => AdjustedTotal - Paid - Compensated;
 }
-public sealed record MonthlyBillingPreview(DateOnly Month, string Currency, List<StudentMonthlyPreview> Students, List<SavedMonthlyDraft> Drafts, List<IssuedMonthlyCharge> Issued, DateOnly Today);
+public sealed record MonthlyBillingPreview(DateOnly Month, string Currency, List<StudentMonthlyPreview> Students, List<SavedMonthlyDraft> Drafts, List<IssuedMonthlyCharge> Issued, DateOnly Today)
+{
+    public int OpenCorrections { get; init; }
+}
 public sealed record DraftGeneration(int Ready, int RequiresReview, int Removed);
 public sealed record EnrollmentRateRow(decimal Price, DateOnly From, DateOnly? To, string Reason);
 public sealed record EnrollmentRateView(string Student, string Group, string Currency, DateOnly From, DateOnly? To,
@@ -27,10 +35,10 @@ public sealed partial class AcademyStore
     private const string ManageCharges = "charges.adjust";
 
     public Task<MonthlyBillingPreview> PreviewBillingAsync(string actor, Guid academy, DateOnly? date, CancellationToken token) =>
-        WithTenantAccessAsync(actor, academy, ManageCharges, false, db => CalculateBillingPreviewAsync(db, date, token), token);
+        WithTenantAccessAsync(actor, academy, ManageCharges, false, db => CalculateBillingPreviewAsync(db, date, token, checkLines: true), token);
 
     private static async Task<MonthlyBillingPreview> CalculateBillingPreviewAsync(BusinessDb db, DateOnly? date,
-        CancellationToken token)
+        CancellationToken token, bool checkLines = false)
     {
         var (monthStart, monthEnd) = MonthRange(date ?? DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)));
         var currency = await BillingCurrencyAsync(db, token);
@@ -92,12 +100,31 @@ public sealed partial class AcademyStore
             var total = lines.All(x => x.Amount.HasValue) ? lines.Sum(x => x.Amount) : null;
             students.Add(new(group.Key.StudentId, group.Key.Student, lines, total));
         }
-        var drafts = await db.Set<MonthlyCharge>()
+        var draftQuery = db.Set<MonthlyCharge>()
             .Where(x => x.Year == monthStart.Year && x.Month == monthStart.Month && x.Status == MonthlyChargeStatus.Draft)
-            .OrderBy(x => x.Student.LastName).ThenBy(x => x.Student.FirstName).ThenBy(x => x.Id)
-            .Select(x => new SavedMonthlyDraft(x.StudentId, x.Student.FirstName + " " + x.Student.LastName,
+            .OrderBy(x => x.Student.LastName).ThenBy(x => x.Student.FirstName).ThenBy(x => x.Id);
+        List<SavedMonthlyDraft> drafts;
+        if (checkLines)
+        {
+            var current = students.ToDictionary(x => x.StudentId);
+            var saved = await draftQuery.AsNoTracking()
+                .Select(x => new
+                {
+                    x.Id, x.StudentId, Name = x.Student.FirstName + " " + x.Student.LastName,
+                    x.RequiresReview, Version = EF.Property<uint>(x, "Version"), Lines = x.Lines.ToList()
+                }).ToListAsync(token);
+            drafts = saved.Select(x => new SavedMonthlyDraft(x.StudentId, x.Name, x.RequiresReview,
+                x.RequiresReview ? null : x.Lines.Sum(l => l.Amount), x.Id, x.Version)
+            {
+                Outdated = !current.TryGetValue(x.StudentId, out var calculated) || !MatchesDraft(x.Lines, calculated)
+            }).ToList();
+        }
+        else
+        {
+            drafts = await draftQuery.Select(x => new SavedMonthlyDraft(x.StudentId, x.Student.FirstName + " " + x.Student.LastName,
                 x.RequiresReview, x.RequiresReview ? null : x.Lines.Sum(l => (decimal?)l.Amount), x.Id,
                 EF.Property<uint>(x, "Version"))).ToListAsync(token);
+        }
         var issued = await db.Set<MonthlyCharge>()
             .Where(x => x.Year == monthStart.Year && x.Month == monthStart.Month && x.Status == MonthlyChargeStatus.Issued)
             .OrderBy(x => x.Student.LastName).ThenBy(x => x.Student.FirstName).ThenBy(x => x.Id)
@@ -109,9 +136,14 @@ public sealed partial class AcademyStore
                         + x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.LinkedAdjustment && c.Cancellation.RestoredAt != null).Sum(c => c.Amount),
                     x.Lines.Where(l => l.SupplementalAt != null).Sum(l => l.Amount),
                     x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount),
-                    x.Compensations.Where(a => a.ReversedAt == null).Sum(a => a.Amount))).ToListAsync(token);
+                    x.Compensations.Where(a => a.ReversedAt == null).Sum(a => a.Amount)) { StudentId = x.StudentId }).ToListAsync(token);
         var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
-        return new MonthlyBillingPreview(monthStart, currency, students, drafts, issued, today);
+        var result = new MonthlyBillingPreview(monthStart, currency, students, drafts, issued, today);
+        if (!checkLines) return result;
+        var pending = await db.Set<CancellationCorrection>().CountAsync(c => c.Cancellation.RestoredAt == null &&
+            (c.Kind == CancellationCorrectionKind.Review || (c.Kind == CancellationCorrectionKind.Compensation &&
+                !c.Applications.Any(a => a.ReversedAt == null))), token);
+        return result with { OpenCorrections = pending };
     }
 
     public Task<EnrollmentRateView> EnrollmentRatesAsync(string actor, Guid academy, Guid enrollmentId, CancellationToken token) =>
