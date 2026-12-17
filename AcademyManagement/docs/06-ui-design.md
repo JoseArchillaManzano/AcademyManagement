@@ -160,3 +160,9 @@ El propietario abre el mismo detalle desde Día, Semana y Listado. Mes lleva al 
 Las cancelaciones con efecto económico se consultan en Vista previa de cuotas y en la ficha del alumno. Los listados muestran la baja, la ausencia de cuota posterior elegible y el estado de cada revisión, compensación y aplicación. El detalle permite confirmar la aplicación íntegra, vincular ajustes anteriores y anular una aplicación errónea con motivo. La Agenda permite restaurar una clase futura desde su detalle y presenta los efectos antes de la confirmación.
 
 El propietario confirma desde el detalle de una compensación que la devolución externa ya ocurrió. El mismo detalle en la ficha del alumno y Cobros ofrece la anulación de registros erróneos. Caja separa las salidas por devoluciones de los cobros recibidos y conserva los registros anulados.
+
+## Cuotas y cobros
+
+La pantalla reúne Cobros del mes, Preparar cuotas y Compensaciones. Al consultar un mes, se abre Cobros si existen cuotas emitidas y Preparar cuotas si todavía no hay emisión. «Consultar mes» confirma también la entrada escrita cuando el navegador presenta un campo de texto. El selector consulta datos y las operaciones de preparación y emisión requieren su propia acción. Si falla el cambio de mes, la pantalla retira las acciones del periodo anterior y permite seleccionar otro mes.
+
+Cobros y Preparar cuotas paginan sus listados y mantienen el desglose de cada alumno plegado inicialmente. Los filtros de Cobros conservan los totales del mes y las búsquedas de Preparar cuotas no alteran el conjunto de borradores listos para emitir. La confirmación indica el mes, vencimiento, cantidad e importe. Compensaciones se puede abrir desde Cierre mensual y refresca los saldos al registrar una operación.

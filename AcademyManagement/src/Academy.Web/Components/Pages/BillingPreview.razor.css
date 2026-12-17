@@ -1,0 +1,38 @@
+.billing-switch, .billing-period, .billing-note {
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.6rem;
+    margin-block:1rem;
+}
+.billing-switch {
+    border-bottom:1px solid #d5deeb;
+    padding-bottom:.6rem;
+}
+.billing-switch button[aria-pressed=true] {
+    color:#174993;
+    border-color:#93b5e7;
+    background:#e9f1ff;
+    font-weight:700;
+}
+.billing-period input { width: min(12rem, 100%); }
+.billing-period button { min-width: 2.6rem; }
+.billing-note {
+    background:white;
+    border:1px solid #d5deeb;
+    border-radius:.75rem;
+    padding:1rem;
+}
+.billing-note > div, .billing-note > strong { flex:1 1 18rem; }
+.billing-note p { margin:.25rem 0 0; }
+.balance-filter { display:block; max-width:16rem; margin-block:1rem; }
+summary { cursor:pointer; color:#194d96; }
+details[open] summary { margin-bottom:.75rem; }
+details a { display:inline-block; margin-right:1rem; }
+.lines-scroll { max-width:min(55vw,52rem); overflow:auto; }
+@media(max-width:600px) {
+    .billing-period { gap:.3rem; }
+    .billing-period input { width:10rem; }
+    .billing-switch button { flex:1 1 auto; }
+    .lines-scroll { max-width:65vw; }
+}

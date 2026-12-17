@@ -14,7 +14,7 @@
         @if (message is not null) { <p role="status">@message</p> }
         <RecordsTable TItem="CancellationCompensation" Label="Compensaciones y ajustes por clases canceladas"
                       Columns="@Columns" Items="rows" SearchLabel="Buscar por alumno" SearchText="@(row => row.Student)"
-                      IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="Todavía no hay compensaciones ni ajustes de clases.">
+                      IgnoreSearchDiacritics="true" AllowClearSearch="true" EmptyText="Todavía no hay compensaciones ni ajustes de clases.">
             <Row Context="row">
                 <td>@row.Student @if (!row.Active) { <span class="status-chip">Inactivo</span> }</td>
                 <td>@row.SessionDate.ToString("dd/MM/yyyy")</td>
@@ -118,6 +118,7 @@
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
     [Parameter] public Guid? StudentId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly string[] Columns = ["Alumno", "Clase", "Importe", "Estado", "Acciones"];
@@ -199,6 +200,7 @@
         try
         {
             await action();
+            await Changed.InvokeAsync();
             rows = await Store.CancellationCompensationsAsync(actor, AcademyId, StudentId, default);
             selected = null;
             message = "Operación económica registrada.";
