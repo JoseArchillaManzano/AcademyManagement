@@ -80,6 +80,12 @@ Configuración → Acceso docente a liquidaciones controla la consulta de las pr
 
 ## Gastos
 
+Movimientos, Gastos recurrentes y Categorías comparten navegación y listados paginados. El mes inicial completo sigue la fecha local de la academia. Se admite un intervalo personalizado. Las pestañas conservan las fechas al volver a Movimientos. Las reglas y categorías se consultan para toda la academia.
+
+Los indicadores corresponden al intervalo y categoría, independientemente de búsqueda, estado y página. El gasto se atribuye al periodo de devengo y el pago a su fecha efectiva. Pendiente suma gastos vigentes de ese periodo sin pago vigente, solo en la vista por fecha de gasto. En la vista por fecha de pago se incluyen registros anulados para consultar el historial.
+
+Los formularios se abren a petición. «Guardar y revisar pago» guarda el gasto y abre la confirmación independiente del pago completo. Cancelar ese segundo paso conserva la obligación pendiente. «Ver detalle» reúne historial y correcciones. Generar gastos pendientes abarca todas las reglas vencidas hasta hoy, sin registrar pagos.
+
 El propietario consulta los movimientos por periodo, categoría y fecha de devengo o de pago. Desde Gastos registra categorías, gastos puntuales, pagos completos y anulaciones de registros de pago. Cada gasto vigente sin pagos vigentes ofrece «Corregir gasto» y «Anular gasto» con motivo obligatorio. El historial muestra valores anteriores y corregidos, autor y fecha. La pantalla de reglas recurrentes muestra la vigencia mensual, el historial y la fecha futura de cambio o finalización. Los pagos de liquidaciones siguen en el módulo docente.
 
 ## Estadísticas

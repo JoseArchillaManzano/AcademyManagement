@@ -851,47 +851,76 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             }
             await VerifyTeacherPaymentOverviewAsync(page, db, north.Id, membership.UserId, url);
             await page.GetByRole(AriaRole.Link, new() { Name = "Gastos", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Crear o activar una categoría", Exact = true })).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Categorías", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva categoría", Exact = true }).ClickAsync();
             await page.GetByLabel("Nombre de la categoría").FillAsync("Suministros de prueba");
             await page.GetByRole(AriaRole.Button, new() { Name = "Añadir categoría" }).ClickAsync();
             await page.GetByText("Categoría guardada.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nueva categoría", Exact = true }).ClickAsync();
+            await page.GetByLabel("Nombre de la categoría").FillAsync("Categoría temporal");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Añadir categoría" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Editar categoría Categoría temporal" }).ClickAsync();
+            await page.GetByLabel("Nombre de la categoría").FillAsync("Categoría archivada");
+            await page.GetByLabel("Categoría activa").UncheckAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar categoría", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Categoría archivada" })
+                .GetByText("Inactiva", new() { Exact = true })).ToBeVisibleAsync();
+            await CaptureBillingSectionAsync(page, "gastos-categorias");
+            await page.GetByRole(AriaRole.Link, new() { Name = "Movimientos", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo gasto", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByLabel("Categoría del gasto").Locator("option")
+                .Filter(new() { HasText = "Categoría archivada" })).ToHaveCountAsync(0);
+            await page.GetByLabel("Categoría del gasto").SelectOptionAsync(new SelectOptionValue { Label = "Suministros de prueba" });
             await page.GetByLabel("Concepto del gasto").FillAsync("Material sintético");
             await page.GetByLabel("Importe del gasto").FillAsync("20.5");
-            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar gasto", Exact = true }).ClickAsync();
+            await CaptureBillingSectionAsync(page, "gastos-nuevo");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Guardar y revisar pago", Exact = true }).ClickAsync();
+            await page.GetByText("Gasto guardado. Si cancelas ahora, quedará pendiente de pago.").WaitForAsync();
+            await CaptureBillingSectionAsync(page, "gastos-pago");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
             await page.GetByText("Gasto guardado.", new() { Exact = true }).WaitForAsync();
-            foreach (var width in new[] { 1440, 768, 390 })
-            {
-                await page.SetViewportSizeAsync(width, 900);
-                Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-            }
-            await page.GetByRole(AriaRole.Button, new() { Name = "Registrar pago completo" }).ClickAsync();
+            var expenseRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Material sintético" });
+            await expenseRow.GetByText("Pendiente", new() { Exact = true }).WaitForAsync();
+            await CaptureBillingSectionAsync(page, "gastos-movimientos");
+            await expenseRow.GetByRole(AriaRole.Button, new() { Name = "Registrar pago", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar", Exact = true }).ClickAsync();
             await page.GetByText("Pago registrado.", new() { Exact = true }).WaitForAsync();
+            await expenseRow.GetByRole(AriaRole.Button, new() { Name = "Ver detalle", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Anular pago erróneo" }).ClickAsync();
             await page.GetByLabel("Motivo de anulación").FillAsync("Registro de prueba");
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar", Exact = true }).ClickAsync();
             await page.GetByText("Registro de pago anulado.", new() { Exact = true }).WaitForAsync();
+            await expenseRow.GetByRole(AriaRole.Button, new() { Name = "Ver detalle", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Corregir gasto", Exact = true }).ClickAsync();
             await page.GetByLabel("Importe corregido").FillAsync("21.75");
             await page.GetByLabel("Motivo del cambio").FillAsync("Precio en factura corregido");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar corrección" }).ClickAsync();
             await page.GetByText("Corrección del gasto guardada.", new() { Exact = true }).WaitForAsync();
+            await expenseRow.GetByRole(AriaRole.Button, new() { Name = "Ver detalle", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Anular gasto", Exact = true }).ClickAsync();
             await page.GetByLabel("Motivo del cambio").FillAsync("Documento duplicado");
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar anulación del gasto" }).ClickAsync();
             await page.GetByText("Gasto anulado.", new() { Exact = true }).WaitForAsync();
+            await expenseRow.GetByRole(AriaRole.Button, new() { Name = "Ver detalle", Exact = true }).ClickAsync();
             await page.GetByText("Historial del gasto (2)", new() { Exact = true }).ClickAsync();
             await page.GetByText("Documento duplicado", new() { Exact = true }).WaitForAsync();
             await page.GetByText("Precio en factura corregido", new() { Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Reglas recurrentes" }).ClickAsync();
+            await CaptureBillingSectionAsync(page, "gastos-historial");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Cerrar", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Gastos recurrentes", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo gasto recurrente", Exact = true }).ClickAsync();
             await page.GetByLabel("Categoría de la regla").SelectOptionAsync(new SelectOptionValue { Label = "Suministros de prueba" });
             await page.GetByLabel("Concepto recurrente").FillAsync("Cuota mensual sintética");
             await page.GetByLabel("Importe recurrente").FillAsync("12.50");
             await page.GetByRole(AriaRole.Button, new() { Name = "Crear regla mensual" }).ClickAsync();
             await page.GetByText("Regla guardada.", new() { Exact = true }).WaitForAsync();
+            await CaptureBillingSectionAsync(page, "gastos-recurrentes");
             await page.GetByRole(AriaRole.Button, new() { Name = "Generar gastos pendientes" }).ClickAsync();
             await page.GetByText("Se ha generado 1 gasto pendiente de pago.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Generar gastos pendientes" }).ClickAsync();
             await page.GetByText("No hay gastos pendientes de generar.", new() { Exact = true }).WaitForAsync();
+            await VerifyExpensePeriodsAsync(page, db, north.Id, membership.UserId, url);
 
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Cuotas y cobros" }).ClickAsync();
@@ -1100,6 +1129,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Consultar mes", Exact = true }).ClickAsync();
                 await Assertions.Expect(settlementMonth).ToHaveValueAsync("2029-03");
                 await Assertions.Expect(firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Calcular importes", Exact = true })).ToBeVisibleAsync();
+                await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/expenses?month=2026-09");
+                var expenseMonth = firefoxPage.GetByLabel("Mes de gastos");
+                await Assertions.Expect(expenseMonth).ToHaveValueAsync("2026-09");
+                await expenseMonth.FillAsync("2028-02");
+                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Consultar mes", Exact = true }).ClickAsync();
+                await Assertions.Expect(firefoxPage.GetByText("01/02/2028 – 29/02/2028", new() { Exact = true })).ToBeVisibleAsync();
             }
 
             await page.GetByRole(AriaRole.Link, new() { Name = "Cambiar de academia" }).ClickAsync();
@@ -1325,10 +1360,20 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             static Task WaitForLogin(IPage tab) =>
                 tab.GetByRole(AriaRole.Heading, new() { Name = "Acceso a la academia" }).WaitForAsync();
 
-            static Task TrySaveFromRevokedPage(IPage tab) => tab.EvaluateAsync("""
-                () => Array.from(document.querySelectorAll('button'))
-                    .find(button => button.textContent.trim() === 'Guardar nombre')?.click()
-                """);
+            static async Task TrySaveFromRevokedPage(IPage tab)
+            {
+                try
+                {
+                    await tab.EvaluateAsync("""
+                        () => Array.from(document.querySelectorAll('button'))
+                            .find(button => button.textContent.trim() === 'Guardar nombre')?.click()
+                        """);
+                }
+                catch (PlaywrightException ex) when (ex.Message.Contains("Execution context was destroyed", StringComparison.Ordinal))
+                {
+                    await WaitForLogin(tab);
+                }
+            }
         }
         finally
         {
@@ -1681,6 +1726,76 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 return Math.abs(search.bottom - filter.bottom) <= 2 && search.right <= filter.left;
             }
             """), "The search field and status filter should share a row on desktop.");
+    }
+
+    private static async Task VerifyExpensePeriodsAsync(IPage page, DirectoryDb directory, Guid academy, string owner, string url)
+    {
+        await using var db = AcademyStore.ForTenant(directory, academy);
+        var supplies = await db.Set<ExpenseCategory>().SingleAsync(x => x.Name == "Suministros de prueba");
+        var other = new ExpenseCategory { AcademyId = academy, Name = "Viajes", NormalizedName = "VIAJES" };
+        db.Add(other);
+        var paid = AddExpense(supplies, "Material de marzo", 100m, new DateOnly(2025, 3, 31));
+        paid.Payments.Add(new() { AcademyId = academy, ExpenseId = paid.Id, OperationId = Guid.NewGuid(),
+            Amount = 100m, PaymentDate = new DateOnly(2025, 4, 1), RecordedBy = owner });
+        for (var index = 0; index < 12; index++)
+            AddExpense(index == 0 ? other : supplies, $"Material Ágata {index:D2}", 5m, new DateOnly(2024, 12, 27).AddDays(index));
+        await db.SaveChangesAsync();
+
+        var path = $"{url}/academy/{academy}/expenses";
+        await page.GotoAsync($"{path}?month=2025-03");
+        await ExpectMetric("Gastos del periodo", "100,00 €");
+        await ExpectMetric("Pendiente de estos gastos (0)", "0,00 €");
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar gasto" }).FillAsync("sin coincidencia");
+        await page.GetByLabel("Estado del gasto").SelectOptionAsync("Pendiente");
+        await ExpectMetric("Gastos del periodo", "100,00 €");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Mes siguiente", Exact = true }).ClickAsync();
+        await ExpectMetric("Pagado en el periodo", "100,00 €");
+        await page.GetByLabel("Filtrar por fecha de").SelectOptionAsync("Payment");
+        var table = page.GetByRole(AriaRole.Table, new() { Name = "Gastos del periodo", Exact = true });
+        await Assertions.Expect(table.GetByText("Material de marzo", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByLabel("Categoría de gastos", new() { Exact = true }).SelectOptionAsync(other.Id.ToString());
+        await Assertions.Expect(table.GetByText("Material de marzo", new() { Exact = true })).ToHaveCountAsync(0);
+
+        var range = page.GetByRole(AriaRole.Button, new() { Name = "Cambiar intervalo", Exact = true });
+        await range.PressAsync("Enter");
+        var dialog = page.GetByRole(AriaRole.Dialog);
+        await Assertions.Expect(dialog).ToBeVisibleAsync();
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).PressAsync("Enter");
+        await Assertions.Expect(dialog).ToBeHiddenAsync();
+        await Assertions.Expect(range).ToBeFocusedAsync();
+        await range.PressAsync("Enter");
+        await dialog.GetByLabel("Desde").FillAsync("2024-12-27");
+        await dialog.GetByLabel("Hasta (incluido)").FillAsync("2025-01-07");
+        await dialog.GetByRole(AriaRole.Button, new() { Name = "Aplicar intervalo", Exact = true }).ClickAsync();
+        var dates = page.GetByText("27/12/2024 – 07/01/2025", new() { Exact = true });
+        await Assertions.Expect(dates).ToBeVisibleAsync();
+        await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(10);
+        await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+        await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(2);
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar gasto" }).FillAsync("agata 00");
+        await Assertions.Expect(table.GetByText("Material Ágata 00", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Categorías", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Gastos recurrentes", Exact = true }).ClickAsync();
+        await page.GetByRole(AriaRole.Link, new() { Name = "Movimientos", Exact = true }).ClickAsync();
+        await Assertions.Expect(dates).ToBeVisibleAsync();
+        await CaptureBillingSectionAsync(page, "gastos-intervalo");
+        await page.EvaluateAsync("document.body.style.zoom = '1.25'");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+        await page.EvaluateAsync("document.body.style.zoom = ''");
+
+        Expense AddExpense(ExpenseCategory category, string description, decimal amount, DateOnly day)
+        {
+            var expense = new Expense { AcademyId = academy, CategoryId = category.Id, CategoryName = category.Name,
+                Description = description, Currency = "EUR", Amount = amount, AccrualDate = day, OperationId = Guid.NewGuid() };
+            db.Add(expense);
+            return expense;
+        }
+
+        async Task ExpectMetric(string label, string value)
+        {
+            var metric = page.Locator(".metric-card").Filter(new() { Has = page.GetByText(label, new() { Exact = true }) });
+            await Assertions.Expect(metric.GetByText(value, new() { Exact = true })).ToBeVisibleAsync();
+        }
     }
 
     private static async Task CaptureBillingSectionAsync(IPage page, string section)

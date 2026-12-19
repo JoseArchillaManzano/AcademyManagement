@@ -226,3 +226,35 @@ main input:user-invalid, main select:user-invalid, main textarea:user-invalid {
     .finance-view .metric-card.mud-paper { padding:10px; overflow-wrap:anywhere; }
     .finance-view .metric-card strong { font-size:1.15rem; }
 }
+
+.expense-tabs, .expense-bar, .expense-bar > div {
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+}
+.expense-tabs { padding-bottom:10px; margin-bottom:16px; border-bottom:1px solid var(--mud-palette-divider); }
+.expense-tabs a {
+    background:white; padding:8px 12px; border:1px solid var(--mud-palette-divider);
+    border-radius:7px; color:var(--mud-palette-text-primary);
+}
+.expense-tabs a[aria-current="page"] { color:#174f92; background:#eaf2fc; border-color:#92b4df; font-weight:700; }
+.expense-bar { justify-content:space-between; margin:12px 0; }
+.expense-bar p { flex:1 1 24rem; margin:0; }
+.expense-view .records-table td:last-child button { margin:2px; white-space:nowrap; }
+.expense-view .finance-amount { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.expense-view .records-table details { min-width:10rem; max-width:22rem; overflow-wrap:anywhere; }
+.expense-dialog { overflow-wrap:anywhere; }
+.expense-dialog fieldset { min-width:0; padding:0; margin:0; border:0; }
+.expense-dialog label { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; margin:12px 0; font-weight:600; }
+.expense-dialog label:has(input[type=checkbox]) { display:flex; align-items:center; }
+.expense-dialog input:not([type=checkbox]), .expense-dialog select, .expense-dialog textarea {
+    color:inherit; font:inherit; background:white; width:100%; min-width:0;
+    padding:10px; border:1px solid #cdd7e3; border-radius:7px;
+}
+.expense-dialog button { margin:6px 6px 6px 0; }
+.expense-dialog .primary-action { color:white; background:var(--mud-palette-primary); border-radius:7px; padding:9px 14px; font-weight:650; }
+.expense-dialog summary { cursor:pointer; font-weight:600; }
+.expense-dialog li { margin:12px 0; }
+@media (max-width:600px) {
+    .expense-tabs { gap:5px; }
+    .expense-tabs a { padding:7px; }
+    .expense-dialog fieldset button { width:100%; margin-right:0; }
+}

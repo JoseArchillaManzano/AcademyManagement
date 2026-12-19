@@ -52,12 +52,12 @@ public sealed partial class AcademyStore
         }, token);
 
     public Task<ExpensePeriod> ExpensesAsync(string actor, Guid academy, DateOnly? from, DateOnly? through,
-        Guid? categoryId, ExpenseDateBasis basis, CancellationToken token) =>
+        Guid? categoryId, ExpenseDateBasis basis, CancellationToken token, bool fullMonth = false) =>
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, false, async (directory, db) =>
         {
             var today = await ExpenseLocalDateAsync(db, token);
             var first = from ?? new DateOnly(today.Year, today.Month, 1);
-            var last = through ?? today;
+            var last = through ?? (fullMonth ? new DateOnly(first.Year, first.Month, DateTime.DaysInMonth(first.Year, first.Month)) : today);
             if (first > last || !Enum.IsDefined(basis)) throw new ExpenseValidationException("Indica un periodo y un tipo de fecha válidos.");
             if (categoryId is Guid id && !await db.Set<ExpenseCategory>().AnyAsync(c => c.Id == id, token))
                 throw new UnauthorizedAccessException();
