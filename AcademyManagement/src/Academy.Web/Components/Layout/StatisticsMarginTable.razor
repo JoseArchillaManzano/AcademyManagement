@@ -1,9 +1,10 @@
 @using Academy.Infrastructure.Persistence
 @using System.Globalization
 
-<RecordsTable TItem="StatisticsMargin" Label="@Label" Columns="@Columns" Items="Items" EmptyText="No hay líneas atribuibles en el periodo.">
+<RecordsTable TItem="StatisticsMargin" Label="@Label" Columns="@Columns" Items="Items" SearchText="@(r => r.Name)" SearchLabel="@($"Buscar {Heading.ToLowerInvariant()}")"
+              IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true" SortBy="@SortColumns" EmptyText="No hay líneas atribuibles en el periodo.">
     <Row Context="row">
-        <td>@row.Name</td><td>@Money(row.Income)</td><td>@Money(row.TeacherCost)</td><td>@Money(row.Margin)</td>
+        <td>@row.Name</td><td>@Money(row.Income)</td><td>@Money(row.TeacherCost)</td><td class="@(row.Margin < 0 ? "finance-warning" : row.Margin > 0 ? "finance-success" : "")">@Money(row.Margin)</td><td class="@(row.Margin < 0 ? "finance-warning" : row.Margin > 0 ? "finance-success" : "")">@MarginPercent(row)</td>
     </Row>
 </RecordsTable>
 
@@ -13,6 +14,9 @@
     [Parameter, EditorRequired] public string Heading { get; set; } = "";
     [Parameter, EditorRequired] public string Currency { get; set; } = "";
     [Parameter, EditorRequired] public IReadOnlyList<StatisticsMargin> Items { get; set; } = [];
-    private string[] Columns => [Heading, "Ingresos atribuibles", "Coste docente", "Margen directo"];
-    private string Money(decimal amount) => amount.ToString("N2", Spanish) + " " + Currency;
+    private string[] Columns => [Heading, "Ingresos atribuibles", "Coste docente", "Margen directo", "Margen (%)"];
+    private static readonly IReadOnlyDictionary<int, Func<StatisticsMargin, IComparable>> SortColumns =
+        new Dictionary<int, Func<StatisticsMargin, IComparable>> { [0] = r => r.Name, [1] = r => r.Income, [2] = r => r.TeacherCost, [3] = r => r.Margin };
+    private static string MarginPercent(StatisticsMargin row) => row.Income > 0m ? (row.Margin / row.Income).ToString("P1", Spanish) : "—";
+    private string Money(decimal amount) => amount.ToString("N2", Spanish) + " " + (Currency == "EUR" ? "€" : Currency);
 }

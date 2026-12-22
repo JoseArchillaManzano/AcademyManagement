@@ -90,7 +90,14 @@ El propietario consulta los movimientos por periodo, categoría y fecha de deven
 
 ## Estadísticas
 
-El propietario puede abrir Estadísticas desde el menú económico o desde el resumen con su mes seleccionado. La vista inicial abarca seis meses y los filtros incluyen los dos meses elegidos. La evolución mensual combina barras y tabla con valores exactos. El detalle presenta margen directo por grupo y servicio, importes sin atribución, coste y pagos por profesor, asistencia, ocupación y recuperaciones. Si existen varias monedas se elige cuál mostrar en los bloques económicos.
+El propietario puede abrir Estadísticas desde el menú económico o desde el resumen con su mes seleccionado. La consulta inicial conserva seis meses; los selectores independientes de mes y año, con nombres de meses, y los accesos rápidos (este mes, últimos 6 y 12 meses) comparten el periodo entre apartados. La moneda seleccionada se aplica a todos los bloques económicos sin mezclar monedas.
+
+- **Resultados** (entrada habitual): ingresos registrados, coste docente aprobado, gastos generales y resultado operativo registrado. Desglose mensual y borradores sin incidencias aparte. No es una previsión completa ni beneficio fiscal.
+- **Flujo de caja**: cobros, devoluciones, pagos efectivos y flujo neto por fecha de movimiento, no saldo bancario. Gráfico y desglose por mes.
+- **Rentabilidad**: margen directo por grupo y servicio con búsqueda y ordenación por columnas; ambos son desgloses alternativos. Importes sin atribución y coste/pagos docentes por separado.
+- **Actividad académica**: estudiantes matriculados a fecha de referencia del último mes, altas y bajas del intervalo, ocupación del último mes, detalle mensual de asistencia, cobertura y recuperaciones. No se suman alumnos matriculados ni pendientes de recuperación de diferentes meses.
+
+Los gráficos conservan el signo y muestran hasta los últimos 12 meses seleccionados; las tablas e indicadores abarcan la consulta completa. Los detalles mensuales muestran 12 filas por página. Resultados añade la evolución del resultado registrado y separa el cálculo parcial con borradores válidos (resultado registrado + cuotas en borrador − coste docente en borrador); nunca sustituye al registrado. Rentabilidad incluye porcentaje de margen para ingresos atribuibles positivos (guion en otro caso). Actividad incluye evolución de alumnos matriculados. Cálculos de negocio y permisos sin cambios. No se muestran importes estimados como resultados registrados. La aceptación manual se describe en [guía de Estadísticas](15-estadisticas-aceptacion.md).
 
 ## Cierre mensual
 

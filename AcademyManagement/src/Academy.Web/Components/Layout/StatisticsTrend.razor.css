@@ -1,0 +1,20 @@
+.trend-legend { display:flex; flex-wrap:wrap; gap:8px 20px; margin:12px 0 18px; font-size:.88rem; }
+.trend-legend span::before { content:""; display:inline-block; width:.75rem; height:.75rem; margin-right:6px; border-radius:2px; }
+.trend-legend .trend-first::before,.trend-bar.trend-first { background:#235eb1; }
+.trend-legend .trend-second::before,.trend-bar.trend-second { background:#a56025; }
+.trend-chart { display:grid; gap:10px; }
+.trend-month { display:grid; grid-template-columns: minmax(4.5rem,7rem) minmax(0,1fr); align-items:center; gap:12px; }
+.trend-label { font-weight:600; color:var(--mud-palette-text-secondary); font-size:.85rem; }
+.trend-pair { display:grid; gap:5px; min-width:0; }
+.trend-line { display:grid; grid-template-columns:minmax(0,1fr) minmax(6rem,auto); align-items:center; gap:10px; }
+.trend-line span { text-align:right; font-size:.83rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.trend-track { position:relative; height:.85rem; background:#edf1f6; border-radius:3px; overflow:hidden; }
+.trend-zero { position:absolute; top:0; bottom:0; width:1px; background:#6b7280; z-index:1; }
+.trend-bar { position:absolute; top:0; bottom:0; border-radius:2px; }
+.trend-caption { font-size:.83rem; color:var(--mud-palette-text-secondary); margin-top:14px; }
+@media (max-width:560px) {
+    .trend-month { grid-template-columns:minmax(0,1fr); gap:4px; padding-bottom:8px; border-bottom:1px solid var(--mud-palette-divider); }
+    .trend-line { gap:8px; }
+}
+
+.trend-line span { white-space:nowrap; overflow-wrap:normal; }

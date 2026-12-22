@@ -90,6 +90,7 @@
     [Parameter] public bool IgnoreSearchDiacritics { get; set; }
     [Parameter] public RenderFragment? FilterContent { get; set; }
     [Parameter] public string EmptyText { get; set; } = "Todavía no hay registros.";
+    [Parameter] public int InitialPageSize { get; set; } = 10;
     [Parameter] public bool ShowPaginationOptions { get; set; }
     [Parameter] public IReadOnlyDictionary<int, Func<TItem, IComparable>>? SortBy { get; set; }
     [Parameter] public int? DefaultSortColumn { get; set; }
@@ -113,11 +114,12 @@
     protected override void OnInitialized()
     {
         previousResetToken = ResetPageToken;
+        pageSize = InitialPageSize is 12 && !ShowPaginationOptions ? 12 : 10;
         sortColumn = DefaultSortColumn;
         if (InitialState is not { } state) return;
         query = state.Query;
         page = Math.Max(0, state.Page);
-        if (state.PageSize is 10 or 20 or 50) pageSize = state.PageSize;
+        if (state.PageSize is 10 or 20 or 50 || state.PageSize == 12 && !ShowPaginationOptions) pageSize = state.PageSize;
         if (state.SortColumn is int column && SortBy?.ContainsKey(column) == true)
         {
             sortColumn = column;
