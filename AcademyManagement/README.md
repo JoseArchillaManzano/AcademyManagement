@@ -22,6 +22,8 @@ También puedes configurar ConnectionStrings:Academy en user-secrets para apunta
 
 ### Base local con datos de demostración
 
+Para validar entregas manualmente con matrículas, sesiones y escenarios económicos, usa la [guía de la demostración completa](docs/14-demo-manual.md). Los pasos siguientes describen el script de demostración básica.
+
 En PostgreSQL local, crea una base vacía dedicada. En pgAdmin puedes ejecutar `CREATE DATABASE academy_demo;` desde la base `postgres`. Usa un rol con permisos para migrar esa base.
 
 Desde la raíz de la solución, ejecuta el script y facilita las dos contraseñas cuando se soliciten.

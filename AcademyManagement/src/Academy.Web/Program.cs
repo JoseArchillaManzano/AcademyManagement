@@ -54,6 +54,10 @@ if (maintenanceCommand)
         var password = builder.Configuration["Bootstrap:Password"] ?? throw new InvalidOperationException("Supply Bootstrap:Password.");
         await services.GetRequiredService<Provisioning>().BootstrapAsync(args[1], args[2], args[3], password, default);
     }
+    else if (args[0] == "seed-demo" && args.Length == 1)
+    {
+        await DemoSeed.RunAsync(services, connection, app.Environment.IsDevelopment(), builder.Configuration["Bootstrap:Password"], default);
+    }
     else if (args[0] == "seed-demo" && args.Length == 2)
     {
         var target = new Npgsql.NpgsqlConnectionStringBuilder(connection);

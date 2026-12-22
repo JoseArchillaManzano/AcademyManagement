@@ -57,6 +57,10 @@ Aplicar la [clasificación de AGENTS.md](../AGENTS.md#flujo-de-trabajo-según-el
 - Usar `--no-build --no-restore` cuando los binarios y el contenido de pruebas pertenecen a la revisión y configuración que se va a verificar. Compilar Release antes de la regresión de cierre si esa compilación aún no es válida.
 - Preferir el resumen y el detalle del fallo. Ampliar los logs o activar trazas cuando hagan falta para reproducirlo, sin incluir secretos. Informar de pruebas ejecutadas, omitidas y bloqueadas por infraestructura.
 
+## Base persistente para aceptación manual
+
+El comando local `seed-demo` prepara una academia sintética en una base PostgreSQL dedicada. Usar migraciones y servicios de aplicación para crear registros coherentes. El propietario puede recorrer las vistas sin iniciar un contenedor o Playwright por cada entrega. Las pruebas existentes siguen usando sus bases aisladas. Los datos se pueden restaurar a partir de una copia de la demostración inicial, nunca desde producción. Consultar [guía de demostración](14-demo-manual.md). Los casos de autorización, idempotencia, concurrencia y cálculos críticos mantienen su validación automatizada.
+
 ## Propuesta para reducir el coste de las pruebas
 
 La fixture compartida arranca un contenedor PostgreSQL por instancia cuando usa Testcontainers. El modo local ya disponible reutiliza un servidor dedicado y crea una base aislada por fixture. Los escenarios aplican migraciones de directorio y negocio al preparar su base. El recorrido general de navegador inicia la web y encadena escenarios de varios módulos, así que repetirlo para verificar un único ajuste repite también la preparación y los pasos previos.
