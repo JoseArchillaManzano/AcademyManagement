@@ -916,6 +916,10 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByLabel("Importe recurrente").FillAsync("12.50");
             await page.GetByRole(AriaRole.Button, new() { Name = "Crear regla mensual" }).ClickAsync();
             await page.GetByText("Regla guardada.", new() { Exact = true }).WaitForAsync();
+            var recurringToggle = page.GetByRole(AriaRole.Button, new() { Name = "Cuota mensual sintética", Exact = true });
+            await recurringToggle.ClickAsync();
+            await Assertions.Expect(page.GetByText("Historial de versiones (1)", new() { Exact = true })).ToBeVisibleAsync();
+            await recurringToggle.ClickAsync();
             await CaptureBillingSectionAsync(page, "gastos-recurrentes");
             await page.GetByRole(AriaRole.Button, new() { Name = "Generar gastos pendientes" }).ClickAsync();
             await page.GetByText("Se ha generado 1 gasto pendiente de pago.", new() { Exact = true }).WaitForAsync();
@@ -955,7 +959,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Heading, new() { Name = "Compensaciones y ajustes por clases canceladas" }).WaitForAsync();
             await CaptureBillingSectionAsync(page, "compensaciones");
             await page.GetByRole(AriaRole.Button, new() { Name = "Cobros del mes", Exact = false }).ClickAsync();
-            await page.Locator("summary").Filter(new() { HasText = "Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await page.GetByText($"Vence el {dueDate:dd/MM/yyyy}", new() { Exact = false }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Ajustes de cuota" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo ajuste", Exact = true }).ClickAsync();
@@ -967,12 +971,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("35,00 EUR", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Table, new() { Name = "Cuotas emitidas" }).Locator("tbody tr").First).ToContainTextAsync("35,00 €");
-            await page.Locator("summary").Filter(new() { HasText = "Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Cargos por altas posteriores" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Preparar cargos" }).ClickAsync();
             await page.GetByText("No hay sesiones adicionales pendientes.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();
-            await page.Locator("summary").Filter(new() { HasText = "Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Cobrar", Exact = true }).ClickAsync();
             var paymentDialog = page.GetByRole(AriaRole.Dialog);
             foreach (var width in new[] { 390, 768, 1024, 1440 })
@@ -991,7 +995,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             var paymentPage = page.Url.Split('?')[0];
             var proofLink = await page.GetByRole(AriaRole.Link, new() { Name = "Ver justificante" }).GetAttributeAsync("href");
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();
-            await page.Locator("summary").Filter(new() { HasText = "Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Historial de cobros" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Control anual", Exact = true }).ClickAsync();
             await page.GetByLabel("Fecha del mes inicial").FillAsync("2026-09");
@@ -1570,13 +1574,15 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await Assertions.Expect(table.GetByText("Saldada", new() { Exact = true })).ToHaveCountAsync(1);
         await CaptureBillingSectionAsync(page, "cobros-variados");
         await AssertFinanceFiltersAlignedAsync(page);
-        var firstSummary = table.Locator("tbody summary").First;
+        var firstSummary = table.Locator("tbody button.billing-expand").First;
         await firstSummary.FocusAsync();
         await firstSummary.PressAsync("Enter");
-        await Assertions.Expect(table.Locator("details[open]")).ToHaveCountAsync(1);
+        await Assertions.Expect(table.Locator("tr.records-expanded-row")).ToHaveCountAsync(1);
+        await Assertions.Expect(firstSummary).ToHaveAttributeAsync("aria-expanded", "true");
+        await Assertions.Expect(table.Locator("tr.records-expanded-row > td")).ToHaveAttributeAsync("colspan", "6");
         await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
         await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(10);
-        await Assertions.Expect(table.Locator("details[open]")).ToHaveCountAsync(0);
+        await Assertions.Expect(table.Locator("tr.records-expanded-row")).ToHaveCountAsync(0);
         await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar cuota por alumno" }).FillAsync("agata");
         await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(3);
         await page.EvaluateAsync("document.body.style.zoom = '1.25'");
@@ -1593,6 +1599,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         var calculation = page.GetByRole(AriaRole.Table, new() { Name = "Preparación por alumno" });
         await Assertions.Expect(calculation.Locator(":scope > tbody > tr").First.Locator(":scope > td.amount"))
             .ToHaveTextAsync(new[] { "15,25 €", "15,25 €" });
+        var firstPreparation = calculation.Locator("tbody button.billing-expand").First;
+        await firstPreparation.ClickAsync();
+        await Assertions.Expect(calculation.Locator("tr.records-expanded-row > td")).ToHaveAttributeAsync("colspan", "5");
+        await Assertions.Expect(calculation.Locator(":scope > tbody > tr").First.Locator(":scope > td.amount"))
+            .ToHaveTextAsync(new[] { "15,25 €", "15,25 €" });
+        await firstPreparation.ClickAsync();
+        await Assertions.Expect(calculation.Locator("tr.records-expanded-row")).ToHaveCountAsync(0);
         await Assertions.Expect(calculation.GetByText("Desactualizada", new() { Exact = true })).ToHaveCountAsync(10);
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Revisar y emitir" })).ToHaveCountAsync(0);
         await Assertions.Expect(calculation.Locator(":scope > tbody > tr")).ToHaveCountAsync(10);
@@ -2000,6 +2013,15 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByLabel("Filtrar por fecha de").SelectOptionAsync("Payment");
         var table = page.GetByRole(AriaRole.Table, new() { Name = "Gastos del periodo", Exact = true });
         await Assertions.Expect(table.GetByText("Material de marzo", new() { Exact = true })).ToBeVisibleAsync();
+        await Assertions.Expect(table.GetByRole(AriaRole.Columnheader, new() { Name = "Pagos en intervalo" })).ToBeVisibleAsync();
+        var marchExpense = table.GetByRole(AriaRole.Row).Filter(new() { HasText = "Material de marzo" });
+        await Assertions.Expect(marchExpense.GetByText("01/04/2025", new() { Exact = false })).ToBeVisibleAsync();
+        await page.GetByLabel("Pagos del intervalo").SelectOptionAsync("void");
+        await Assertions.Expect(marchExpense).ToHaveCountAsync(0);
+        await ExpectMetric("Pagado en el periodo", "100,00 €");
+        await page.GetByLabel("Pagos del intervalo").SelectOptionAsync("posted");
+        await Assertions.Expect(marchExpense).ToBeVisibleAsync();
+        await page.GetByLabel("Pagos del intervalo").SelectOptionAsync("");
         await page.GetByLabel("Categoría de gastos", new() { Exact = true }).SelectOptionAsync(other.Id.ToString());
         await Assertions.Expect(table.GetByText("Material de marzo", new() { Exact = true })).ToHaveCountAsync(0);
 

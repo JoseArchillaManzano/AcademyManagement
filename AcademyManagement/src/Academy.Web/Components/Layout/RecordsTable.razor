@@ -46,6 +46,10 @@
             @foreach (var item in filtered.Skip(Page * pageSize).Take(pageSize))
             {
                 <tr>@Row(item)</tr>
+                @if (ExpandedContent is not null && IsExpanded?.Invoke(item) == true)
+                {
+                    <tr class="records-expanded-row"><td colspan="@Columns.Length">@ExpandedContent(item)</td></tr>
+                }
             }
             @if (filtered.Count == 0)
             {
@@ -68,12 +72,12 @@
                 </label>
             }
             <div class="records-page-buttons">
-                <button type="button" disabled="@(Page == 0)" @onclick="() => page = Page - 1">Anterior</button>
+                <button type="button" disabled="@(Page == 0)" @onclick="() => ChangePage(Page - 1)">Anterior</button>
                 @if (!ShowPaginationOptions)
                 {
                     <span role="status">Página @(Page + 1) de @PageCount</span>
                 }
-                <button type="button" disabled="@(Page + 1 >= PageCount)" @onclick="() => page = Page + 1">Siguiente</button>
+                <button type="button" disabled="@(Page + 1 >= PageCount)" @onclick="() => ChangePage(Page + 1)">Siguiente</button>
             </div>
         </div>
     }
@@ -84,6 +88,9 @@
     [Parameter, EditorRequired] public string[] Columns { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment<TItem> Row { get; set; } = null!;
+    [Parameter] public RenderFragment<TItem>? ExpandedContent { get; set; }
+    [Parameter] public Func<TItem, bool>? IsExpanded { get; set; }
+    [Parameter] public Action? ResetExpansion { get; set; }
     [Parameter] public Func<TItem, string>? SearchText { get; set; }
     [Parameter] public string? SearchLabel { get; set; }
     [Parameter] public bool AllowClearSearch { get; set; }
@@ -129,7 +136,11 @@
 
     protected override void OnParametersSet()
     {
-        if (previousResetToken != ResetPageToken) page = 0;
+        if (previousResetToken != ResetPageToken)
+        {
+            page = 0;
+            ResetExpansion?.Invoke();
+        }
         previousResetToken = ResetPageToken;
         Filter();
     }
@@ -141,9 +152,16 @@
         await searchInput.FocusAsync();
     }
 
+    private void ChangePage(int value)
+    {
+        page = value;
+        ResetExpansion?.Invoke();
+    }
+
     private void FirstPage()
     {
         page = 0;
+        ResetExpansion?.Invoke();
         Filter();
     }
 

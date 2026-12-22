@@ -45,3 +45,19 @@ td .status-chip { white-space:nowrap; }
 td details { border:none; padding:0; background:transparent; }
 td details summary { padding:.35rem 0; font-weight:600; }
 .billing-note p { max-width:65ch; }
+
+.billing-expand { display:inline-flex; align-items:baseline; gap:.45rem; color:#194d96; background:transparent; border:0; padding:.35rem 0; font-weight:650; text-align:left; }
+.billing-expand::before { content:"▸"; }
+.billing-expand[aria-expanded=true]::before { content:"▾"; }
+.billing-expanded { min-width:0; padding:8px 8px 12px; }
+.billing-expanded p { margin:.5rem 0; }
+.billing-expanded a { display:inline-block; margin:4px 12px 4px 0; }
+.billing-expanded .lines-scroll { max-width:100%; }
+.billing-expanded .lines-scroll table { min-width:34rem; }
+.billing-expanded .lines-scroll th, .billing-expanded .lines-scroll td { overflow-wrap:normal; word-break:normal; }
+.billing-expanded .lines-scroll td:first-child, .billing-expanded .lines-scroll td:nth-child(3),
+.billing-expanded .lines-scroll td:last-child { white-space:nowrap; }
+@media(max-width:600px) {
+    .billing-expanded { max-width:calc(100vw - 4.5rem); }
+    .billing-expanded .lines-scroll { max-width:100%; }
+}

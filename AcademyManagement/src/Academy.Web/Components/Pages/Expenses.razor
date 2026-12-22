@@ -35,7 +35,7 @@
         <RecordsTable TItem="ExpenseCategory" Label="Categorías de gasto" Columns="@CategoryColumns"
                       Items="@(categories.Where(c => state == "" || c.IsActive == (state == "active")).ToList())"
                       SearchLabel="Buscar categoría" SearchText="@(c => c.Name)" ResetPageToken="@state"
-                      AllowClearSearch="true" IgnoreSearchDiacritics="true" EmptyText="Sin categorías para esta selección.">
+                      ShowPaginationOptions="true" SortBy="@CategorySort" AllowClearSearch="true" IgnoreSearchDiacritics="true" EmptyText="Sin categorías para esta selección.">
             <FilterContent>
                 <label>Estado de la categoría
                     <select @bind="state"><option value="">Todas</option><option value="active">Activas</option><option value="inactive">Inactivas</option></select>
@@ -43,7 +43,7 @@
             </FilterContent>
             <Row Context="entry">
                 <td>@entry.Name</td>
-                <td><span class="status-chip @(entry.IsActive ? "charge-settled" : "")">@(entry.IsActive ? "Activa" : "Inactiva")</span></td>
+                <td><span class="status-chip @(entry.IsActive ? "charge-settled" : "expense-inactive-chip")">@(entry.IsActive ? "Activa" : "Inactiva")</span></td>
                 <td><button disabled="@busy" aria-label="@($"Editar categoría {entry.Name}")" @onclick="() => OpenCategory(entry)">Editar</button></td>
             </Row>
         </RecordsTable>
@@ -52,7 +52,7 @@
     {
         <div class="expense-bar">
             <div>
-                <strong>@period.From.ToString("dd/MM/yyyy") – @period.Through.ToString("dd/MM/yyyy")</strong>
+                <h2 class="expense-period-title">@period.From.ToString("dd/MM/yyyy") – @period.Through.ToString("dd/MM/yyyy")</h2>
                 <button @ref="rangeButton" disabled="@busy" @onclick="OpenRange">Cambiar intervalo</button>
             </div>
             @if (categories.Any(c => c.IsActive))
@@ -64,38 +64,7 @@
                 <a class="action-link" href="@($"{Root}/categories?from={period.From:yyyy-MM-dd}&through={period.Through:yyyy-MM-dd}")" data-enhance-nav="false">Crear o activar una categoría</a>
             }
         </div>
-        @foreach (var total in period.Totals)
-        {
-            var unpaid = period.Rows.Where(r => r.Currency == total.Currency && !r.IsVoided && !r.IsPaid).ToList();
-            <div class="metric-strip">
-                <MetricCard Label="Gastos del periodo">@Money(total.Accrued, total.Currency)</MetricCard>
-                <MetricCard Label="Pagado en el periodo"><span class="finance-success">@Money(total.Paid, total.Currency)</span></MetricCard>
-                @if (basis == ExpenseDateBasis.Accrual)
-                {
-                    <MetricCard Label="@($"Pendiente de estos gastos ({unpaid.Count})")"><span class="finance-warning">@Money(unpaid.Sum(x => x.Amount), total.Currency)</span></MetricCard>
-                }
-            </div>
-        }
-        @if (period.Totals.Count == 0)
-        {
-            <p>Sin gastos ni pagos vigentes para este periodo y categoría.</p>
-        }
-        @if (basis == ExpenseDateBasis.Payment)
-        {
-            <p>Se incluyen gastos con pagos registrados en el intervalo, también los anulados. Solo los pagos vigentes suman en el total.</p>
-        }
-        <small>Los totales tienen en cuenta las fechas y la categoría. Buscar o filtrar por estado solo cambia la lista.</small>
-        <RecordsTable @key="listVersion" TItem="ExpenseRow" Label="Gastos del periodo" Columns="@Columns"
-                      Items="@(period.Rows.Where(x => state == "" || Status(x) == state).ToList())"
-                      ResetPageToken="@($"{period.From}-{period.Through}-{state}-{filter}-{basis}")"
-                      SearchText="@(x => x.Description + " " + x.Category)" SearchLabel="Buscar gasto" IgnoreSearchDiacritics="true"
-                      AllowClearSearch="true" EmptyText="No hay gastos para esta selección.">
-            <FilterContent>
-                <label>Estado del gasto
-                    <select @bind="state" disabled="@busy">
-                        <option value="">Todos</option><option value="Pendiente">Pendiente</option><option value="Pagado">Pagado</option><option value="Anulado">Anulado</option>
-                    </select>
-                </label>
+        <fieldset class="expense-query-filters" disabled="@busy" aria-label="Filtros de consulta de gastos">
                 <label>Categoría
                     <select aria-label="Categoría de gastos" @bind="filter" @bind:after="ApplyFilters" disabled="@busy">
                         <option value="">Todas</option>
@@ -107,23 +76,88 @@
                 </label>
                 <label>Filtrar por fecha de
                     <select @bind="basis" @bind:after="ApplyFilters" disabled="@busy">
-                        <option value="@ExpenseDateBasis.Accrual">Gasto</option>
-                        <option value="@ExpenseDateBasis.Payment">Pago</option>
+                        <option value="@ExpenseDateBasis.Accrual">Gasto (devengo)</option>
+                        <option value="@ExpenseDateBasis.Payment">Pago efectivo</option>
                     </select>
                 </label>
+        </fieldset>
+        @foreach (var total in period.Totals)
+        {
+            var unpaid = period.Rows.Where(r => r.Currency == total.Currency && !r.IsVoided && !r.IsPaid).ToList();
+            <div class="metric-strip">
+                <MetricCard Label="Gastos del periodo">@Money(total.Accrued, total.Currency)</MetricCard>
+                <MetricCard Label="Pagado en el periodo"><span class="finance-success">@Money(total.Paid, total.Currency)</span></MetricCard>
+                @if (appliedBasis == ExpenseDateBasis.Accrual)
+                {
+                    <MetricCard Label="@($"Pendiente de estos gastos ({unpaid.Count})")"><span class="finance-warning">@Money(unpaid.Sum(x => x.Amount), total.Currency)</span></MetricCard>
+                }
+            </div>
+        }
+        @if (period.Totals.Count == 0)
+        {
+            <p>Sin gastos ni pagos vigentes para este periodo y categoría.</p>
+        }
+        @if (appliedBasis == ExpenseDateBasis.Payment)
+        {
+            <p>Cada fila es un gasto con algún pago registrado en el intervalo. Se muestran todos los pagos de ese intervalo en cada gasto, también los anulados. El estado del gasto es el actual, no el estado de cada pago.</p>
+        }
+        <p class="expense-note">Gastos del periodo: obligaciones vigentes por fecha del gasto. Pagado en el periodo: pagos vigentes por fecha efectiva, incluso de gastos de otros meses.
+            @if (appliedBasis == ExpenseDateBasis.Accrual) { <span> Pendiente: importe aún sin pago vigente de los gastos de este intervalo.</span> }
+            Los indicadores tienen en cuenta fechas y categoría; la búsqueda, el estado, el tipo de gasto y los filtros de pagos solo cambian la lista.</p>
+        <h2 class="expense-list-title">@(appliedBasis == ExpenseDateBasis.Accrual ? "Gastos por fecha de devengo" : "Gastos por fecha de pago")</h2>
+        <div class="expense-movements">
+        <RecordsTable @key="listVersion" TItem="ExpenseRow" Label="Gastos del periodo" Columns="@(appliedBasis == ExpenseDateBasis.Accrual ? Columns : PaymentColumns)"
+                      Items="@(period.Rows.Where(x => MatchesListFilters(x, period)).ToList())"
+                      ResetPageToken="@($"{period.From}-{period.Through}-{state}-{appliedFilter}-{appliedBasis}-{origin}-{paymentState}")"
+                      SearchText="@(x => x.Description + " " + x.Category)" SearchLabel="Buscar gasto" IgnoreSearchDiacritics="true"
+                      AllowClearSearch="true" ShowPaginationOptions="true" SortBy="@ExpenseSort" EmptyText="No hay gastos para esta selección.">
+            <FilterContent>
+                <label>Estado del gasto
+                    <select @bind="state" disabled="@busy">
+                        <option value="">Todos</option><option value="Pendiente">Pendiente</option><option value="Pagado">Pagado</option><option value="Anulado">Anulado</option>
+                    </select>
+                </label>
+                <label>Tipo de gasto
+                    <select @bind="origin" disabled="@busy">
+                        <option value="">Todos</option><option value="single">Puntuales</option><option value="recurring">Recurrentes</option>
+                    </select>
+                </label>
+                @if (appliedBasis == ExpenseDateBasis.Payment)
+                {
+                    <label>Pagos del intervalo
+                        <select @bind="paymentState" disabled="@busy">
+                            <option value="">Todos</option><option value="posted">Con pago vigente</option><option value="void">Con pago anulado</option>
+                        </select>
+                    </label>
+                }
             </FilterContent>
             <Row Context="row">
-                <td>@row.Description @if (row.Recurring) { <span class="status-chip">Recurrente</span> }</td>
+                <td class="expense-concept"><strong>@row.Description</strong> @if (row.Recurring) { <span class="status-chip">Recurrente</span> }
+                    <small class="expense-mobile-meta">@row.Category · @row.AccrualDate.ToString("dd/MM/yyyy")</small>
+                </td>
                 <td>@row.Category</td>
                 <td class="finance-amount">@row.AccrualDate.ToString("dd/MM/yyyy")</td>
-                <td class="finance-amount">@Money(row.Amount, row.Currency)</td>
+                <td class="finance-amount @(row.IsVoided ? "expense-void-amount" : "")">@Money(row.Amount, row.Currency)</td>
                 <td>
-                    <span class="status-chip @(row.IsVoided ? "" : row.IsPaid ? "charge-settled" : "charge-due")">@Status(row)</span>
-                    @if (row.Payments.FirstOrDefault(x => x.Status == PaymentStatus.Posted) is { } posted)
+                    <span class="status-chip @(row.IsVoided ? "expense-void-chip" : row.IsPaid ? "charge-settled" : "charge-due")">@Status(row)</span>
+                    @if (appliedBasis == ExpenseDateBasis.Accrual && row.Payments.FirstOrDefault(x => x.Status == PaymentStatus.Posted) is { } posted)
                     {
                         <small>@posted.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(posted.Method)</small>
                     }
                 </td>
+                @if (appliedBasis == ExpenseDateBasis.Payment)
+                {
+                    <td class="expense-period-payments">
+                        @foreach (var payment in row.Payments.Where(p => p.Date >= period.From && p.Date <= period.Through))
+                        {
+                            <div>
+                                <strong class="finance-amount @(payment.Status == PaymentStatus.Posted ? "finance-success" : "expense-void-amount")">@Money(payment.Amount, row.Currency)</strong>
+                                <small>@payment.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(payment.Method)</small>
+                                <span class="status-chip @(payment.Status == PaymentStatus.Posted ? "charge-settled" : "expense-void-chip")">@(payment.Status == PaymentStatus.Posted ? "Vigente" : "Anulado")</span>
+                            </div>
+                        }
+                    </td>
+                }
                 <td>
                     @if (!row.IsPaid && !row.IsVoided)
                     {
@@ -133,6 +167,7 @@
                 </td>
             </Row>
         </RecordsTable>
+        </div>
     }
     @if (!loaded && !busy) { <a href="@Root" data-enhance-nav="false">Volver a consultar gastos</a> }
 </div>
@@ -167,9 +202,15 @@
         }
         else if (detail is { } row)
         {
-            <p>@row.Category · @row.AccrualDate.ToString("dd/MM/yyyy") · @Money(row.Amount, row.Currency) · @Status(row)</p>
+            <dl class="expense-detail-summary">
+                <dt>Categoría</dt><dd>@row.Category</dd>
+                <dt>Fecha del gasto</dt><dd>@row.AccrualDate.ToString("dd/MM/yyyy")</dd>
+                <dt>Importe del gasto</dt><dd>@Money(row.Amount, row.Currency)</dd>
+                <dt>Estado</dt><dd>@Status(row)</dd>
+            </dl>
             @if (!row.IsPaid && !row.IsVoided)
             {
+                <button disabled="@busy" @onclick="() => StartPayment(row)">Registrar pago</button>
                 <button disabled="@busy" @onclick="() => StartChange(row, false)">Corregir gasto</button>
                 <button disabled="@busy" @onclick="() => StartChange(row, true)">Anular gasto</button>
             }
@@ -194,18 +235,22 @@
                     </ul>
                 </details>
             }
+            <h3>Historial de pagos</h3>
+            @if (row.Payments.Count == 0) { <p>No hay pagos registrados.</p> }
             @foreach (var payment in row.Payments)
             {
-                <div>
-                    @payment.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(payment.Method)
+                <div class="expense-payment-entry">
+                    <strong class="@(payment.Status == PaymentStatus.Posted ? "finance-success" : "expense-void-amount")">@Money(payment.Amount, row.Currency)</strong>
+                    <span>@payment.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(payment.Method)</span>
                     @if (payment.Status == PaymentStatus.Posted)
                     {
+                        <span class="status-chip charge-settled">Vigente</span>
                         <button disabled="@busy" @onclick="() => StartReversal(row, payment.Id)">Anular pago erróneo</button>
                     }
                     else
                     {
-                        <span class="status-chip">Anulado</span>
-                        <p>@payment.ReversalReason</p>
+                        <span class="status-chip expense-void-chip">Anulado</span>
+                        <p>Motivo: @payment.ReversalReason</p>
                     }
                 </div>
             }
@@ -218,7 +263,7 @@
             {
             <fieldset disabled="@busy">
 
-                <p>Registra la remuneración de los profesores en Pagos a profesores.</p>
+                <p class="expense-note">Los pagos al profesorado se gestionan en Pagos a profesores.</p>
                 <label>Categoría del gasto
                     <select @bind="categoryId">
                         <option value="">Selecciona una categoría</option>
@@ -244,6 +289,10 @@
                     <legend>@(selectedPayment is null ? "Registrar pago completo" : "Anular pago erróneo")</legend>
                     @if (justSaved) { <p>Gasto guardado. Si cancelas ahora, quedará pendiente de pago.</p> }
                     <p>@expense.Description · @Money(expense.Amount, expense.Currency)</p>
+                    @if (selectedPayment is Guid paymentId && expense.Payments.FirstOrDefault(p => p.Id == paymentId) is { } paymentToReverse)
+                    {
+                        <p>Pago a anular: @Money(paymentToReverse.Amount, expense.Currency) · @paymentToReverse.Date.ToString("dd/MM/yyyy") · @(PaymentMethodText.Label(paymentToReverse.Method)). La anulación conserva el registro original y vuelve a dejar pendiente el gasto si no tiene otro pago vigente.</p>
+                    }
                     @if (selectedPayment is null)
                     {
                         <label>Fecha efectiva del pago<input type="date" @bind="paymentDate" max="@periodData.Today.ToString("yyyy-MM-dd")" /></label>
@@ -305,7 +354,12 @@
 </MudDialog>
 
 @code {
-    private static readonly string[] Columns = ["Concepto", "Categoría", "Fecha del gasto", "Importe", "Estado", "Acciones"];
+    private static readonly string[] Columns = ["Concepto", "Categoría", "Fecha del gasto", "Importe del gasto", "Estado del gasto", "Acciones"];
+    private static readonly string[] PaymentColumns = ["Concepto", "Categoría", "Fecha del gasto", "Importe del gasto", "Estado del gasto", "Pagos en intervalo", "Acciones"];
+    private static readonly IReadOnlyDictionary<int, Func<ExpenseRow, IComparable>> ExpenseSort =
+        new Dictionary<int, Func<ExpenseRow, IComparable>> { [0] = r => r.Description, [1] = r => r.Category, [2] = r => r.AccrualDate, [3] = r => (r.Currency, r.Amount), [4] = r => Status(r) };
+    private static readonly IReadOnlyDictionary<int, Func<ExpenseCategory, IComparable>> CategorySort =
+        new Dictionary<int, Func<ExpenseCategory, IComparable>> { [0] = r => r.Name, [1] = r => r.IsActive };
     private static readonly string[] CategoryColumns = ["Categoría", "Estado", "Acción"];
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
@@ -316,10 +370,18 @@
     private DateOnly? rangeFrom, rangeThrough;
     private ElementReference rangeButton;
     private bool restoreRangeFocus;
-    private string state = "";
+    private string state = "", origin = "", paymentState = "";
     private bool DialogOpen => loaded && (categoryOpen || rangeOpen || detail != null || creating || selectedExpense != null || changingExpense != null);
     private string DialogTitle => categoryOpen ? (editingCategory == null ? "Nueva categoría" : "Editar categoría") :
-        rangeOpen ? "Intervalo de gastos" : creating ? "Nuevo gasto" : detail?.Description ?? "Gastos";
+        rangeOpen ? "Intervalo de gastos" : creating ? "Nuevo gasto" :
+        selectedExpense is not null ? (selectedPayment is null ? "Registrar pago completo" : "Anular pago erróneo") :
+        changingExpense is not null ? (voidingExpense ? "Anular gasto" : "Corregir gasto") : detail?.Description ?? "Gastos";
+    private bool MatchesListFilters(ExpenseRow row, ExpensePeriod period) =>
+        (state == "" || Status(row) == state) &&
+        (origin == "" || row.Recurring == (origin == "recurring")) &&
+        (appliedBasis != ExpenseDateBasis.Payment || paymentState == "" || row.Payments.Any(p =>
+            p.Date >= period.From && p.Date <= period.Through && (p.Status == PaymentStatus.Posted) == (paymentState == "posted")));
+
     private static string Status(ExpenseRow row) => row.IsVoided ? "Anulado" : row.IsPaid ? "Pagado" : "Pendiente";
     private void Close()
     {
@@ -364,7 +426,16 @@
         accrual = period.Today >= period.From && period.Today <= period.Through ? period.Today : period.From;
         creating = true;
     }
-    private Task ApplyFilters() => Run(ReadPeriod);
+    private async Task ApplyFilters()
+    {
+        await Run(ReadPeriod);
+        if (error is not null && view is not null)
+        {
+            filter = appliedFilter;
+            basis = appliedBasis;
+        }
+        if (basis != ExpenseDateBasis.Payment) paymentState = "";
+    }
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
@@ -382,7 +453,8 @@
     private Guid? filter, categoryId, selectedPayment;
     private Guid creationOperation, paymentOperation;
     private DateOnly? from, through, accrual, paymentDate;
-    private ExpenseDateBasis basis;
+    private ExpenseDateBasis basis, appliedBasis;
+    private Guid? appliedFilter;
     private PaymentMethod method;
     private decimal? amount;
     private string actor = "", description = "", categoryName = "", reason = "";
@@ -395,7 +467,7 @@
         loaded = false;
         view = null;
         categoryPage = new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/').EndsWith("/categories", StringComparison.OrdinalIgnoreCase);
-        state = "";
+        state = origin = paymentState = "";
         basis = ExpenseDateBasis.Accrual;
         filter = null;
         from = DateOnly.TryParseExact(FromQuery, "yyyy-MM-dd", out var first) ? first : null;
@@ -431,6 +503,8 @@
         view = await Store.ExpensesAsync(actor, AcademyId, from, through, filter, basis, default, fullMonth: true);
         from = view.From;
         through = view.Through;
+        appliedFilter = filter;
+        appliedBasis = basis;
     }
 
     private void EditCategory(ExpenseCategory? category)
@@ -466,7 +540,7 @@
             from = new DateOnly(date.Year, date.Month, 1);
             through = new DateOnly(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
         }
-        state = "";
+        state = origin = paymentState = "";
         filter = null;
         basis = ExpenseDateBasis.Accrual;
         message = "Gasto guardado.";

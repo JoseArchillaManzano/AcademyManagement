@@ -18,3 +18,11 @@
 }
 
 .trend-line span { white-space:nowrap; overflow-wrap:normal; }
+
+.trend-legend .trend-loss::before,.trend-bar.trend-loss { background:#a44337; }
+.trend-zero.signed-zero { width:2px; background:#475569; transform:translateX(-1px); }
+.trend-chart.signed-chart .trend-line { grid-template-columns:minmax(0,1fr) minmax(7.5rem,auto); }
+.trend-axis-track { position:relative; height:1rem; }
+.trend-line .trend-axis-track span { position:absolute; transform:translateX(-50%); font-size:.75rem; color:#475569; }
+.trend-axis { padding-bottom:2px; }
+@media(max-width:560px) { .trend-axis { border:0; padding:0; } }

@@ -28,18 +28,19 @@
             }
             else
             {
-                <a href="@($"/academy/{AcademyId}/expenses/categories")" data-enhance-nav="false">Crear o activar una categoría</a>
+                <a href="@($"/academy/{AcademyId}/expenses/categories{Range}")" data-enhance-nav="false">Crear o activar una categoría</a>
             }
         </div>
-        <div class="expense-bar">
-            <p>Generar crea los gastos vencidos hasta hoy para todas las reglas. Cada pago se confirma en Movimientos.</p>
+        <div class="finance-banner expense-generation">
+            <div><strong>Generación de gastos recurrentes</strong><p>Crea los gastos vencidos hasta hoy para todas las reglas, aunque filtres la lista. No registra pagos; se confirman en Movimientos.</p></div>
             <button disabled="@(busy || data.Rules.Count == 0)" @onclick="Generate">Generar gastos pendientes</button>
         </div>
+        <div class="expense-rules">
         <RecordsTable TItem="RecurringExpense" Label="Gastos recurrentes" Columns="@Columns"
                       Items="@(data.Rules.Where(x => state == "" || Status(x, data.Today) == state).ToList())"
                       SearchLabel="Buscar por concepto o categoría" ResetPageToken="@state"
                       SearchText="@(x => Current(x, data.Today).Description + " " + Current(x, data.Today).CategoryName)"
-                      AllowClearSearch="true" IgnoreSearchDiacritics="true" EmptyText="Sin reglas para esta selección.">
+                      ShowPaginationOptions="true" SortBy="@RuleSort(data.Today)" IsExpanded="@(r => expandedRule == r.Id)" ResetExpansion="() => expandedRule = null" AllowClearSearch="true" IgnoreSearchDiacritics="true" EmptyText="Sin reglas para esta selección.">
             <FilterContent>
                 <label>Estado de la regla
                     <select @bind="state"><option value="">Todas</option><option value="Activa">Activas</option><option value="Programada">Programadas</option><option value="Finalizada">Finalizadas</option></select>
@@ -52,14 +53,10 @@
                         .OrderBy(v => v.EffectiveFrom).FirstOrDefault();
                 }
                 <td>
-                    <details @key="rule.Id">
-                        <summary>@current.Description</summary>
-                        <strong>Historial de versiones (@rule.Versions.Count)</strong>
-                        @foreach (var entry in rule.Versions)
-                        {
-                            <p>Desde @entry.EffectiveFrom.ToString("dd/MM/yyyy") · @entry.Description · @entry.CategoryName · @Money(entry) · Día @entry.DayOfMonth</p>
-                        }
-                    </details>
+                    <button class="expense-rule-expand" type="button" aria-label="@current.Description" aria-expanded="@(expandedRule == rule.Id ? "true" : "false")"
+                            @onclick="() => expandedRule = expandedRule == rule.Id ? null : rule.Id">@current.Description</button>
+                    <small>Desde @current.EffectiveFrom.ToString("dd/MM/yyyy")</small>
+                    <small class="expense-mobile-meta">@current.CategoryName · Día @current.DayOfMonth</small>
                     @if (next is not null)
                     {
                         <small>@(current.EffectiveFrom > data.Today ? "Inicio" : "Cambio") · @next.EffectiveFrom.ToString("dd/MM/yyyy")</small>
@@ -69,7 +66,7 @@
                 <td>@current.DayOfMonth</td>
                 <td class="finance-amount">@Money(current)</td>
                 <td>
-                    <span class="status-chip">@Status(rule, data.Today)</span>
+                    <span class="status-chip @(Status(rule, data.Today) == "Activa" ? "charge-settled" : Status(rule, data.Today) == "Finalizada" ? "expense-inactive-chip" : "")">@Status(rule, data.Today)</span>
                     @if (rule.EndsOn is DateOnly end) { <small>Fin · @end.ToString("dd/MM/yyyy")</small> }
                 </td>
                 <td>
@@ -83,7 +80,21 @@
                     }
                 </td>
             </Row>
+            <ExpandedContent Context="rule">
+                <div class="expense-rule-history">
+                    <strong>Historial de versiones (@rule.Versions.Count)</strong>
+                    @foreach (var entry in rule.Versions)
+                    {
+                        <div>Desde @entry.EffectiveFrom.ToString("dd/MM/yyyy") · @entry.Description · @entry.CategoryName · @Money(entry) · Día @entry.DayOfMonth</div>
+                    }
+                </div>
+            </ExpandedContent>
         </RecordsTable>
+        </div>
+    }
+    else if (!busy && error is not null)
+    {
+        <a href="@($"/academy/{AcademyId}/expenses/recurring{Range}")" data-enhance-nav="false">Volver a consultar reglas recurrentes</a>
     }
 </div>
 <MudDialog Visible="@(open && view != null)" Options="@Options">
@@ -98,7 +109,7 @@
                 <fieldset disabled="@busy">
                     <legend>@(Current(closing, ruleView.Today).Description)</legend>
                     <label>Primer día sin recurrencia<input type="date" @bind="endDate" min="@ruleView.Today.ToString("yyyy-MM-dd")" /></label>
-                    <p>Se conservan los gastos que ya se generaron.</p>
+                    <p>Se conservan los gastos ya generados. No se crearán obligaciones con fecha de ocurrencia igual o posterior a esta fecha.</p>
                     <button class="primary-action" disabled="@(endDate is null)" @onclick="ConfirmEnd">Confirmar finalización</button>
                     <button @onclick="Reset">Cancelar</button>
                 </fieldset>
@@ -120,7 +131,8 @@
                     <label>Importe recurrente<input type="number" step="0.01" min="0.01" @bind="amount" /></label>
                     <label>Día del mes<input type="number" min="1" max="31" @bind="day" /></label>
                     <label>Fecha de entrada en vigor<input type="date" @bind="effective" /></label>
-                    <p>En los meses más cortos se usa su último día.</p>
+                    <p>En los meses más cortos se usa su último día. La regla genera gastos pendientes; no registra pagos.</p>
+                    @if (editing is not null) { <p>El cambio debe entrar en vigor en una fecha futura y conserva las ocurrencias ya registradas.</p> }
                     <button class="primary-action" @onclick="Save">@(editing is null ? "Crear regla mensual" : "Guardar nueva versión")</button>
                     <button @onclick="Reset">Cancelar</button>
                 </fieldset>
@@ -137,7 +149,7 @@
     private RecurringExpenseView? view;
     private List<ExpenseCategory> categories = [];
     private RecurringExpense? editing, ending;
-    private Guid? categoryId;
+    private Guid? categoryId, expandedRule;
     private Guid operation;
     private string actor = "", description = "";
     private decimal? amount;
@@ -149,9 +161,20 @@
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
+    private string Range => Parsed(FromQuery) is DateOnly first && Parsed(ThroughQuery) is DateOnly last
+        ? $"?from={first:yyyy-MM-dd}&through={last:yyyy-MM-dd}" : "";
     private static DateOnly? Parsed(string? value) => DateOnly.TryParseExact(value, "yyyy-MM-dd", out var date) ? date : null;
     private static RecurringExpenseVersion Current(RecurringExpense rule, DateOnly today) =>
         rule.Versions.FirstOrDefault(v => v.EffectiveFrom <= today) ?? rule.Versions.OrderBy(v => v.EffectiveFrom).First();
+    private static IReadOnlyDictionary<int, Func<RecurringExpense, IComparable>> RuleSort(DateOnly today) =>
+        new Dictionary<int, Func<RecurringExpense, IComparable>>
+        {
+            [0] = r => Current(r, today).Description,
+            [1] = r => Current(r, today).CategoryName,
+            [2] = r => Current(r, today).DayOfMonth,
+            [3] = r => (Current(r, today).Currency, Current(r, today).Amount),
+            [4] = r => Status(r, today)
+        };
     private static string Status(RecurringExpense rule, DateOnly today) =>
         rule.EndsOn <= today ? "Finalizada" : Current(rule, today).EffectiveFrom > today ? "Programada" : "Activa";
     private void NewRule() { Reset(); open = true; }
@@ -163,6 +186,7 @@
         view = null;
         categories = [];
         state = "";
+        expandedRule = null;
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Run(async () => { await Read(); Reset(); });
     }
@@ -255,7 +279,7 @@
         catch (FinancialPeriodClosedException ex) { error = ex.Message; }
         catch (ExpenseValidationException ex) { error = ex.Message; }
         catch (DbUpdateConcurrencyException) { error = "La regla ha cambiado. Recarga la vista para volver a intentarlo."; }
-        catch (Npgsql.NpgsqlException) { error = "No se ha podido completar la operación."; }
+        catch (Npgsql.NpgsqlException) { view = null; error = "No se ha podido verificar el resultado. Vuelve a cargar los gastos recurrentes antes de repetir la operación."; }
         finally { busy = false; }
     }
 

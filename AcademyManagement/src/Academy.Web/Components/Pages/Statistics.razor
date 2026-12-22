@@ -77,7 +77,7 @@
             </div>
             <MudPaper Outlined="true" Class="dashboard-section statistics-panel">
                 <h2>Evolución del resultado operativo registrado</h2>
-                <StatisticsTrend FirstLabel="Resultado registrado" Currency="@currency"
+                <StatisticsTrend FirstLabel="Resultado positivo o cero" SignColors="true" Currency="@currency"
                                  Points="@(monthly.Select(r => (r.Month, r.Amounts.RecordedOperatingResult, 0m)).ToArray())" />
             </MudPaper>
             <h2>Detalle mensual</h2>
