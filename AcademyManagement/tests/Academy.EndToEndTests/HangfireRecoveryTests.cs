@@ -112,7 +112,8 @@ public sealed class HangfireRecoveryTests
             WorkingDirectory = web, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        info.ArgumentList.Add(Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
+        info.ArgumentList.Add(Environment.GetEnvironmentVariable("ACADEMY_TEST_WEB_DLL")
+            ?? Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
         info.ArgumentList.Add("--urls");
         info.ArgumentList.Add("http://127.0.0.1:0");
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";

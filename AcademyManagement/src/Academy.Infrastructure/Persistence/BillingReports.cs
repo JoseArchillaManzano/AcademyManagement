@@ -17,6 +17,13 @@ public sealed record CashRefund(Guid Id, DateOnly Date, string Student, PaymentM
     string? Reference, string Reason, bool Reversed, string? ReversalReason);
 public sealed record CashReceiptsView(DateOnly From, DateOnly Through, string Currency, List<CashReceipt> Entries, List<CashRefund> Refunds)
 {
+    public DateOnly Today { get; init; }
+    public decimal Received => Receipts.Sum(x => x.Amount);
+    public decimal Returned => Refunds.Where(x => !x.Reversed).Sum(x => x.Amount);
+    public decimal Net => Received - Returned;
+    public decimal NetFor(PaymentMethod method) =>
+        Receipts.Where(x => x.Method == method).Sum(x => x.Amount)
+        - Refunds.Where(x => !x.Reversed && x.Method == method).Sum(x => x.Amount);
     public IEnumerable<CashReceipt> Receipts => Entries.Where(payment => payment.Status == PaymentStatus.Posted);
 }
 
@@ -75,6 +82,6 @@ public sealed partial class AcademyStore
                     a.RefundReason!, a.ReversedAt != null, a.ReversalReason)).ToListAsync(token);
             return new CashReceiptsView(first, last, await BillingCurrencyAsync(db, token),
                 payments.Select(p => new CashReceipt(p.Id, p.PaymentDate, p.Student, p.Method, p.Amount,
-                    recordedBy.GetValueOrDefault(p.RecordedBy) ?? "—", p.Status, p.Reversal)).ToList(), refunds);
+                    recordedBy.GetValueOrDefault(p.RecordedBy) ?? "—", p.Status, p.Reversal)).ToList(), refunds) { Today = today };
         }, token);
 }

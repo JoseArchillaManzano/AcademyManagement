@@ -8,89 +8,148 @@
 @using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
-<PageTitle>Resumen de caja</PageTitle>
-<ViewHeading Title="Resumen de caja" BackHref="@($"/academy/{AcademyId}/billing/preview")" BackText="Volver a cuotas" />
-@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
-@if (busy) { <p role="status">Cargando cobros…</p> }
-@if (view is not null)
-{
-    <fieldset disabled="@busy">
-        <legend>Fecha del movimiento</legend>
-        <div class="validated-field">
-            <label>Desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from"
-                               @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(from)" />
-        </div>
-        <div class="validated-field">
-            <label>Hasta (incluido)<input type="date" @attributes="fieldErrors.Attributes(nameof(through))" @bind="through"
-                                          @bind:after="() => fieldErrors.Clear(nameof(through))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(through)" />
-        </div>
-        <button class="primary-action" @onclick="Refresh">Mostrar movimientos</button>
-    </fieldset>
-    <p>Cobros recibidos del @Date(view.From) al @Date(view.Through)</p>
-    <div class="metric-strip">
-        @foreach (var method in Enum.GetValues<PaymentMethod>())
+<PageTitle>Caja de alumnos</PageTitle>
+<div class="finance-view cash-book">
+    <ViewHeading Title="Caja de alumnos" BackHref="@($"/academy/{AcademyId}/billing/preview")" BackText="Volver a cuotas">
+        @if (view is { } period)
         {
-            <MetricCard Label="@PaymentMethodText.Label(method)">@Money(totals.GetValueOrDefault(method)) @view.Currency</MetricCard>
+            <div class="cash-shortcuts">
+                <button disabled="@busy" @onclick="() => QuickRange(period.Today, period.Today)">Hoy</button>
+                <button disabled="@busy" @onclick="() => QuickRange(new DateOnly(period.Today.Year, period.Today.Month, 1), period.Today)">Este mes hasta hoy</button>
+            </div>
         }
-        <MetricCard Label="Total recibido">@Money(totals.Values.Sum()) @view.Currency</MetricCard>
-    </div>
-    <RecordsTable TItem="CashReceipt" Label="Cobros recibidos" Columns="@Columns" Items="view.Entries" SearchText="@(receipt => receipt.Student)" SearchLabel="Buscar cobro por alumno"
-                  AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true"
-                  EmptyText="No hay cobros registrados entre estas fechas.">
-        <Row Context="receipt">
-            <td>@Date(receipt.Date)</td>
-            <td>@receipt.Student</td>
-            <td>@PaymentMethodText.Label(receipt.Method)</td>
-            <td>@Money(receipt.Amount) @view.Currency</td>
-            <td>@receipt.RecordedBy</td>
-            <td>
-                @if (receipt.Status == PaymentStatus.Voided)
-                {
-                    <span class="status-chip charge-overdue">Anulado</span>
-                    @if (receipt.Reversal is { } reversal)
+    </ViewHeading>
+    @if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+    @if (busy) { <p role="status">Cargando movimientos…</p> }
+    @if (view is { } data)
+    {
+        <fieldset class="cash-period" disabled="@busy" aria-label="Fecha efectiva">
+            <div class="validated-field">
+                <label>Desde<input type="date" @attributes="fieldErrors.Attributes(nameof(from))" @bind="from"
+                                   @bind:after="() => fieldErrors.Clear(nameof(from))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(from)" />
+            </div>
+            <div class="validated-field">
+                <label>Hasta (incluido)<input type="date" @attributes="fieldErrors.Attributes(nameof(through))" @bind="through"
+                                              @bind:after="() => fieldErrors.Clear(nameof(through))" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(through)" />
+            </div>
+            <button class="primary-action" @onclick="Refresh">Mostrar movimientos</button>
+        </fieldset>
+        <h2>@(data.From == data.Through ? Date(data.From) : $"{Date(data.From)} – {Date(data.Through)}")</h2>
+        <div class="metric-strip">
+            <MetricCard Label="Total recibido"><span class="finance-success">@Amount(data.Received)</span></MetricCard>
+            <MetricCard Label="Total devuelto"><span class="finance-warning">@Amount(data.Returned)</span></MetricCard>
+            <MetricCard Label="Neto de alumnos">@Amount(data.Net)</MetricCard>
+            <MetricCard Label="Efectivo neto">@Amount(data.NetFor(PaymentMethod.Cash))</MetricCard>
+        </div>
+        <div class="cash-methods">
+            <strong>Neto por método</strong>
+            @foreach (var channel in Enum.GetValues<PaymentMethod>())
+            {
+                <span>@PaymentMethodText.Label(channel) <b>@Amount(data.NetFor(channel))</b></span>
+            }
+        </div>
+        <p>Los totales incluyen los cobros y devoluciones vigentes del periodo. Excluyen gastos y pagos a profesores. Los filtros solo cambian la lista.</p>
+        <RecordsTable TItem="Movement" Label="Movimientos de alumnos" Columns="@Columns" Items="@Filtered"
+                      SearchText="@(x => x.Student)" SearchLabel="Buscar por alumno" ResetPageToken="@($"{data.From}-{data.Through}-{kind}-{method}-{status}")"
+                      AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true"
+                      EmptyText="Sin movimientos para esta selección.">
+            <FilterContent>
+                <label>Movimiento
+                    <select aria-label="Movimiento" @bind="kind">
+                        <option value="">Todos</option><option value="receipt">Cobros</option><option value="refund">Devoluciones</option>
+                    </select>
+                </label>
+                <label>Método de pago
+                    <select aria-label="Método de pago" @bind="method">
+                        <option value="">Todos</option>
+                        @foreach (var channel in Enum.GetValues<PaymentMethod>())
+                        {
+                            <option value="@channel">@PaymentMethodText.Label(channel)</option>
+                        }
+                    </select>
+                </label>
+                <label>Estado del movimiento
+                    <select aria-label="Estado del movimiento" @bind="status">
+                        <option value="">Todos</option><option value="posted">Vigentes</option><option value="void">Anulados</option>
+                    </select>
+                </label>
+            </FilterContent>
+            <Row Context="entry">
+                <td>@Date(entry.Day)</td>
+                <td>@entry.Student</td>
+                <td>@(entry.Receipt != null ? "Cobro" : "Devolución")</td>
+                <td>@PaymentMethodText.Label(entry.Method)</td>
+                <td class="cash-value @(entry.Voided ? "cancelled" : entry.Refund != null ? "finance-warning" : "finance-success")">@Amount(entry.Value)</td>
+                <td>
+                    @if (entry.Voided)
                     {
-                        <div>Corregido el @Date(reversal.Date). Motivo: @reversal.Reason</div>
+                        <span class="status-chip charge-overdue">@(entry.Receipt != null ? "Anulado" : "Anulada")</span>
                     }
-                }
-                else
-                {
-                    <span class="status-chip charge-settled">Recibido</span>
-                }
-            </td>
-            <td><a href="@($"/academy/{AcademyId}/billing/payments/{receipt.Id}/receipt?from={view.From:yyyy-MM-dd}&through={view.Through:yyyy-MM-dd}")" data-enhance-nav="false">Ver justificante</a></td>
-        </Row>
-    </RecordsTable>
-    <h2>Devoluciones externas</h2>
-    <div class="metric-strip">
-        <MetricCard Label="Total devuelto">@Money(view.Refunds.Where(r => !r.Reversed).Sum(r => r.Amount)) @view.Currency</MetricCard>
-    </div>
-    <RecordsTable TItem="CashRefund" Label="Devoluciones externas" Columns="@RefundColumns" Items="view.Refunds"
-                  SearchText="@(refund => refund.Student)" SearchLabel="Buscar devolución por alumno" ShowPaginationOptions="true"
-                  EmptyText="No hay devoluciones registradas entre estas fechas.">
-        <Row Context="refund">
-            <td>@Date(refund.Date)</td><td>@refund.Student</td><td>@PaymentMethodText.Label(refund.Method)</td>
-            <td>@Money(refund.Amount) @view.Currency</td><td>@refund.Reference</td><td>@refund.Reason</td>
-            <td>@(refund.Reversed ? $"Anulada · {refund.ReversalReason}" : "Devuelta")</td>
-        </Row>
-    </RecordsTable>
-}
-else if (!busy && canRetry)
-{
-    <button @onclick="Load">Reintentar</button>
-}
+                    else
+                    {
+                        <span class="status-chip @(entry.Receipt != null ? "charge-settled" : "charge-due")">@(entry.Receipt != null ? "Recibido" : "Devuelta")</span>
+                    }
+                </td>
+                <td>
+                    @if (entry.Receipt is { } receipt)
+                    {
+                        <a href="@($"/academy/{AcademyId}/billing/payments/{receipt.Id}/receipt?from={data.From:yyyy-MM-dd}&through={data.Through:yyyy-MM-dd}")" data-enhance-nav="false">Ver justificante</a>
+                        <small>Registrado por @receipt.RecordedBy</small>
+                        @if (receipt.Reversal is { } reversal)
+                        {
+                            <small>Anulado el @Date(reversal.Date) · @reversal.Reason</small>
+                        }
+                    }
+                    else if (entry.Refund is { } refund)
+                    {
+                        <details @key="refund.Id">
+                            <summary>Ver devolución</summary>
+                            <p>@refund.Reason</p>
+                            @if (!string.IsNullOrWhiteSpace(refund.Reference)) { <small>Referencia · @refund.Reference</small> }
+                            @if (refund.Reversed) { <small>Anulación · @refund.ReversalReason</small> }
+                        </details>
+                    }
+                </td>
+            </Row>
+        </RecordsTable>
+    }
+    else if (!busy && canRetry)
+    {
+        <button @onclick="Load">Reintentar</button>
+    }
+    else if (!busy)
+    {
+        <a href="@($"/academy/{AcademyId}/billing/cash")" data-enhance-nav="false">Consultar el mes actual</a>
+    }
+</div>
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly string[] Columns = ["Fecha", "Alumno", "Método", "Importe", "Registrado por", "Estado", "Justificante"];
-    private static readonly string[] RefundColumns = ["Fecha", "Alumno", "Método", "Importe", "Referencia", "Motivo", "Estado"];
+    private static readonly string[] Columns = ["Fecha", "Alumno", "Movimiento", "Método", "Importe", "Estado", "Detalle"];
+    private sealed record Movement(DateOnly Day, string Student, PaymentMethod Method, decimal Value,
+        bool Voided, CashReceipt? Receipt, CashRefund? Refund);
+    private List<Movement> rows = [];
+    private PaymentMethod? method;
+    private string kind = "", status = "";
+    private List<Movement> Filtered => rows.Where(x =>
+        (method == null || x.Method == method) &&
+        (kind == "" || (kind == "refund") == (x.Refund != null)) &&
+        (status == "" || (status == "void") == x.Voided)).ToList();
+    private string Amount(decimal value) => Money(value) + (view!.Currency == "EUR" ? " €" : " " + view.Currency);
+    private Task QuickRange(DateOnly first, DateOnly last)
+    {
+        from = first;
+        through = last;
+        return Refresh();
+    }
+
     private readonly FieldErrors fieldErrors = new();
     private CashReceiptsView? view;
-    private Dictionary<PaymentMethod, decimal> totals = [];
     private DateOnly? from, through;
     private string actor = "";
     private string? error;
@@ -99,8 +158,18 @@ else if (!busy && canRetry)
     protected override async Task OnParametersSetAsync()
     {
         view = null;
+        rows.Clear();
+        fieldErrors.Clear();
+        canRetry = false;
+        kind = status = "";
+        method = null;
         from = DateOnly.TryParseExact(FromQuery, "yyyy-MM-dd", out var first) ? first : null;
         through = DateOnly.TryParseExact(ThroughQuery, "yyyy-MM-dd", out var last) ? last : null;
+        if ((FromQuery != null && !from.HasValue) || (ThroughQuery != null && !through.HasValue) || through < from)
+        {
+            error = "El intervalo del enlace no es válido.";
+            return;
+        }
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Load();
     }
@@ -124,12 +193,15 @@ else if (!busy && canRetry)
             var result = await Store.CashReceiptsAsync(actor, AcademyId, from, through, default);
             from = result.From;
             through = result.Through;
-            totals = result.Receipts.GroupBy(receipt => receipt.Method)
-                .ToDictionary(group => group.Key, group => group.Sum(receipt => receipt.Amount));
+            rows = result.Entries.Select(x => new Movement(x.Date, x.Student, x.Method, x.Amount,
+                    x.Status != PaymentStatus.Posted, x, null))
+                .Concat(result.Refunds.Select(x => new Movement(x.Date, x.Student, x.Method, -x.Amount, x.Reversed, null, x)))
+                .OrderByDescending(x => x.Day).ThenBy(x => x.Student).ToList();
             view = result;
         }
         catch (UnauthorizedAccessException) { view = null; error = "Acceso denegado."; }
-        catch (Npgsql.NpgsqlException) { error = "No se han podido cargar los cobros."; canRetry = true; }
+        catch (ArgumentException) { view = null; error = "Revisa las fechas del intervalo."; }
+        catch (Npgsql.NpgsqlException) { view = null; error = "No se han podido cargar los cobros."; canRetry = true; }
         finally { busy = false; }
     }
 

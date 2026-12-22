@@ -1,0 +1,25 @@
+.cash-shortcuts, .cash-methods, .cash-period {
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+}
+.cash-book .cash-period {
+    align-items:flex-start; margin:12px 0 16px; padding:12px 16px;
+}
+.cash-period .validated-field { flex:1 1 11rem; min-width:0; max-width:16rem; }
+.cash-period .validated-field label { margin:0; }
+.cash-period .validated-field input[type=date] { min-width:0; width:100%; }
+.cash-period button { margin-top:1.55rem; }
+.cash-methods { gap:8px 24px; padding:0 0 12px; }
+.cash-methods span { display:flex; gap:8px; align-items:baseline; }
+.cash-methods b, .cash-value { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cash-value { font-weight:650; }
+.cash-value.cancelled { text-decoration:line-through; color:#606e7f; }
+.cash-book ::deep .records-table th { white-space:nowrap; }
+.cash-book td:is(:first-child, :nth-child(3), :nth-child(4), :nth-child(6)) { white-space:nowrap; }
+.cash-book td:nth-child(2) { min-width:11rem; overflow-wrap:break-word; }
+.cash-book td:last-child { min-width:10rem; max-width:18rem; overflow-wrap:anywhere; }
+.cash-book td small { color:#526178; margin-top:3px; }
+@media (max-width:720px) {
+    .cash-period .validated-field { flex-basis:100%; max-width:none; }
+    .cash-period button { margin-top:0; width:100%; }
+    .cash-methods > strong { flex-basis:100%; }
+}

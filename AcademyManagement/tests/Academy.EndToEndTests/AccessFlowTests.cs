@@ -35,7 +35,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         {
             var info = new ProcessStartInfo("dotnet") { WorkingDirectory = web, UseShellExecute = false,
                 RedirectStandardOutput = true, RedirectStandardInput = args.FirstOrDefault() == "reset-owner-mfa", CreateNoWindow = true };
-            info.ArgumentList.Add(Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
+            info.ArgumentList.Add(Environment.GetEnvironmentVariable("ACADEMY_TEST_WEB_DLL")
+                ?? Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
             foreach (var arg in args) info.ArgumentList.Add(arg);
             info.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
             if (requireMfa) info.Environment["Authentication__RequireMfaInDevelopment"] = "true";
@@ -1009,13 +1010,19 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Caja", Exact = true }).ClickAsync();
-            var cashSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar cobro por alumno" });
+            var cashSearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno", Exact = true });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Hoy", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Este mes hasta hoy" }).ClickAsync();
+            await page.GetByLabel("Movimiento", new() { Exact = true }).SelectOptionAsync("receipt");
+            await page.GetByLabel("Método de pago", new() { Exact = true }).SelectOptionAsync("Bizum");
+            await page.GetByLabel("Estado del movimiento").SelectOptionAsync("posted");
             await cashSearch.FillAsync("SIN COINCIDENCIAS");
             await page.GetByText("No hay coincidencias.", new() { Exact = true }).WaitForAsync();
             await cashSearch.FillAsync("LUÍS PRU");
             var receipt = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" });
             await receipt.GetByRole(AriaRole.Cell, new() { Name = "Bizum", Exact = true }).WaitForAsync();
-            await receipt.GetByRole(AriaRole.Cell, new() { Name = "35,00 EUR", Exact = true }).WaitForAsync();
+            await receipt.GetByRole(AriaRole.Cell, new() { Name = "35,00 €", Exact = true }).WaitForAsync();
+            await CaptureBillingSectionAsync(page, "caja-cobros");
             var cashProof = receipt.GetByRole(AriaRole.Link, new() { Name = "Ver justificante" });
             var cashProofLink = await cashProof.GetAttributeAsync("href");
             Assert.Equal(proofLink, cashProofLink!.Split('?')[0]);
@@ -1032,7 +1039,9 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             Assert.True(await proof.IsVisibleAsync());
             await page.EmulateMediaAsync(new() { Media = Media.Screen });
             await page.GetByRole(AriaRole.Link, new() { Name = "Ir a caja" }).ClickAsync();
-            Assert.Contains("?from=", page.Url);
+            Assert.EndsWith(cashProofLink[cashProofLink.IndexOf('?')..], page.Url);
+            await Assertions.Expect(page.GetByLabel("Movimiento", new() { Exact = true })).ToHaveValueAsync("");
+            await Assertions.Expect(page.GetByLabel("Método de pago", new() { Exact = true })).ToHaveValueAsync("");
             await receipt.GetByRole(AriaRole.Cell, new() { Name = "Bizum", Exact = true }).WaitForAsync();
             await page.GotoAsync(paymentPage);
             await page.GetByRole(AriaRole.Button, new() { Name = "Anular cobro", Exact = true }).ClickAsync();
@@ -1050,7 +1059,10 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await CaptureBillingSectionAsync(page, "anual-pendientes");
             await page.GetByRole(AriaRole.Link, new() { Name = "Caja", Exact = true }).ClickAsync();
             await receipt.GetByText("Anulado", new() { Exact = true }).WaitForAsync();
-            await page.GetByText("Total recibido", new() { Exact = true }).Locator("..").GetByText("0,00 EUR", new() { Exact = true }).WaitForAsync();
+            await page.GetByLabel("Estado del movimiento").SelectOptionAsync("void");
+            await page.GetByText("Total recibido", new() { Exact = true }).Locator("..").GetByText("0,00 €", new() { Exact = true }).WaitForAsync();
+            await receipt.GetByText("Anulado", new() { Exact = true }).WaitForAsync();
+            await CaptureBillingSectionAsync(page, "caja-anulados");
             await cashProof.ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Justificante anulado" }).WaitForAsync();
             await page.GetByText("Registro incorrecto de prueba", new() { Exact = false }).WaitForAsync();
@@ -1147,6 +1159,11 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await annualMonth.FillAsync("2028-02");
                 await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Mostrar 12 meses" }).ClickAsync();
                 await Assertions.Expect(firefoxPage.GetByRole(AriaRole.Heading, new() { Name = "febrero 2028 – enero 2029" })).ToBeVisibleAsync();
+                await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/billing/cash");
+                await firefoxPage.GetByLabel("Desde", new() { Exact = true }).FillAsync("2024-12-31");
+                await firefoxPage.GetByLabel("Hasta (incluido)").FillAsync("2025-01-01");
+                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Mostrar movimientos" }).ClickAsync();
+                await Assertions.Expect(firefoxPage.GetByRole(AriaRole.Heading, new() { Name = "31/12/2024 – 01/01/2025" })).ToBeVisibleAsync();
             }
 
             await VerifyExpensePeriodsAsync(page, db, north.Id, membership.UserId, url);
@@ -1650,6 +1667,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByRole(AriaRole.Button, new() { Name = "Ver detalle", Exact = true }).ClickAsync();
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Registrar devolución externa" }).ClickAsync();
         await dialog.GetByLabel("Fecha efectiva").FillAsync(today.ToString("yyyy-MM-dd"));
+        await dialog.GetByLabel("Método").SelectOptionAsync("Bizum");
         await dialog.GetByLabel("Motivo de la devolución").FillAsync("Devolución sintética");
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Confirmar devolución realizada" }).ClickAsync();
         await Assertions.Expect(dialog).ToBeHiddenAsync();
@@ -1668,7 +1686,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             ClassSessionId = secondSession.Id, SessionDate = secondSession.OriginDate, BillableMinutes = 60,
             Amount = 12m, HourlyRate = 12m, Description = "Segunda clase cancelada" };
         var secondCancellation = new ClassCancellationEvent { Id = Guid.NewGuid(), AcademyId = academy, SessionId = secondSession.Id,
-            GroupId = secondSession.ClassGroupId, Date = today, CreatedAt = DateTimeOffset.UtcNow, CreatedBy = owner, Reason = "Cancelación sintética" };
+            GroupId = secondSession.ClassGroupId, Date = today.AddDays(-2), CreatedAt = DateTimeOffset.UtcNow, CreatedBy = owner, Reason = "Cancelación sintética" };
         var fullCredit = new CancellationCorrection { AcademyId = academy, CancellationId = secondCancellation.Id, LineId = secondLine.Id,
             SourceChargeId = source.Id, StudentId = studentId, Amount = 12m, Kind = CancellationCorrectionKind.Compensation };
         fullCredit.Applications.Add(new() { AcademyId = academy, CorrectionId = fullCredit.Id, StudentId = studentId,
@@ -1676,6 +1694,26 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         db.AddRange(fullTarget, secondSession, secondLine, secondCancellation, fullCredit);
         await db.SaveChangesAsync();
         await VerifyAnnualMatrixAsync(page, root, volumePeriod);
+        db.Add(new CompensationApplication { AcademyId = academy, CorrectionId = fullCredit.Id, StudentId = studentId,
+            Amount = 12m, Date = today, RefundMethod = PaymentMethod.Cash, RefundReason = "Devolución sintética anulada",
+            CreatedAt = DateTimeOffset.UtcNow, CreatedBy = owner, ReversedAt = DateTimeOffset.UtcNow, ReversalId = Guid.NewGuid(),
+            ReversedBy = owner, ReversalReason = "La devolución no se realizó" });
+        await db.SaveChangesAsync();
+        await VerifyCashMatrixAsync(page, db, root, academy, owner, today);
+        var application = fullCredit.Applications.Single(x => x.ChargeId == fullTarget.Id);
+        application.ReversedAt = DateTimeOffset.UtcNow;
+        application.ReversalId = Guid.NewGuid();
+        application.ReversedBy = owner;
+        application.ReversalReason = "Reversión sintética para probar una devolución aislada";
+        await db.SaveChangesAsync();
+        db.Add(new CompensationApplication { AcademyId = academy, CorrectionId = fullCredit.Id, StudentId = studentId,
+            Amount = 12m, Date = secondCancellation.Date, RefundMethod = PaymentMethod.BankTransfer,
+            RefundReason = "Devolución aislada", CreatedAt = DateTimeOffset.UtcNow, CreatedBy = owner });
+        await db.SaveChangesAsync();
+        await page.GotoAsync($"{root}/billing/cash?from={secondCancellation.Date:yyyy-MM-dd}&through={secondCancellation.Date:yyyy-MM-dd}");
+        await CheckMetric("Total recibido", "0,00 €");
+        await CheckMetric("Neto de alumnos", "-12,00 €");
+        await CaptureBillingSectionAsync(page, "caja-neto-negativo");
 
         ClassSession MakePreparationSession(DateOnly day)
         {
@@ -1702,6 +1740,74 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
 
         Task CheckMetric(string label, string value) => page.GetByText(label, new() { Exact = true })
             .Locator("..").GetByText(value, new() { Exact = true }).WaitForAsync();
+    }
+
+    private static async Task VerifyCashMatrixAsync(IPage page, BusinessDb db, string root, Guid academy, string owner, DateOnly today)
+    {
+        var first = today.AddDays(-1);
+        var student = new Student(academy, "Ágata", "Demostración con un nombre largo para la tabla de Caja", first);
+        db.Add(student);
+        for (var index = 0; index < 12; index++)
+        {
+            var payment = new Payment { AcademyId = academy, StudentId = student.Id, OperationId = Guid.NewGuid(),
+                PaymentDate = first, Amount = 24m, Method = (PaymentMethod)(index % 3), RecordedBy = owner,
+                Status = index == 0 ? PaymentStatus.Voided : PaymentStatus.Posted };
+            if (index == 0)
+                payment.Reversal = new() { AcademyId = academy, StudentId = student.Id, PaymentId = payment.Id,
+                    OperationId = Guid.NewGuid(), Reason = "Cobro sintético registrado por error", ReversedBy = owner,
+                    ReversedAt = DateTimeOffset.UtcNow, ReversedOn = today };
+            db.Add(payment);
+        }
+        await db.SaveChangesAsync();
+
+        var expected = await db.Set<Payment>().Where(p => p.Status == PaymentStatus.Posted && p.PaymentDate >= first && p.PaymentDate <= today)
+            .GroupBy(p => p.Method).ToDictionaryAsync(g => g.Key, g => g.Sum(p => p.Amount));
+        var refunds = await db.Set<CompensationApplication>().Where(a => a.RefundMethod != null && a.ReversedAt == null &&
+            a.Date >= first && a.Date <= today).GroupBy(a => a.RefundMethod!.Value)
+            .ToDictionaryAsync(g => g.Key, g => g.Sum(a => a.Amount));
+        Assert.Equal(12m, refunds[PaymentMethod.Bizum]);
+        var cashUrl = $"{root}/billing/cash?from={first:yyyy-MM-dd}&through={today:yyyy-MM-dd}";
+        await page.GotoAsync(cashUrl);
+        var table = page.GetByRole(AriaRole.Table, new() { Name = "Movimientos de alumnos" });
+        await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(10);
+        await CaptureBillingSectionAsync(page, "caja-mixta");
+        foreach (var width in new[] { 390, 768, 1024, 1440 })
+        {
+            await page.SetViewportSizeAsync(width, 900);
+            var scroll = table.Locator("..");
+            Assert.True(await scroll.EvaluateAsync<bool>("el => { el.scrollLeft = el.scrollWidth; return el.lastElementChild.getBoundingClientRect().right <= el.getBoundingClientRect().right + 2; }"));
+            if (Environment.GetEnvironmentVariable("ACADEMY_BILLING_SCREENSHOTS") is { } folder)
+                await page.ScreenshotAsync(new() { Path = Path.Combine(folder, $"caja-mixta-detalle-{width}.png"), FullPage = true });
+            await scroll.EvaluateAsync("el => el.scrollLeft = 0");
+        }
+        await page.EvaluateAsync("document.body.style.zoom = '1.25'");
+        Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth + 1"));
+        await page.EvaluateAsync("document.body.style.zoom = ''");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByText(new System.Text.RegularExpressions.Regex(@"11–\d+ de \d+ resultados"))).ToBeVisibleAsync();
+        var method = page.GetByLabel("Método de pago", new() { Exact = true });
+        await method.SelectOptionAsync("Bizum");
+        await page.GetByLabel("Movimiento", new() { Exact = true }).SelectOptionAsync("refund");
+        await page.GetByLabel("Estado del movimiento").SelectOptionAsync("posted");
+        await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(1);
+        var refund = table.GetByText("Ver devolución", new() { Exact = true });
+        await refund.PressAsync("Enter");
+        await Assertions.Expect(table.GetByText("Devolución sintética", new() { Exact = true })).ToBeVisibleAsync();
+        await CaptureBillingSectionAsync(page, "caja-devolucion");
+        foreach (var (paymentMethod, label) in new[] { (PaymentMethod.Cash, "Efectivo"), (PaymentMethod.BankTransfer, "Transferencia"), (PaymentMethod.Bizum, "Bizum") })
+        {
+            var amount = expected.GetValueOrDefault(paymentMethod) - refunds.GetValueOrDefault(paymentMethod);
+            var formatted = amount.ToString("N2", CultureInfo.GetCultureInfo("es-ES")) + " €";
+            await Assertions.Expect(page.Locator(".cash-methods span").Filter(new() { HasText = label }).Locator("b")).ToHaveTextAsync(formatted);
+        }
+        await page.GetByLabel("Movimiento", new() { Exact = true }).SelectOptionAsync("receipt");
+        await method.SelectOptionAsync("Cash");
+        await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno" }).FillAsync("agata");
+        await page.GetByLabel("Estado del movimiento").SelectOptionAsync("void");
+        await Assertions.Expect(table.GetByText("Cobro sintético registrado por error", new() { Exact = false })).ToBeVisibleAsync();
+        await page.GetByLabel("Desde", new() { Exact = true }).FillAsync(today.AddDays(1).ToString("yyyy-MM-dd"));
+        await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar movimientos" }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Indica una fecha igual o posterior al inicio.", new() { Exact = true })).ToBeVisibleAsync();
     }
 
     private static async Task VerifyAnnualMatrixAsync(IPage page, string root, DateOnly first)

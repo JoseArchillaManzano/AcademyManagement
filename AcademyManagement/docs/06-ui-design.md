@@ -180,3 +180,9 @@ Preparar cuotas reúne cálculo, borrador y estado en una fila por alumno. La co
 La matriz muestra doce meses a partir del mes elegido, inicialmente enero del año local. Los indicadores suman cuotas emitidas con ajustes, cobros vigentes, compensaciones y saldo pendiente del periodo completo. El saldo junto al alumno corresponde a sus cuotas de esos doce meses. La lista prioriza vencidos y después otros saldos pendientes. Admite búsqueda sin tildes y filtros de actividad actual y situación económica. Sin cuotas emitidas y con todas las cuotas saldadas son grupos distintos.
 
 Cada enlace muestra el saldo si queda deuda o el total de la cuota si está saldada. Abre el recorrido existente de cobros. El retorno conserva el inicio del periodo y ambos selectores. La búsqueda y la página se reinician. La columna del alumno permanece visible durante el desplazamiento horizontal.
+
+## Caja de alumnos
+
+Caja reúne cobros y devoluciones externas por fecha efectiva. Abre desde el primer día del mes hasta hoy según la fecha local de la academia. Admite un día concreto, intervalos inclusivos y enlaces históricos. La vuelta desde un justificante conserva las fechas y reinicia filtros y página.
+
+El neto de alumnos resta las devoluciones vigentes a los cobros vigentes. Efectivo neto es la parte de ese resultado correspondiente al efectivo. Cada método se calcula por separado. Estas cifras excluyen compensaciones sin movimiento de dinero, gastos y pagos docentes. La lista muestra también anulaciones con motivo e importes tachados. La búsqueda y los filtros de tipo, estado y método afectan solo a las filas. Los justificantes permanecen en el flujo de cobro.

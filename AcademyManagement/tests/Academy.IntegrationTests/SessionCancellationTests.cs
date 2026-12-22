@@ -293,6 +293,14 @@ public sealed class SessionCancellationTests
         await Assert.ThrowsAsync<SessionCancellationException>(() => store.ApplyCancellationCompensationAsync(scenario.Owner,
             scenario.Academy, correction.Id, Guid.NewGuid(), Guid.NewGuid(), default));
         var cash = await store.CashReceiptsAsync(scenario.Owner, scenario.Academy, scenario.Today, scenario.Today, default);
+        Assert.Equal(scenario.Today, cash.Today);
+        Assert.Equal(24m, cash.Received);
+        Assert.Equal(12m, cash.Returned);
+        Assert.Equal(12m, cash.Net);
+        Assert.Equal(24m, cash.NetFor(PaymentMethod.Cash));
+        Assert.Equal(-12m, cash.NetFor(PaymentMethod.Bizum));
+        Assert.Equal(0m, cash.NetFor(PaymentMethod.BankTransfer));
+        Assert.Equal(cash.Net, Enum.GetValues<PaymentMethod>().Sum(m => cash.NetFor(m)));
         var refund = Assert.Single(cash.Refunds);
         Assert.Equal(PaymentMethod.Bizum, refund.Method);
         Assert.Equal(12m, refund.Amount);
@@ -319,7 +327,11 @@ public sealed class SessionCancellationTests
 
         Assert.True(await Reverse());
         Assert.False(await Reverse());
-        var reversed = Assert.Single((await store.CashReceiptsAsync(scenario.Owner, scenario.Academy, scenario.Today, scenario.Today, default)).Refunds);
+        var correctedCash = await store.CashReceiptsAsync(scenario.Owner, scenario.Academy, scenario.Today, scenario.Today, default);
+        Assert.Equal(0m, correctedCash.Returned);
+        Assert.Equal(24m, correctedCash.Net);
+        Assert.Equal(0m, correctedCash.NetFor(PaymentMethod.Bizum));
+        var reversed = Assert.Single(correctedCash.Refunds);
         Assert.True(reversed.Reversed);
         Assert.Equal("Registro erróneo", reversed.ReversalReason);
         totals = Assert.Single((await scenario.ReadAsync(current)).Finance.Currencies);
