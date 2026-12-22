@@ -127,6 +127,7 @@ else if (message.Length == 0)
     [Parameter] public Guid ChargeId { get; set; }
     [SupplyParameterFromQuery(Name = "record")] public bool OpenOnArrival { get; set; }
     [SupplyParameterFromQuery] public string? AnnualStart { get; set; }
+    [SupplyParameterFromQuery] public string? AnnualDebt { get; set; }
     [SupplyParameterFromQuery] public string? AnnualFilter { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
@@ -145,7 +146,7 @@ else if (message.Length == 0)
     private string actor = "", message = "";
     private bool AnnualOrigin => DateOnly.TryParseExact(AnnualStart, "yyyy-MM-dd", out var start) && start.Year < 9999;
     private string BackLink => AnnualOrigin
-        ? $"/academy/{AcademyId}/billing/annual?start={AnnualStart}&studentFilter={(AnnualFilter is "active" or "inactive" ? AnnualFilter : "all")}"
+        ? $"/academy/{AcademyId}/billing/annual?start={AnnualStart}&studentFilter={(AnnualFilter is "active" or "inactive" ? AnnualFilter : "all")}&debtFilter={(AnnualDebt is "due" or "late" or "settled" or "none" ? AnnualDebt : "all")}"
         : $"/academy/{AcademyId}/billing/preview" +
         (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
 

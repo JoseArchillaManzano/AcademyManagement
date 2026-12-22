@@ -1,0 +1,31 @@
+.annual-period { display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end; max-width:100%; }
+.annual-period label { margin:0; max-width:100%; }
+.annual-period input[type=month] { width:11rem; max-width:100%; }
+.annual-book ::deep .records-table .mud-table-container { overflow-x:auto; scroll-padding-inline-start:10rem; }
+.annual-book ::deep .records-table table { border-collapse:separate; border-spacing:0; }
+.annual-book ::deep .records-table table :is(th,td) {
+    font-size: .79rem; text-align:center; min-width:4.85rem; padding:5px 2px;
+    font-variant-numeric:tabular-nums;
+}
+.annual-book ::deep .records-table table th { padding-block:12px; white-space:nowrap; }
+.annual-book ::deep .records-table table :is(th,td):first-child:not([colspan]) {
+    position:sticky; left:0; z-index:1; text-align:left; padding-inline:10px;
+    min-width:9rem; max-width:11rem; overflow-wrap:anywhere; background:#fff;
+    box-shadow:1px 0 #dce3ed;
+}
+.annual-book ::deep .records-table table tr:hover td { background-color:#f5f8fc; }
+.annual-book ::deep .records-table table td.annual-current { background:#edf4fd; }
+.annual-book ::deep .records-table table td a.annual-cell {
+    display:grid; gap:1px; border-radius:7px; padding:6px 3px; margin:0;
+    font-size:.75rem; line-height:1.35; text-decoration:none; white-space:nowrap;
+}
+.annual-cell.charge-overdue { color:#97202b; }
+.annual-cell.charge-due { color:#854000; }
+.annual-cell.charge-settled { color:#135b40; }
+.annual-cell:is(:hover,:focus-visible) { outline:2px solid #1859ac; outline-offset:-2px; }
+.annual-empty { color:#68788d; font-size:1rem; }
+@media (max-width:600px) {
+    .annual-book ::deep .records-table table :is(th,td):first-child:not([colspan]) { min-width:7rem; max-width:7rem; }
+    .annual-period label { flex:1 1 12rem; min-width:min(12rem,100%); }
+    .annual-period input[type=month] { width:100%; min-width:0; }
+}

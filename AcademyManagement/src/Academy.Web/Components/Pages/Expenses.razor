@@ -137,7 +137,7 @@
     @if (!loaded && !busy) { <a href="@Root" data-enhance-nav="false">Volver a consultar gastos</a> }
 </div>
 
-<MudDialog Visible="@DialogOpen" Options="@Options">
+<MudDialog Visible="@DialogOpen" Options="@Options" DefaultFocus="@(rangeOpen ? DefaultFocus.FirstChild : DefaultFocus.Element)">
     <TitleContent>@DialogTitle</TitleContent>
     <DialogContent>
         <div class="expense-dialog">
