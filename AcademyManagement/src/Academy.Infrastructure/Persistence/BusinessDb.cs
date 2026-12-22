@@ -15,7 +15,7 @@ public sealed class AuditEntry
     public required string ActorId { get; set; }
     public required string Action { get; set; }
     public string? SubjectId { get; set; }
-    public DateTimeOffset OccurredAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset OccurredAt { get; set; }
 }
 
 public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Guid academyId) : DbContext(options)
@@ -479,6 +479,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
     }
 
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     private void ValidateWrites()
     {
         foreach (var entry in ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -509,14 +511,23 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         }
     }
 
+    private void SetAuditTimes()
+    {
+        foreach (var entry in ChangeTracker.Entries<AuditEntry>().Where(x =>
+            x.State == EntityState.Added && x.Entity.OccurredAt == default))
+            entry.Entity.OccurredAt = Clock.GetUtcNow();
+    }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        SetAuditTimes();
         ValidateWrites();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        SetAuditTimes();
         ValidateWrites();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }

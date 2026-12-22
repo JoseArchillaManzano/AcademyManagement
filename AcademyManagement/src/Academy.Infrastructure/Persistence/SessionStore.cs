@@ -15,7 +15,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
             var selected = date ?? today;
             var (month, to) = MonthRange(selected);
@@ -71,7 +71,7 @@ public sealed partial class AcademyStore
     private static async Task<SessionGeneration> SynchronizeSessionsCoreAsync(BusinessDb db, Guid academy, DateOnly month,
         bool reconcile, string actor, CancellationToken token, bool ownerReview = false, bool automatic = false)
     {
-        var now = DateTime.UtcNow;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
         var (from, to) = MonthRange(month);
         var zone = await SessionTimeZoneAsync(db, token);
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(now, zone);

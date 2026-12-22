@@ -121,7 +121,7 @@ public sealed partial class AcademyStore
             if (await db.Set<EnrollmentSchedule>().AnyAsync(x => x.ClassScheduleId == id && !x.Enrollment.IsCancelled &&
                 (x.ValidTo == null || x.ValidTo > input.From), token))
                 throw new EnrollmentValidationException("Hay matrículas que utilizan esta franja después de la fecha del cambio.");
-            var utcNow = DateTime.UtcNow;
+            var utcNow = db.Clock.GetUtcNow().UtcDateTime;
             var changesSessions = (original.ValidFrom, original.TeacherId, original.DayOfWeek, original.StartTime, original.EndTime) !=
                 (input.From, input.TeacherId, input.Day, input.Start, input.End);
             if (changesSessions && await SessionsInApprovedSettlements(db).AnyAsync(s =>
@@ -171,7 +171,7 @@ public sealed partial class AcademyStore
     private static async Task<DateTime> AcademyLocalTimeAsync(BusinessDb db, CancellationToken token)
     {
         var zone = await db.Set<Organization>().Where(x => x.Id == db.TenantId).Select(x => x.TimeZone).SingleAsync(token);
-        return TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime;
+        return TimeZoneInfo.ConvertTime(db.Clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(zone)).DateTime;
     }
 
     private static async Task ValidateScheduleAsync(BusinessDb db, ScheduleInput input, Guid? excluded, CancellationToken token)

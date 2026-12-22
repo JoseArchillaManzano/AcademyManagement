@@ -37,7 +37,7 @@ public sealed partial class AcademyStore
             {
                 Id = operation, AcademyId = academy, CorrectionId = correctionId, StudentId = correction.StudentId,
                 Amount = correction.Amount, Date = date, RefundMethod = method, RefundReference = reference, RefundReason = reason,
-                CreatedBy = actor, CreatedAt = DateTimeOffset.UtcNow
+                CreatedBy = actor, CreatedAt = db.Clock.GetUtcNow()
             });
             await AddGroupAuditAsync(db, actor, operation, "class_cancellation.external_refund_recorded", token);
             await db.SaveChangesAsync(token);

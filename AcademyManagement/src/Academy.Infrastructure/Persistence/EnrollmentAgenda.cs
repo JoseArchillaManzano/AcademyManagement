@@ -40,7 +40,7 @@ public sealed partial class AcademyStore
             var currentlyEnrolled = participant?.IsActive == true && participant.EnrollmentId == enrollment.Id;
             if (currentlyEnrolled == expected) continue;
 
-            if (row.Session.StartsAt <= DateTime.UtcNow ||
+            if (row.Session.StartsAt <= db.Clock.GetUtcNow().UtcDateTime ||
                 (!expected && row.Issued) ||
                 (expected && (row.Recovery || row.Occupancy >= row.Session.Capacity || participant?.IsActive == true)) ||
                 participant?.ReleasedForRecovery == true)

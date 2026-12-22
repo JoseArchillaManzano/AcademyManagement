@@ -17,7 +17,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, false, async (directory, db) =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var utcNow = DateTime.UtcNow;
+            var utcNow = db.Clock.GetUtcNow().UtcDateTime;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone));
             var requested = date ?? today.AddMonths(-1);
             var month = new DateOnly(requested.Year, requested.Month, 1);
@@ -93,7 +93,7 @@ public sealed partial class AcademyStore
             period.Version = Guid.NewGuid();
             var entry = new FinancialPeriodEvent { AcademyId = academy, Month = month, OperationId = operation,
                 ExpectedVersion = expectedVersion, Closed = close, ClosingNumber = number, Reason = reason, Actor = actor,
-                OccurredAt = DateTimeOffset.UtcNow, Snapshot = snapshot };
+                OccurredAt = db.Clock.GetUtcNow(), Snapshot = snapshot };
             db.Add(entry);
             await AddGroupAuditAsync(db, actor, entry.Id, close ? "finance.period_closed" : "finance.period_reopened", token);
             await db.SaveChangesAsync(token);

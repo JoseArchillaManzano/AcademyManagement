@@ -10,6 +10,9 @@ using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+var historicalClock = args is ["seed-demo", "historical"] && builder.Environment.IsDevelopment()
+    ? new HistoricalDemoClock() : null;
+builder.Services.AddSingleton<TimeProvider>(historicalClock is null ? TimeProvider.System : historicalClock);
 var ownerMfa = new OwnerMfaPolicy(!builder.Environment.IsDevelopment() ||
     builder.Configuration.GetValue("Authentication:RequireMfaInDevelopment", true));
 builder.Services.AddSingleton(ownerMfa);
@@ -54,9 +57,11 @@ if (maintenanceCommand)
         var password = builder.Configuration["Bootstrap:Password"] ?? throw new InvalidOperationException("Supply Bootstrap:Password.");
         await services.GetRequiredService<Provisioning>().BootstrapAsync(args[1], args[2], args[3], password, default);
     }
-    else if (args[0] == "seed-demo" && args.Length == 1)
+    else if (args is ["seed-demo", "historical"] && historicalClock is null)
+        throw new InvalidOperationException("La demo histórica requiere Development.");
+    else if (args is ["seed-demo"] or ["seed-demo", "historical"])
     {
-        await DemoSeed.RunAsync(services, connection, app.Environment.IsDevelopment(), builder.Configuration["Bootstrap:Password"], default);
+        await DemoSeed.RunAsync(services, connection, app.Environment.IsDevelopment(), builder.Configuration["Bootstrap:Password"], default, historicalClock);
     }
     else if (args[0] == "seed-demo" && args.Length == 2)
     {

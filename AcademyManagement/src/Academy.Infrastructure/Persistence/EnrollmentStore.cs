@@ -54,7 +54,7 @@ public sealed partial class AcademyStore
             var enrollment = new Enrollment
             {
                 AcademyId = academy, StudentId = studentId, ClassGroupId = groupId, StartDate = from, EndDate = to,
-                RegisteredAt = DateTimeOffset.UtcNow
+                RegisteredAt = db.Clock.GetUtcNow()
             };
             db.Add(enrollment);
             db.AddRange(slots.Select(x => new EnrollmentSchedule
@@ -79,7 +79,7 @@ public sealed partial class AcademyStore
             if (!await db.Set<ClassGroup>().AnyAsync(x => x.Id == enrollment.ClassGroupId && x.IsActive, token))
                 throw new EnrollmentValidationException("El grupo debe estar activo para cambiar las franjas.");
 
-            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, DateTime.UtcNow).Where(p =>
+            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, db.Clock.GetUtcNow().UtcDateTime).Where(p =>
                 p.EnrollmentId == id && p.Session.OriginDate >= effective && !ids.Contains(p.Session.ClassScheduleId)),
                 actor, ownerReview, token);
             if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(token);
@@ -114,7 +114,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageEnrollments, true, async db =>
         {
             var enrollment = await LoadEnrollmentForChangeAsync(db, id, version, effective, token);
-            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, DateTime.UtcNow)
+            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, db.Clock.GetUtcNow().UtcDateTime)
                 .Where(p => p.EnrollmentId == id && p.Session.OriginDate >= effective), actor, ownerReview, token);
             var previousEnd = enrollment.EndDate;
             if (effective == enrollment.StartDate)
@@ -198,7 +198,7 @@ public sealed partial class AcademyStore
             if (!HasSeatThroughout(slot, from, to, periods))
                 throw new EnrollmentValidationException("Una de las franjas no tiene plazas durante toda la vigencia.");
         }
-        var now = DateTime.UtcNow;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
         var zone = await SessionTimeZoneAsync(db, token);
         var recoverySessions = await db.Set<RecoveryBooking>().Where(b =>
                 b.Status == RecoveryBookingStatus.Reserved && b.Target.StudentId == studentId &&

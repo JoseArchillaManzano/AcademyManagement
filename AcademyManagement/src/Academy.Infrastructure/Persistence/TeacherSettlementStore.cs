@@ -158,7 +158,7 @@ public sealed partial class AcademyStore
             session.IsTeacherPayable = payable;
             var decision = new TeacherSessionPayDecision { AcademyId = academy, ClassSessionId = session.Id,
                 ClassGroupId = session.ClassGroupId, Payable = payable, Reason = reason, DecidedBy = actor,
-                DecidedAt = DateTimeOffset.UtcNow };
+                DecidedAt = db.Clock.GetUtcNow() };
             db.Add(decision);
             await AddGroupAuditAsync(db, actor, decision.Id, "settlement.session_pay_decided", token);
             await db.SaveChangesAsync(token);

@@ -25,7 +25,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var utcNow = DateTime.UtcNow;
+            var utcNow = db.Clock.GetUtcNow().UtcDateTime;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone));
             var (last, end) = MonthRange(through ?? today);
             var (first, _) = MonthRange(from ?? last.AddMonths(-5));

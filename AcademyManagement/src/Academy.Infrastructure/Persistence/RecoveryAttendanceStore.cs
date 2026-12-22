@@ -19,7 +19,7 @@ public sealed partial class AcademyStore
                 await db.Set<CalendarException>().AnyAsync(x => !x.IsCancelled && x.StartDate <= session.OriginDate &&
                     session.OriginDate < x.EndDate, token))
                 throw new RecoveryBookingException("La sesión de origen o su matrícula ya no admite un aviso previo.");
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             var minutes = RecoveryBookingRules.Minutes(session.StartsAt, session.EndsAt);
             if (session.StartsAt <= now.UtcDateTime || session.Status != ClassSessionStatus.Scheduled || !session.IsBillable || minutes <= 0)
                 throw new RecoveryBookingException("El aviso previo requiere una sesión futura con duración válida.");
@@ -52,7 +52,7 @@ public sealed partial class AcademyStore
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
             var (session, participant) = await GetTransferOrigin(db, scope, sessionId, participantId, token);
             if (!participant.ReleasedForRecovery) return false;
-            if (session.StartsAt <= DateTime.UtcNow)
+            if (session.StartsAt <= db.Clock.GetUtcNow().UtcDateTime)
                 throw new RecoveryBookingException("La sesión ya comenzó. Registra la incidencia desde su lista de asistencia.");
             if (session.Status != ClassSessionStatus.Scheduled || await RecoveryOccupancy(db, session, token) >= session.Capacity)
                 throw new RecoveryBookingException("La sesión original ya no tiene una plaza disponible.");
@@ -98,7 +98,7 @@ public sealed partial class AcademyStore
         string actor, CancellationToken token)
     {
         if (booking is null || booking.Status == RecoveryBookingStatus.DeniedAfterReview) return;
-        if (booking.Status == RecoveryBookingStatus.Reserved && booking.Target.Session.StartsAt > DateTime.UtcNow)
+        if (booking.Status == RecoveryBookingStatus.Reserved && booking.Target.Session.StartsAt > db.Clock.GetUtcNow().UtcDateTime)
         {
             await CancelRecovery(db, booking, actor, "recovery.cancelled_after_origin_correction", token);
             return;

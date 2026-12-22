@@ -122,7 +122,7 @@ public sealed partial class AcademyStore
                 await db.Set<EducationLevel>().CountAsync(x => newLevels.Contains(x.Id) && x.IsActive, token) != newLevels.Length)
                 throw new ArgumentException("Selected catalog entries must be active in the academy.");
 
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if ((!active || serviceId != group.TeachingServiceId || !levelIds.ToHashSet().SetEquals(levelLinks.Select(x => x.EducationLevelId))) &&
                 await db.Set<RecoveryBooking>().AnyAsync(b => b.Status == RecoveryBookingStatus.Reserved &&
                     b.Target.ClassGroupId == id && b.Target.Session.StartsAt > now, token))
@@ -166,7 +166,7 @@ public sealed partial class AcademyStore
             if (capacity < room.Capacity)
             {
                 var zoneId = await db.Set<Organization>().Where(x => x.Id == academy).Select(x => x.TimeZone).SingleAsync(token);
-                var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zoneId));
+                var localNow = TimeZoneInfo.ConvertTime(db.Clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(zoneId));
                 var today = DateOnly.FromDateTime(localNow.DateTime);
                 var localTime = TimeOnly.FromDateTime(localNow.DateTime);
                 var candidates = await db.Set<ClassSchedule>().Where(x => x.ClassroomId == id && x.Capacity > capacity &&

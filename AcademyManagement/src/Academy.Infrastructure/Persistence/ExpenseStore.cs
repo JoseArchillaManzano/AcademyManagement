@@ -174,7 +174,7 @@ public sealed partial class AcademyStore
             await RequireOpenFinancialPeriodAsync(db, payment.PaymentDate, token);
             payment.Status = PaymentStatus.Voided;
             db.Add(new ExpensePaymentReversal { AcademyId = academy, PaymentId = paymentId, OperationId = operation,
-                Reason = reason, ReversedBy = actor, ReversedAt = DateTimeOffset.UtcNow });
+                Reason = reason, ReversedBy = actor, ReversedAt = db.Clock.GetUtcNow() });
             await AddGroupAuditAsync(db, actor, paymentId, "expense.payment_voided", token);
             await db.SaveChangesAsync(token);
             return true;
@@ -205,7 +205,7 @@ public sealed partial class AcademyStore
     private async Task<DateOnly> ExpenseLocalDateAsync(BusinessDb db, CancellationToken token)
     {
         var zone = await SessionTimeZoneAsync(db, token);
-        var now = (expenseClock ?? TimeProvider.System).GetUtcNow();
+        var now = db.Clock.GetUtcNow();
         return DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
     }
 

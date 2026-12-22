@@ -137,7 +137,7 @@ public sealed partial class AcademyStore
                     throw new SessionCancellationException("El saldo actual requiere revisión económica antes de cuantificar la corrección.");
                 correction.Kind = kind;
             }
-            correction.ReviewedAt = DateTimeOffset.UtcNow;
+            correction.ReviewedAt = db.Clock.GetUtcNow();
             correction.ReviewedBy = actor;
             correction.ReviewReason = reason;
             await AddGroupAuditAsync(db, actor, id, "class_cancellation.economics_reviewed", token);
@@ -173,7 +173,7 @@ public sealed partial class AcademyStore
             db.Add(new CompensationApplication
             {
                 Id = operation, AcademyId = academy, CorrectionId = correctionId, ChargeId = chargeId, StudentId = correction.StudentId,
-                Amount = correction.Amount, Date = today, CreatedBy = actor, CreatedAt = DateTimeOffset.UtcNow
+                Amount = correction.Amount, Date = today, CreatedBy = actor, CreatedAt = db.Clock.GetUtcNow()
             });
             await AddGroupAuditAsync(db, actor, operation, "class_cancellation.compensation_applied", token);
             await db.SaveChangesAsync(token);
@@ -200,7 +200,7 @@ public sealed partial class AcademyStore
             if (application.Charge is { } charge)
                 await RequireOpenFinancialPeriodAsync(db, new DateOnly(charge.Year, charge.Month, 1), token);
             application.ReversalId = operation;
-            application.ReversedAt = DateTimeOffset.UtcNow;
+            application.ReversedAt = db.Clock.GetUtcNow();
             application.ReversedBy = actor;
             application.ReversalReason = reason;
             await AddGroupAuditAsync(db, actor, id, application.ChargeId.HasValue

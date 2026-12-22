@@ -96,7 +96,7 @@ public sealed partial class AcademyStore
                 await using var tx = await directory.Database.BeginTransactionAsync(
                     write ? System.Data.IsolationLevel.Serializable : System.Data.IsolationLevel.RepeatableRead, token);
                 if (!await HasAccess(directory, actor, academy, permission, token)) throw new UnauthorizedAccessException();
-                await using var db = ForTenant(directory, academy);
+                await using var db = ForTenant(directory, academy, Clock);
                 await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
                 var result = await action(directory, db);
                 if (write) await tx.CommitAsync(token);

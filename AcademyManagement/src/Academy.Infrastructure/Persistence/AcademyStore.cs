@@ -5,10 +5,12 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Infrastructure.Persistence;
 
-public sealed partial class AcademyStore(IDbContextFactory<DirectoryDb> directoryFactory, IServiceScopeFactory scopes, TimeProvider? expenseClock = null) : IAcademyAccess
+public sealed partial class AcademyStore(IDbContextFactory<DirectoryDb> directoryFactory, IServiceScopeFactory scopes, TimeProvider? timeProvider = null) : IAcademyAccess
 {
-    public static BusinessDb ForTenant(DirectoryDb directory, Guid academyId) =>
-        new(new DbContextOptionsBuilder<BusinessDb>().UseNpgsql(directory.Database.GetDbConnection()).Options, academyId);
+    private TimeProvider Clock => timeProvider ?? TimeProvider.System;
+
+    public static BusinessDb ForTenant(DirectoryDb directory, Guid academyId, TimeProvider? clock = null) =>
+        new(new DbContextOptionsBuilder<BusinessDb>().UseNpgsql(directory.Database.GetDbConnection()).Options, academyId) { Clock = clock ?? TimeProvider.System };
 
     private static IQueryable<Membership> Active(DirectoryDb db, string userId) =>
         db.Memberships.Where(m => m.UserId == userId && m.IsActive && m.Organization.IsActive);
@@ -37,7 +39,7 @@ public sealed partial class AcademyStore(IDbContextFactory<DirectoryDb> director
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var transaction = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
         if (!await HasAccess(directory, userId, academyId, null, token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academyId);
+        await using var db = ForTenant(directory, academyId, Clock);
         await db.Database.UseTransactionAsync(transaction.GetDbTransaction(), token);
         var profile = await db.Profiles.AsNoTracking().SingleAsync(token);
         var canManage = await HasAccess(directory, userId, academyId, AcademyRoles.Manage, token);
@@ -51,7 +53,7 @@ public sealed partial class AcademyStore(IDbContextFactory<DirectoryDb> director
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var transaction = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
         if (!await HasAccess(directory, userId, academyId, AcademyRoles.Manage, token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academyId);
+        await using var db = ForTenant(directory, academyId, Clock);
         await db.Database.UseTransactionAsync(transaction.GetDbTransaction(), token);
         var profile = await db.Profiles.SingleOrDefaultAsync(p => p.Id == profileId, token) ?? throw new UnauthorizedAccessException();
         db.Entry(profile).Property(x => x.Version).OriginalValue = version;

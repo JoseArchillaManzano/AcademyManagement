@@ -10,16 +10,17 @@ namespace Academy.Web;
 internal static class DemoSeed
 {
     internal static async Task RunAsync(IServiceProvider services, string connection, bool development,
-        string? password, CancellationToken token)
+        string? password, CancellationToken token, HistoricalDemoClock? historical = null)
     {
         var settings = new NpgsqlConnectionStringBuilder(connection);
-        if (!development || settings.Host is not ("localhost" or "127.0.0.1" or "::1") ||
+        if (!development || (historical is not null && settings.Database != "academy_demo_historica") || settings.Host is not ("localhost" or "127.0.0.1" or "::1") ||
             !System.Text.RegularExpressions.Regex.IsMatch(settings.Database ?? "", "^academy_demo(_[a-z0-9]+)?$"))
             throw new InvalidOperationException("Usa Development y una base local academy_demo o academy_demo_<sufijo>.");
         if (string.IsNullOrWhiteSpace(password))
             throw new InvalidOperationException("Indica Bootstrap:Password mediante variable de entorno.");
 
-        await using var seedLock = new NpgsqlConnection(connection);
+        var lockSettings = new NpgsqlConnectionStringBuilder(connection) { Pooling = false };
+        await using var seedLock = new NpgsqlConnection(lockSettings.ConnectionString);
         await seedLock.OpenAsync(token);
         await using var lockCommand = new NpgsqlCommand("SELECT pg_try_advisory_lock(483992103)", seedLock);
         if (await lockCommand.ExecuteScalarAsync(token) is not true)
@@ -31,6 +32,8 @@ internal static class DemoSeed
         if ((await organizationsTable.ExecuteScalarAsync(token) is true && await directory.Organizations.AnyAsync(token)) ||
             (await usersTable.ExecuteScalarAsync(token) is true && await directory.Users.AnyAsync(token)))
             throw new InvalidOperationException("La base ya contiene cuentas o academias. Usa una base de demostración nueva.");
+
+        if (historical is not null) await EnsureHistoricalDatabaseEmptyAsync(seedLock, token);
 
         await directory.Database.MigrateAsync(token);
         await using (var schema = AcademyStore.ForTenant(directory, Guid.Empty))
@@ -44,7 +47,8 @@ internal static class DemoSeed
         var store = services.GetRequiredService<AcademyStore>();
         var today = await store.DraftLocalDateAsync(owner, academy, token);
         var current = new DateOnly(today.Year, today.Month, 1);
-        var first = current.AddMonths(-2);
+        var first = current.AddMonths(historical is null ? -2 : -12);
+        historical?.MoveTo(first, organization.TimeZone);
         var next = current.AddMonths(1);
         var later = next.AddMonths(1);
 
@@ -80,25 +84,28 @@ internal static class DemoSeed
             groups[g] = await store.AddGroupAsync(owner, academy, $"{names[service]} {g % 4 + 1}", serviceIds[service],
                 [subjects[service]], [levels[service]], token);
             var hour = 16 + g / 4;
+            var days = historical is not null && g % 4 == 3
+                ? new[] { DayOfWeek.Tuesday, DayOfWeek.Thursday }
+                : new[] { DayOfWeek.Monday, DayOfWeek.Wednesday };
             slots[g] = await store.AddSchedulesAsync(owner, academy,
-                new ScheduleInput(groups[g], teachers[g % 6], rooms[g % 4], DayOfWeek.Monday,
+                new ScheduleInput(groups[g], teachers[g % 6], rooms[g % 4], days[0],
                     new TimeOnly(hour, 0), new TimeOnly(hour + 1, 0), 14, first, null),
-                [DayOfWeek.Monday, DayOfWeek.Wednesday], token);
+                days, token);
         }
 
         // Stable labels and distribute students over groups without overlapping slots.
         for (var i = 0; i < 80; i++)
             await store.RegisterStudentAsync(owner, academy, i == 0 ? "Ágata" : "Alumno", $"Demo {i + 1:000}",
-                i >= 76 ? current.AddDays(Math.Min(9, today.Day - 1)) : first, $"Responsable demo {i + 1:000}", token);
+                historical is not null ? (i >= 74 ? first.AddMonths(2 * (i - 74)).AddDays(14) : first) : i >= 76 ? current.AddDays(Math.Min(9, today.Day - 1)) : first, $"Responsable demo {i + 1:000}", token);
         var students = (await store.StudentsAsync(owner, academy, "", token)).OrderBy(x => x.LastName).ToArray();
         for (var i = 0; i < students.Length; i++)
         {
             var student = students[i];
-            var group = i % 12;
+            var group = historical is null ? i % 12 : i < 14 ? 0 : 1 + (i - 14) % 10;
             await store.SetAcademicLevelAsync(owner, academy, student.Id, schoolYear, levels[group / 4], null, token);
-            DateOnly? end = i is 72 or 73 ? current : null;
+            DateOnly? end = i is 72 or 73 ? (historical is null ? current : first.AddMonths(i == 72 ? 5 : 8)) : null;
             await store.RegisterEnrollmentAsync(owner, academy, student.Id, groups[group], student.JoinedOn, end, slots[group], token);
-            if (i < 4)
+            if (i < (historical is null ? 4 : 3))
                 await store.RegisterEnrollmentAsync(owner, academy, student.Id, groups[8 + i], student.JoinedOn, null, slots[8 + i], token);
             if (end.HasValue)
             {
@@ -112,6 +119,13 @@ internal static class DemoSeed
         var holiday = first;
         while (holiday.DayOfWeek != DayOfWeek.Monday) holiday = holiday.AddDays(1);
         await store.AddCalendarClosureAsync(owner, academy, holiday, holiday, CalendarExceptionType.Holiday, "Festivo demo", token);
+
+        if (historical is not null)
+        {
+            await HistoricalDemoSeed.GenerateAsync(store, owner, academy, organization.TimeZone, historical,
+                first, current, today, token);
+            return;
+        }
 
         for (var month = first; month <= later; month = month.AddMonths(1))
         {
@@ -215,5 +229,29 @@ internal static class DemoSeed
             Console.WriteLine($"{month:yyyy-MM}: borradores {read.Drafts.Count}, cuotas {read.Issued.Count}, emitido ajustado {read.Issued.Sum(x => x.AdjustedTotal):F2}, cobrado {read.Issued.Sum(x => x.Paid):F2}, pendiente {read.Issued.Sum(x => x.Balance):F2}");
         }
         Console.WriteLine("DEMOSTRACIÓN COMPLETA. Guarda una copia de esta base antes de probar escrituras.");
+    }
+
+    private static async Task EnsureHistoricalDatabaseEmptyAsync(NpgsqlConnection connection, CancellationToken token)
+    {
+        await using var command = new NpgsqlCommand("""
+            SELECT format('%I.%I', schemaname, tablename)
+            FROM pg_tables
+            WHERE schemaname NOT IN ('pg_catalog', 'information_schema')
+                AND tablename <> '__EFMigrationsHistory'
+            """, connection);
+        var tables = new List<string>();
+        await using (var reader = await command.ExecuteReaderAsync(token))
+        {
+            while (await reader.ReadAsync(token))
+                tables.Add(reader.GetString(0));
+        }
+
+        foreach (var table in tables)
+        {
+            // PostgreSQL format(%I) quotes the identifiers returned by its own catalog.
+            await using var rows = new NpgsqlCommand($"SELECT EXISTS (SELECT 1 FROM {table})", connection);
+            if (await rows.ExecuteScalarAsync(token) is true)
+                throw new InvalidOperationException("La base histórica ya contiene datos. Usa una base dedicada vacía.");
+        }
     }
 }

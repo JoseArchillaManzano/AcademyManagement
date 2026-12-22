@@ -90,7 +90,7 @@ public sealed partial class AcademyStore
             reason = reason.Trim();
             if (through < from || through == DateOnly.MaxValue || !Enum.IsDefined(type) || reason.Length is < 1 or > 200)
                 throw new ArgumentException("Invalid calendar closure.");
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Scheduled && s.OriginDate >= from && s.OriginDate <= through, token))
                 throw ApprovedSessionChange();
@@ -117,7 +117,7 @@ public sealed partial class AcademyStore
             var closure = await db.Set<CalendarException>().SingleOrDefaultAsync(x => x.Id == id, token)
                 ?? throw new UnauthorizedAccessException();
             if (closure.IsCancelled) return false;
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Cancelled && s.OriginDate >= closure.StartDate && s.OriginDate < closure.EndDate &&
                 !db.Set<CalendarException>().Any(c => c.Id != id && !c.IsCancelled &&

@@ -73,7 +73,7 @@ public sealed partial class AcademyStore
         var directory = identityScope.ServiceProvider.GetRequiredService<DirectoryDb>();
         await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
         if (!await HasAccess(directory, actor, academy, ManageTeachers, token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
 
         Teacher teacher;

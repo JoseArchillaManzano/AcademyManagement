@@ -21,3 +21,4 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [015](015-agenda-reconciliation.md) | Reconciliación pendiente de Agenda de clases |
 | [016](016-session-cancellation.md) | Cancelación puntual de una clase |
 | [017](017-cancellation-compensations.md) | Compensaciones y restauración de cancelaciones |
+| [018](018-historical-demo-clock.md) | Reloj de la demo histórica |

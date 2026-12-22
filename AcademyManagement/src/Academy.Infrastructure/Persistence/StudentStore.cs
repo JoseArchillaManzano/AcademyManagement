@@ -16,7 +16,7 @@ public sealed partial class AcademyStore
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
         if (!await HasAccess(directory, actor, academy, "students.manage", token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
         var term = search.Trim().ToLowerInvariant();
         return await ProjectStudents(db.Set<Student>().Where(s => (s.FirstName + " " + s.LastName).ToLower().Contains(term))
@@ -39,7 +39,7 @@ public sealed partial class AcademyStore
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
         if (!await HasAccess(directory, actor, academy, "students.manage", token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
         var student = new Student(academy, first, last, joined);
         db.Add(student);
@@ -67,7 +67,7 @@ public sealed partial class AcademyStore
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
         if (!await HasAccess(directory, actor, academy, "students.manage", token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
 
         var student = await db.Set<Student>().SingleOrDefaultAsync(s => s.Id == id, token)
@@ -93,7 +93,7 @@ public sealed partial class AcademyStore
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, token);
         if (!await HasAccess(directory, actor, academy, "students.manage", token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
         if (!await db.Set<Student>().AnyAsync(s => s.Id == studentId, token)) throw new UnauthorizedAccessException();
 
@@ -115,7 +115,7 @@ public sealed partial class AcademyStore
         await using var directory = await directoryFactory.CreateDbContextAsync(token);
         await using var tx = await directory.Database.BeginTransactionAsync(token);
         if (!await HasAccess(directory, actor, academy, "students.manage", token)) throw new UnauthorizedAccessException();
-        await using var db = ForTenant(directory, academy);
+        await using var db = ForTenant(directory, academy, Clock);
         await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
         if (!await db.Set<Student>().AnyAsync(s => s.Id == studentId, token) ||
             !await db.Set<Guardian>().AnyAsync(g => g.Id == guardianId, token))

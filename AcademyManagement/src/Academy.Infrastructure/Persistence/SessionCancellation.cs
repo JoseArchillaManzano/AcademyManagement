@@ -48,7 +48,7 @@ public sealed partial class AcademyStore
                 await CancelRecovery(db, booking, actor, "recovery.target_session_cancelled", token);
 
             var students = await participants.Where(p => p.EnrollmentId != null).Select(p => p.StudentId).Distinct().ToArrayAsync(token);
-            var cancelledAt = DateTimeOffset.UtcNow;
+            var cancelledAt = db.Clock.GetUtcNow();
             if (session.StartsAt <= cancelledAt.UtcDateTime)
                 throw new SessionCancellationException("La clase ya ha comenzado. Revisa el histórico de asistencia.");
 
@@ -85,7 +85,7 @@ public sealed partial class AcademyStore
 
     private static async Task<SessionCancellationImpact> CancellationImpactAsync(BusinessDb db, ClassSession session, CancellationToken token)
     {
-        var now = DateTime.UtcNow;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
         var month = MonthRange(session.OriginDate).From;
         var participants = db.Set<SessionParticipant>().Where(p => p.ClassSessionId == session.Id);
         var originCredits = db.Set<RecoveryCredit>().Where(c => c.AdvanceNotice && !c.IsRevoked &&

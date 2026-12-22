@@ -13,7 +13,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageCharges, true, async db =>
         {
             var (period, _) = MonthRange(month);
-            var issuedAt = DateTimeOffset.UtcNow;
+            var issuedAt = db.Clock.GetUtcNow();
             var zone = await SessionTimeZoneAsync(db, token);
             var issueDate = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(issuedAt, zone).DateTime);
             if (dueDate < issueDate) throw new ChargeDueDateException();

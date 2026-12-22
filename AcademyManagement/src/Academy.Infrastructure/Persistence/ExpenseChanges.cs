@@ -85,7 +85,7 @@ public sealed partial class AcademyStore
 
             expense.Revision++;
             var change = new ExpenseChange { AcademyId = academy, ExpenseId = id, OperationId = operation,
-                Number = expense.Revision, Reason = reason, Actor = actor, OccurredAt = DateTimeOffset.UtcNow,
+                Number = expense.Revision, Reason = reason, Actor = actor, OccurredAt = db.Clock.GetUtcNow(),
                 Before = JsonSerializer.Serialize(before),
                 After = expense.IsVoided ? null : JsonSerializer.Serialize(ExpenseValues.From(expense)) };
             db.Add(change);

@@ -62,7 +62,7 @@ public sealed partial class AcademyStore
             var adjustment = new ChargeAdjustment
             {
                 AcademyId = academy, MonthlyChargeId = chargeId, OperationId = operationId,
-                Amount = amount, Reason = reason, CreatedBy = actor, CreatedAt = DateTimeOffset.UtcNow
+                Amount = amount, Reason = reason, CreatedBy = actor, CreatedAt = db.Clock.GetUtcNow()
             };
             db.Add(adjustment);
             await AddGroupAuditAsync(db, actor, adjustment.Id, "monthly_charge.adjustment_added", token);

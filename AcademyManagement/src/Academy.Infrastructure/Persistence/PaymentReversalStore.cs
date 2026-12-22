@@ -32,7 +32,7 @@ public sealed partial class AcademyStore
                 (c.Kind == CancellationCorrectionKind.Compensation || c.Kind == CancellationCorrectionKind.Review), token))
                 throw new PaymentCancellationReviewException();
             await RequireOpenFinancialPeriodAsync(db, payment.PaymentDate, token);
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             var zone = await SessionTimeZoneAsync(db, token);
             payment.Status = PaymentStatus.Voided;
             db.Add(new PaymentReversal

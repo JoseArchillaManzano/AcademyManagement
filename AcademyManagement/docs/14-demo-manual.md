@@ -81,3 +81,35 @@ Registrar cada incidencia con vista, fecha, alumno o concepto demo, pasos, resul
 Release compiló sin errores ni avisos. En PostgreSQL 16 temporal, una generación del 22 de diciembre de 2026 creó 80 alumnos, 6 profesores, 12 grupos, 4 aulas, 84 matrículas, 504 sesiones, 80 marcas de asistencia y 12 derechos de recuperación. Se verificaron 226 cuotas emitidas, 160 borradores, 181 cobros vigentes, un cobro anulado, una devolución, 9 gastos, 18 liquidaciones, 5 pagos docentes y un periodo cerrado. Los servicios devolvieron 9.284,50 € recibidos, 4,50 € devueltos y 9.280,00 € netos en Caja para ese día.
 
 La repetición rechazó la base poblada y el comando rechazó un nombre de base ajeno a la demo. Se comprobó una copia Custom con `pg_dump` y su restauración con `pg_restore` en otra base temporal, con los mismos recuentos. La aceptación visual queda para las pruebas manuales del propietario.
+
+## Demo histórica de doce meses
+
+La demo funcional se genera con `seed-demo`. La histórica utiliza `seed-demo historical` y cubre los doce meses completos anteriores al mes de ejecución. El mes en curso sirve de apoyo para probar borradores y actividad pendiente. El comando imprime el intervalo concreto y un resumen mensual para comparar con Estadísticas y Cierre mensual.
+
+1. En pgAdmin, conectado al PostgreSQL local de AcademyManagement, crea `academy_demo_historica` con el mismo propietario que la base de desarrollo. Si la base ya está creada, comprueba que esté vacía. Detén Visual Studio mientras se genera la muestra.
+2. En el bloque PowerShell de preparación inicial, usa `$demoDatabase = 'academy_demo_historica'` y sustituye el final de la orden de ejecución por `-- seed-demo historical`. Elige una contraseña para el propietario demo cuando PowerShell la solicite.
+3. En **Academy.Web → Administrar secretos de usuario**, cambia únicamente `Database=` de `ConnectionStrings:Academy` a `academy_demo_historica`. Arranca con **F5** e inicia sesión como `demo-owner@example.invalid` con la contraseña que elegiste. El proceso web usa la hora real.
+4. Guarda una copia desde pgAdmin antes de hacer pruebas de escritura y utiliza el apartado de restauración para probar desde una copia. Para volver a tu base habitual, restaura en los secretos el nombre anterior y reinicia Visual Studio.
+
+| Escenario | Referencia para la prueba manual |
+|---|---|
+| Matrículas y ocupación | Ágata Demo 001 y el grupo Refuerzo general 1. Compara con Inglés 4, sin matrículas. Busca Alumno Demo 080 para una matrícula que empieza a mitad de mes y un cambio programado. |
+| Asistencia y recuperaciones | Consulta los lunes y miércoles del primer mes y las recuperaciones en la ficha de sus alumnos. Contrasta los datos con julio o agosto en Estadísticas. |
+| Caja y compensaciones | Tercer mes de la muestra. Busca la cancelación puntual y la devolución externa con referencia `HIST-DEV-01`. El primer mes incluye un cobro anulado. |
+| Cuotas vencidas y cobros posteriores | Compara los dos primeros meses en Control anual y Caja. Usa el mes siguiente al actual para revisar la preparación tras el cambio programado de matrícula. |
+| Docentes | Profesor demo 02 y Profesor demo 04 tienen pagos de distintos periodos. Consulta la liquidación de Profesor demo 02 del segundo mes para ver una anulación. |
+| Gastos | En el primer mes, busca Material del mes corregido, el Mantenimiento anulado y Electricidad del mes, pagada el mes siguiente. |
+| Cierre mensual | Compara los cierres históricos con los dos últimos meses completos. El penúltimo queda abierto y el último conserva una aprobación docente pendiente. |
+
+### Muestra de validación en PostgreSQL 16
+
+Generación de referencia del 22/12/2026, con actividad de diciembre de 2025 a noviembre de 2026. La muestra produjo 919 cuotas emitidas, 743 cobros históricos registrados, 375 derechos de recuperación y diez meses cerrados. En Caja hay efectivo, transferencia y Bizum, un cobro anulado y una devolución externa. Se comprobaron cuatro cobros de un mes anterior y un gasto abonado después del mes de devengo.
+
+- **Octubre de 2026** queda abierto y listo para cerrar. **Noviembre de 2026** contiene una liquidación que bloquea el cierre.
+- **Julio y agosto de 2026** tienen un resultado operativo de −524 € y −543 €, respectivamente, con flujo de caja positivo.
+- **Enero de 2027** tiene 77 borradores listos y el de **Alumno Demo 080** desactualizado. Compruébalo antes de actualizar la preparación de cuotas.
+- En **Recuperaciones** existe una reserva futura, una completada y una pendiente de revisión, además de derechos disponibles.
+
+La demo funcional también se completó en una base aislada. La compilación Release terminó correctamente y las 81 pruebas de regresión sin navegador pasaron. PostgreSQL rechazó 20 casos en la primera ejecución por el límite de conexiones del servidor temporal. Los casos afectados pasaron al repetirlos con mayor capacidad. Se excluyó el recorrido Playwright.
+
+Se comprobó la fecha real con el proveedor normal y se arrancó el perfil Development. La comprobación HTTP de inicio de sesión quedó limitada por los permisos del entorno automatizado sobre el almacén de claves de ASP.NET Core. El PostgreSQL habitual no respondía en el puerto 55432 durante la validación. Los datos se generaron en un servidor temporal y la base de uso manual se prepara con los pasos anteriores.
