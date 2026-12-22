@@ -34,7 +34,7 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddScoped<Microsoft.AspNetCore.Components.Server.ProtectedBrowserStorage.ProtectedSessionStorage>();
 builder.Services.AddMudServices();
-var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "issue-token" or "catch-up-sessions" or "reset-owner-mfa";
+var maintenanceCommand = args.FirstOrDefault() is "migrate" or "bootstrap" or "seed-demo" or "issue-token" or "catch-up-sessions" or "reset-owner-mfa";
 if (!maintenanceCommand) builder.AddSessionAutomation(connection);
 var app = builder.Build();
 
@@ -53,6 +53,19 @@ if (maintenanceCommand)
     {
         var password = builder.Configuration["Bootstrap:Password"] ?? throw new InvalidOperationException("Supply Bootstrap:Password.");
         await services.GetRequiredService<Provisioning>().BootstrapAsync(args[1], args[2], args[3], password, default);
+    }
+    else if (args[0] == "seed-demo" && args.Length == 2)
+    {
+        var target = new Npgsql.NpgsqlConnectionStringBuilder(connection);
+        if (!app.Environment.IsDevelopment() ||
+            target.Host is not ("127.0.0.1" or "localhost" or "::1") ||
+            target.Database?.EndsWith("_demo", StringComparison.OrdinalIgnoreCase) != true)
+            throw new InvalidOperationException("Usa una base local dedicada con nombre terminado en _demo y entorno Development.");
+
+        var password = builder.Configuration["Bootstrap:Password"] ?? throw new InvalidOperationException("Supply Bootstrap:Password.");
+        await services.GetRequiredService<Provisioning>().BootstrapAsync(DemoData.Slug, "Academia de demostración", args[1], password, default);
+        await DemoData.SeedAsync(services.GetRequiredService<DirectoryDb>(),
+            services.GetRequiredService<UserManager<ApplicationUser>>(), args[1]);
     }
     else if (args[0] == "issue-token" && args.Length == 2)
     {
