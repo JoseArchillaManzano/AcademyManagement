@@ -6,7 +6,7 @@ Usar la demo histórica ya generada (no ejecutar el generador otra vez). Confirm
 
 | Paso | Operación | Resultado esperado |
 |---|---|---|
-| A1 | Entrar en Gastos, consultar julio–agosto de 2026 con Cambiar intervalo | En la generación de referencia (sin modificaciones): gastos 3.239,00 €, pagado 1.040,00 €, pendiente 2.199,00 €. El título coincide con las fechas inclusivas. |
+| A1 | Entrar en Gastos, consultar julio–agosto de 2026 con Mes inicial/final (desde entrega 08; antes, Cambiar intervalo) | En la generación de referencia (sin modificaciones): gastos 3.239,00 €, pagado 1.040,00 €, pendiente 2.199,00 €. El título coincide con las fechas inclusivas. |
 | A2 | Dentro del mismo intervalo, elegir categoría Alquiler | Gastos 1.040,00 €, pagado 1.040,00 €, pendiente 0,00 €. |
 | A3 | Quitar categoría, buscar «mantenimiento», filtrar Pendiente o Puntuales | Cambian las filas, no los indicadores. Limpiar búsqueda y selector. |
 | A4 | Consultar enero de 2026 por fecha de pago, buscar «Electricidad» | Si la demo se generó el 22/12/2026, aparece Electricidad del mes de diciembre de 2025, pagada el 01/01/2026 por 143,00 €. Su fecha de gasto permanece 01/12/2025. En enero la suma de pagos generales era 663,00 € (incluye alquiler de 520,00 €). El filtro de pagos vigentes/anulados solo afecta a la lista. |

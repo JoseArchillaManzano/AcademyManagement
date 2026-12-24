@@ -195,3 +195,7 @@ Cada enlace muestra el saldo si queda deuda o el total de la cuota si está sald
 Caja reúne cobros y devoluciones externas por fecha efectiva. Abre desde el primer día del mes hasta hoy según la fecha local de la academia. Admite un día concreto, intervalos inclusivos y enlaces históricos. La vuelta desde un justificante conserva las fechas y reinicia filtros y página.
 
 El neto de alumnos resta las devoluciones vigentes a los cobros vigentes. Efectivo neto es la parte de ese resultado correspondiente al efectivo. Cada método se calcula por separado. Estas cifras excluyen compensaciones sin movimiento de dinero, gastos y pagos docentes. La lista muestra también anulaciones con motivo e importes tachados. La búsqueda y los filtros de tipo, estado y método afectan solo a las filas. Los justificantes permanecen en el flujo de cobro.
+
+### Entrega 08 — Cierre mensual y coherencia de Gastos
+
+Cierre mensual utiliza selector de mes y año en página, muestra el estado y la posibilidad de cerrar antes de los importes, separa bloqueos de avisos y conserva las fotografías de cada cierre en un historial paginado de diez eventos. La revisión se invalida en caso de conflicto o resultado incierto: es necesario consultar de nuevo. La confirmación identifica mes, motivo y consecuencias. Gastos emplea un único selector de meses inicial/final con accesos rápidos y alternativa de fechas exactas en línea; la consulta inválida conserva el último resultado. Se aplica la jerarquía de acciones de riesgo y los pies de confirmación a estas vistas sin cambiar el dominio.

@@ -55,11 +55,11 @@
                 <td>
                     <button class="expense-rule-expand" type="button" aria-label="@current.Description" aria-expanded="@(expandedRule == rule.Id ? "true" : "false")"
                             @onclick="() => expandedRule = expandedRule == rule.Id ? null : rule.Id">@current.Description</button>
-                    <small>Desde @current.EffectiveFrom.ToString("dd/MM/yyyy")</small>
+                    <small>@(current.EffectiveFrom > data.Today ? "Inicio previsto" : "Desde") · @current.EffectiveFrom.ToString("dd/MM/yyyy")</small>
                     <small class="expense-mobile-meta">@current.CategoryName · Día @current.DayOfMonth</small>
-                    @if (next is not null)
+                    @if (next is not null && next.EffectiveFrom != current.EffectiveFrom)
                     {
-                        <small>@(current.EffectiveFrom > data.Today ? "Inicio" : "Cambio") · @next.EffectiveFrom.ToString("dd/MM/yyyy")</small>
+                        <small>Cambio · @next.EffectiveFrom.ToString("dd/MM/yyyy")</small>
                     }
                 </td>
                 <td>@current.CategoryName</td>
@@ -67,7 +67,7 @@
                 <td class="finance-amount">@Money(current)</td>
                 <td>
                     <span class="status-chip @(Status(rule, data.Today) == "Activa" ? "charge-settled" : Status(rule, data.Today) == "Finalizada" ? "expense-inactive-chip" : "")">@Status(rule, data.Today)</span>
-                    @if (rule.EndsOn is DateOnly end) { <small>Fin · @end.ToString("dd/MM/yyyy")</small> }
+                    @if (rule.EndsOn is DateOnly end) { <small>@(end <= rule.Versions.Min(v => v.EffectiveFrom) ? "Cancelada antes de iniciar" : "Fin") · @end.ToString("dd/MM/yyyy")</small> }
                 </td>
                 <td>
                     @if (rule.EndsOn is null || rule.EndsOn > data.Today)
@@ -75,7 +75,7 @@
                         <button disabled="@busy" @onclick="() => Edit(rule, current)">Programar cambio</button>
                         @if (rule.EndsOn is null)
                         {
-                            <button disabled="@busy" @onclick="() => StartEnd(rule)">Finalizar regla</button>
+                            <button class="danger-action" disabled="@busy" @onclick="() => StartEnd(rule)">Finalizar regla</button>
                         }
                     }
                 </td>
@@ -110,14 +110,16 @@
                     <legend>@(Current(closing, ruleView.Today).Description)</legend>
                     <label>Primer día sin recurrencia<input type="date" @bind="endDate" min="@ruleView.Today.ToString("yyyy-MM-dd")" /></label>
                     <p>Se conservan los gastos ya generados. No se crearán obligaciones con fecha de ocurrencia igual o posterior a esta fecha.</p>
-                    <button class="primary-action" disabled="@(endDate is null)" @onclick="ConfirmEnd">Confirmar finalización</button>
-                    <button @onclick="Reset">Cancelar</button>
+                    <div class="form-actions">
+                        <button class="danger-confirm" disabled="@(endDate is null)" @onclick="ConfirmEnd">Confirmar finalización</button>
+                        <button class="quiet-action" @onclick="Reset">Cancelar</button>
+                    </div>
                 </fieldset>
             }
             else
             {
                 <fieldset disabled="@busy">
-                    <legend>@(editing is null ? "Nueva regla mensual" : "Programar una nueva versión")</legend>
+
                     <label>Categoría de la regla
                         <select @bind="categoryId">
                             <option value="">Selecciona una categoría</option>
@@ -133,8 +135,10 @@
                     <label>Fecha de entrada en vigor<input type="date" @bind="effective" /></label>
                     <p>En los meses más cortos se usa su último día. La regla genera gastos pendientes; no registra pagos.</p>
                     @if (editing is not null) { <p>El cambio debe entrar en vigor en una fecha futura y conserva las ocurrencias ya registradas.</p> }
-                    <button class="primary-action" @onclick="Save">@(editing is null ? "Crear regla mensual" : "Guardar nueva versión")</button>
-                    <button @onclick="Reset">Cancelar</button>
+                    <div class="form-actions">
+                        <button class="primary-action" @onclick="Save">@(editing is null ? "Crear regla mensual" : "Guardar nueva versión")</button>
+                        <button class="quiet-action" @onclick="Reset">Cancelar</button>
+                    </div>
                 </fieldset>
             }
         }

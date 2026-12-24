@@ -14,3 +14,5 @@ Usar los puntos que correspondan a cada cambio y registrar evidencia o una limit
 - [ ] La compilación Release y las pruebas pertinentes se registran cuando la entrega modifica la aplicación. La documentación se actualiza al aprobar o cambiar un patrón.
 - [ ] Se comprueban coincidencias parciales por nombre y apellidos, limpieza de filtros y, cuando se usan, autocompletado y respuestas retrasadas del servidor.
 - [ ] Los orígenes habilitados preseleccionan datos válidos y preservan el contexto al completar o cancelar. Las acciones frecuentes están visibles.
+
+- [ ] Las acciones próximas tienen jerarquía por importancia y riesgo; el color no sustituye al texto. El pie de confirmación y cancelación es independiente de los campos.

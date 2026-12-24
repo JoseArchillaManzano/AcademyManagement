@@ -15,13 +15,7 @@
 <PageTitle>Gastos</PageTitle>
 <MudDialogProvider />
 <div class="finance-view expense-view">
-    <ViewHeading Title="Gastos">
-        @if (view is { } current && !categoryPage)
-        {
-            <FinancePeriod Path="@Root" Label="Mes de gastos" Month="@(new DateOnly(current.From.Year, current.From.Month, 1))"
-                           Today="current.Today" Busy="busy" Selected="GoMonth" />
-        }
-    </ViewHeading>
+    <ViewHeading Title="Gastos" />
     <ExpenseNavigation AcademyId="AcademyId" Active="@(categoryPage ? "categories" : "list")" From="from" Through="through" />
     @if (error is not null && !DialogOpen) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
     @if (message is not null && !DialogOpen) { <p role="status">@message</p> }
@@ -50,11 +44,27 @@
     }
     else if (view is { } period)
     {
-        <div class="expense-bar">
-            <div>
-                <h2 class="expense-period-title">@period.From.ToString("dd/MM/yyyy") – @period.Through.ToString("dd/MM/yyyy")</h2>
-                <button @ref="rangeButton" disabled="@busy" @onclick="OpenRange">Cambiar intervalo</button>
+        <fieldset class="finance-range-picker" disabled="@busy" aria-label="Periodo de gastos">
+            @if (exactDates)
+            {
+                <label>Desde<input type="date" @bind="rangeFrom" /></label>
+                <label>Hasta (incluido)<input type="date" @bind="rangeThrough" /></label>
+            }
+            else
+            {
+                <StatisticsMonthPicker Label="Mes inicial" Max="@ExpenseMax(period.Today, startMonth)" @bind-Value="startMonth" />
+                <StatisticsMonthPicker Label="Mes final" Max="@ExpenseMax(period.Today, endMonth)" @bind-Value="endMonth" />
+            }
+            <button type="button" class="primary-action" @onclick="ApplyRange">Mostrar gastos</button>
+            <div class="finance-range-shortcuts" role="group" aria-label="Periodos rápidos">
+                <button type="button" @onclick="() => QuickPeriod(period.Today, 1)">Este mes</button>
+                <button type="button" @onclick="() => QuickPeriod(period.Today, 6)">Últimos 6 meses</button>
+                <button type="button" @onclick="() => QuickPeriod(period.Today, 12)">Últimos 12 meses</button>
+                <button type="button" @onclick="ToggleDates">@(exactDates ? "Meses completos" : "Fechas exactas")</button>
             </div>
+        </fieldset>
+        <div class="expense-bar">
+            <h2 class="expense-period-title">@period.From.ToString("dd/MM/yyyy") – @period.Through.ToString("dd/MM/yyyy")</h2>
             @if (categories.Any(c => c.IsActive))
             {
                 <button class="primary-action" disabled="@busy" @onclick="NewExpense">Nuevo gasto</button>
@@ -172,7 +182,7 @@
     @if (!loaded && !busy) { <a href="@Root" data-enhance-nav="false">Volver a consultar gastos</a> }
 </div>
 
-<MudDialog Visible="@DialogOpen" Options="@Options" DefaultFocus="@(rangeOpen ? DefaultFocus.FirstChild : DefaultFocus.Element)">
+<MudDialog Visible="@DialogOpen" Options="@Options">
     <TitleContent>@DialogTitle</TitleContent>
     <DialogContent>
         <div class="expense-dialog">
@@ -186,18 +196,10 @@
                     <label><input type="checkbox" @bind="categoryActive" /> Categoría activa</label>
 
                 }
-                <button class="primary-action" @onclick="SaveCategory">@(editingCategory is null ? "Añadir categoría" : "Guardar categoría")</button>
-
-                <button @onclick="Close">Cancelar</button>
-            </fieldset>
-        }
-        else if (rangeOpen)
-        {
-            <fieldset disabled="@busy">
-                <label>Desde<input type="date" @bind="rangeFrom" /></label>
-                <label>Hasta (incluido)<input type="date" @bind="rangeThrough" /></label>
-                <button class="primary-action" @onclick="ApplyRange">Aplicar intervalo</button>
-                <button @onclick="CancelRange">Cancelar</button>
+                <div class="form-actions">
+                    <button class="primary-action" @onclick="SaveCategory">@(editingCategory is null ? "Añadir categoría" : "Guardar categoría")</button>
+                    <button class="quiet-action" @onclick="Close">Cancelar</button>
+                </div>
             </fieldset>
         }
         else if (detail is { } row)
@@ -210,9 +212,9 @@
             </dl>
             @if (!row.IsPaid && !row.IsVoided)
             {
-                <button disabled="@busy" @onclick="() => StartPayment(row)">Registrar pago</button>
+                <button class="primary-action" disabled="@busy" @onclick="() => StartPayment(row)">Registrar pago</button>
                 <button disabled="@busy" @onclick="() => StartChange(row, false)">Corregir gasto</button>
-                <button disabled="@busy" @onclick="() => StartChange(row, true)">Anular gasto</button>
+                <button class="danger-action" disabled="@busy" @onclick="() => StartChange(row, true)">Anular gasto</button>
             }
             @if (row.Changes.Count > 0)
             {
@@ -245,7 +247,7 @@
                     @if (payment.Status == PaymentStatus.Posted)
                     {
                         <span class="status-chip charge-settled">Vigente</span>
-                        <button disabled="@busy" @onclick="() => StartReversal(row, payment.Id)">Anular pago erróneo</button>
+                        <button class="danger-action" disabled="@busy" @onclick="() => StartReversal(row, payment.Id)">Anular pago erróneo</button>
                     }
                     else
                     {
@@ -255,7 +257,7 @@
                 </div>
             }
 
-            <button disabled="@busy" @onclick="Close">Cerrar</button>
+            <div class="form-actions"><button class="quiet-action" disabled="@busy" @onclick="Close">Cerrar</button></div>
         }
         else if (view is { } periodData)
         {
@@ -277,16 +279,18 @@
                 <label>Importe del gasto<input type="number" step="0.01" min="0.01" @bind="amount" /></label>
                 <label>Fecha del gasto<input type="date" @bind="accrual" /></label>
                 <p>El gasto queda pendiente hasta que confirmes el pago.</p>
-                <button class="primary-action" @onclick="() => SaveExpense(false)">Guardar gasto</button>
-                <button @onclick="() => SaveExpense(true)">Guardar y revisar pago</button>
-                <button @onclick="Close">Cancelar</button>
+                <div class="form-actions">
+                    <button class="primary-action" @onclick="() => SaveExpense(false)">Guardar gasto</button>
+                    <button @onclick="() => SaveExpense(true)">Guardar y revisar pago</button>
+                    <button class="quiet-action" @onclick="Close">Cancelar</button>
+                </div>
             </fieldset>
 
             }
             @if (selectedExpense is { } expense)
             {
                 <fieldset disabled="@busy">
-                    <legend>@(selectedPayment is null ? "Registrar pago completo" : "Anular pago erróneo")</legend>
+
                     @if (justSaved) { <p>Gasto guardado. Si cancelas ahora, quedará pendiente de pago.</p> }
                     <p>@expense.Description · @Money(expense.Amount, expense.Currency)</p>
                     @if (selectedPayment is Guid paymentId && expense.Payments.FirstOrDefault(p => p.Id == paymentId) is { } paymentToReverse)
@@ -309,15 +313,17 @@
                     {
                         <label>Motivo de anulación<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
                     }
-                    <button class="primary-action" disabled="@(selectedPayment is null ? paymentDate is null : string.IsNullOrWhiteSpace(reason))"
-                            @onclick="ConfirmPayment">Confirmar</button>
-                    <button @onclick="Close">Cancelar</button>
+                    <div class="form-actions">
+                        <button class="@(selectedPayment is null ? "primary-action" : "danger-confirm")" disabled="@(selectedPayment is null ? paymentDate is null : string.IsNullOrWhiteSpace(reason))"
+                        @onclick="ConfirmPayment">Confirmar</button>
+                        <button class="quiet-action" @onclick="Close">Cancelar</button>
+                    </div>
                 </fieldset>
             }
             @if (changingExpense is { } changed)
             {
                 <fieldset disabled="@busy">
-                    <legend>@(voidingExpense ? "Anular gasto" : "Corregir gasto")</legend>
+
                     <p>@changed.Description · @Money(changed.Amount, changed.Currency)</p>
                     @if (voidingExpense)
                     {
@@ -342,10 +348,12 @@
                         }
                     }
                     <label>Motivo del cambio<textarea required maxlength="500" @bind="changeReason" @bind:event="oninput"></textarea></label>
-                    <button class="primary-action" disabled="@(string.IsNullOrWhiteSpace(changeReason) || (!voidingExpense &&
+                    <div class="form-actions">
+                        <button class="@(voidingExpense ? "danger-confirm" : "primary-action")" disabled="@(string.IsNullOrWhiteSpace(changeReason) || (!voidingExpense &&
                         (changeAccrual is null || changeAmount is null || changeAmount <= 0 || string.IsNullOrWhiteSpace(changeDescription))))"
                         @onclick="ConfirmChange">@(voidingExpense ? "Confirmar anulación del gasto" : "Guardar corrección")</button>
-                    <button @onclick="Close">Cancelar</button>
+                        <button class="quiet-action" @onclick="Close">Cancelar</button>
+                    </div>
                 </fieldset>
             }
         }
@@ -364,16 +372,16 @@
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
     private string Root => $"/academy/{AcademyId}/expenses";
-    private bool categoryPage, loaded, rangeOpen, categoryOpen, creating, justSaved;
+    private bool categoryPage, loaded, categoryOpen, creating, justSaved;
     private int listVersion;
     private ExpenseRow? detail;
     private DateOnly? rangeFrom, rangeThrough;
-    private ElementReference rangeButton;
-    private bool restoreRangeFocus;
+    private DateOnly startMonth, endMonth;
+    private bool exactDates;
     private string state = "", origin = "", paymentState = "";
-    private bool DialogOpen => loaded && (categoryOpen || rangeOpen || detail != null || creating || selectedExpense != null || changingExpense != null);
+    private bool DialogOpen => loaded && (categoryOpen || detail != null || creating || selectedExpense != null || changingExpense != null);
     private string DialogTitle => categoryOpen ? (editingCategory == null ? "Nueva categoría" : "Editar categoría") :
-        rangeOpen ? "Intervalo de gastos" : creating ? "Nuevo gasto" :
+        creating ? "Nuevo gasto" :
         selectedExpense is not null ? (selectedPayment is null ? "Registrar pago completo" : "Anular pago erróneo") :
         changingExpense is not null ? (voidingExpense ? "Anular gasto" : "Corregir gasto") : detail?.Description ?? "Gastos";
     private bool MatchesListFilters(ExpenseRow row, ExpensePeriod period) =>
@@ -385,36 +393,55 @@
     private static string Status(ExpenseRow row) => row.IsVoided ? "Anulado" : row.IsPaid ? "Pagado" : "Pendiente";
     private void Close()
     {
-        rangeOpen = categoryOpen = creating = justSaved = false;
+        categoryOpen = creating = justSaved = false;
         selectedExpense = changingExpense = detail = null;
         error = null;
     }
     private void ShowDetail(ExpenseRow row) { Close(); detail = row; }
     private void OpenCategory(ExpenseCategory? category) { Close(); EditCategory(category); categoryOpen = true; }
-    private void OpenRange() { Close(); rangeFrom = from; rangeThrough = through; rangeOpen = true; }
-    private void CancelRange()
-    {
-        Close();
-        restoreRangeFocus = true;
-    }
+    private static DateOnly MonthStart(DateOnly date) => new(date.Year, date.Month, 1);
+    private static DateOnly MonthEnd(DateOnly date) => new(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month));
+    private static DateOnly ExpenseMax(DateOnly today, DateOnly selected) =>
+        new(Math.Min(9999, Math.Max(today.Year, selected.Year) + 10), 12, 31);
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
+    private void ToggleDates()
     {
-        if (!restoreRangeFocus) return;
-        restoreRangeFocus = false;
-        await rangeButton.FocusAsync(preventScroll: true);
+        if (exactDates)
+        {
+            if (rangeFrom is DateOnly first) startMonth = MonthStart(first);
+            if (rangeThrough is DateOnly last) endMonth = MonthStart(last);
+        }
+        else
+        {
+            rangeFrom = startMonth;
+            rangeThrough = MonthEnd(endMonth);
+        }
+        exactDates = !exactDates;
+        error = null;
     }
 
     private void ApplyRange()
     {
-        if (rangeFrom is not DateOnly first || rangeThrough is not DateOnly last || first > last)
+        DateOnly? first = exactDates ? rangeFrom : startMonth;
+        DateOnly? last = exactDates ? rangeThrough : MonthEnd(endMonth);
+        if (first is not DateOnly start || last is not DateOnly end || start > end)
         {
-            error = "Indica un intervalo válido.";
+            error = "Indica un intervalo válido. Se mantiene la última consulta válida.";
             return;
         }
-        Navigation.NavigateTo($"{Root}?from={first:yyyy-MM-dd}&through={last:yyyy-MM-dd}", forceLoad: true);
+        NavigatePeriod(start, end);
     }
-    private void GoMonth(DateOnly month) => Navigation.NavigateTo($"{Root}?month={month:yyyy-MM}", forceLoad: true);
+
+    private void QuickPeriod(DateOnly today, int months)
+    {
+        var month = MonthStart(today);
+        var available = (month.Year - 1) * 12 + month.Month - 1;
+        NavigatePeriod(month.AddMonths(-Math.Min(months - 1, available)), MonthEnd(today));
+    }
+
+    private void NavigatePeriod(DateOnly first, DateOnly last) =>
+        Navigation.NavigateTo($"{Root}?from={first:yyyy-MM-dd}&through={last:yyyy-MM-dd}", forceLoad: true);
+
     private void NewExpense()
     {
         Close();
@@ -500,7 +527,16 @@
 
     private async Task ReadPeriod()
     {
+        var previous = view;
         view = await Store.ExpensesAsync(actor, AcademyId, from, through, filter, basis, default, fullMonth: true);
+        if (previous is null || previous.From != view.From || previous.Through != view.Through)
+        {
+            rangeFrom = view.From;
+            rangeThrough = view.Through;
+            startMonth = MonthStart(view.From);
+            endMonth = MonthStart(view.Through);
+            exactDates = view.From != startMonth || view.Through != MonthEnd(view.Through);
+        }
         from = view.From;
         through = view.Through;
         appliedFilter = filter;

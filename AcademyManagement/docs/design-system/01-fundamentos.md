@@ -50,3 +50,12 @@ Las series de gráficos y los bloques por profesor pueden usar colores adicional
 | Éxito, advertencia y error de una operación | Aplicar el tratamiento de [mensajes y confirmaciones](04-interaccion.md). |
 
 Cada pantalla conserva los estados y transiciones del dominio. Compartir la representación visual y dejar la traducción del estado en el contexto que conoce su significado.
+
+## Jerarquía de acciones
+
+- Principal: azul relleno (`primary-action` o MudButton Primary Filled); una por contexto de decisión, no una por página entera si hay regiones autónomas.
+- Secundaria: superficie blanca y borde neutro para consultar, editar, programar o refrescar. Varias secundarias juntas son válidas si tienen prioridad equivalente.
+- Riesgo: rojo de contorno (`danger-action`) para anular, revertir, finalizar o reabrir un cierre; rojo relleno (`danger-confirm`) para la confirmación explícita de la acción de riesgo. No cambiar permisos ni reglas por el color.
+- Baja prioridad: texto neutro (`quiet-action`) para cancelar formularios o cerrar diálogos, no para anular registros.
+- Usar las variables de tema, conservar foco visible, texto inequívoco y estado deshabilitado. Los botones de acción principal y cancelación van juntos en `form-actions`, fuera de la rejilla de campos. En pantallas estrechas pueden ocupar varias líneas.
+- Adoptar por módulo; no recolorear masivamente pantallas validadas ni aplicar reglas globales a todos los botones existentes.

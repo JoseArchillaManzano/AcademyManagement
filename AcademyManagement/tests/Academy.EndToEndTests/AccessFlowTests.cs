@@ -1130,10 +1130,19 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Cierre mensual", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Cierre mensual", Exact = true }).WaitForAsync();
-            await page.GetByLabel("Mes a consultar").FillAsync("2026-08");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Este mes", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Cerrar periodo", Exact = true })).ToBeDisabledAsync();
+            await page.GetByLabel("Mes a consultar (año)", new() { Exact = true }).SelectOptionAsync("2026");
+            await page.GetByLabel("Mes a consultar (mes)", new() { Exact = true }).SelectOptionAsync("8");
             await page.GetByRole(AriaRole.Button, new() { Name = "Consultar periodo" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "agosto 2026" }).WaitForAsync();
             await page.GetByText("No hay incidencias bloqueantes.").WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Cerrar periodo", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar cierre", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByText("Indica un motivo de entre 1 y 500 caracteres.")).ToBeVisibleAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByText("Periodo abierto", new() { Exact = true })).ToBeVisibleAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Cerrar periodo", Exact = true })).ToBeFocusedAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Cerrar periodo", Exact = true }).ClickAsync();
             await page.GetByLabel("Motivo obligatorio").FillAsync("Cierre del periodo de prueba");
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar cierre", Exact = true }).ClickAsync();
@@ -1174,10 +1183,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await Assertions.Expect(settlementMonth).ToHaveValueAsync("2029-03");
                 await Assertions.Expect(firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Calcular importes", Exact = true })).ToBeVisibleAsync();
                 await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/expenses?month=2026-09");
-                var expenseMonth = firefoxPage.GetByLabel("Mes de gastos");
-                await Assertions.Expect(expenseMonth).ToHaveValueAsync("2026-09");
-                await expenseMonth.FillAsync("2028-02");
-                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Consultar mes", Exact = true }).ClickAsync();
+                await Assertions.Expect(firefoxPage.GetByLabel("Mes inicial (mes)", new() { Exact = true })).ToHaveValueAsync("9");
+                foreach (var label in new[] { "Mes inicial", "Mes final" })
+                {
+                    await firefoxPage.GetByLabel($"{label} (año)", new() { Exact = true }).SelectOptionAsync("2028");
+                    await firefoxPage.GetByLabel($"{label} (mes)", new() { Exact = true }).SelectOptionAsync("2");
+                }
+                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Mostrar gastos", Exact = true }).ClickAsync();
                 await Assertions.Expect(firefoxPage.GetByText("01/02/2028 – 29/02/2028", new() { Exact = true })).ToBeVisibleAsync();
                 await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/billing/annual?start=2026-09-01");
                 var annualMonth = firefoxPage.GetByLabel("Fecha del mes inicial");
@@ -1654,7 +1666,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByText("Cuotas emitidas: 0. Borradores que requieren revisión: 1.", new() { Exact = true }).WaitForAsync();
 
         await page.GotoAsync($"{root}/closing");
-        await page.GetByLabel("Mes a consultar").FillAsync($"{current:yyyy-MM}");
+        await page.GetByLabel("Mes a consultar (año)", new() { Exact = true }).SelectOptionAsync(current.Year.ToString());
+        await page.GetByLabel("Mes a consultar (mes)", new() { Exact = true }).SelectOptionAsync(current.Month.ToString());
         await page.GetByRole(AriaRole.Button, new() { Name = "Consultar periodo" }).ClickAsync();
         await page.GetByRole(AriaRole.Link, new() { Name = "Cancelaciones pendientes de revisión económica" }).ClickAsync();
         var creditsTab = page.GetByRole(AriaRole.Button, new() { Name = "Compensaciones", Exact = false });
@@ -2008,7 +2021,9 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar gasto" }).FillAsync("sin coincidencia");
         await page.GetByLabel("Estado del gasto").SelectOptionAsync("Pendiente");
         await ExpectMetric("Gastos del periodo", "100,00 €");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Mes siguiente", Exact = true }).ClickAsync();
+        await page.GetByLabel("Mes inicial (mes)", new() { Exact = true }).SelectOptionAsync("4");
+        await page.GetByLabel("Mes final (mes)", new() { Exact = true }).SelectOptionAsync("4");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar gastos", Exact = true }).ClickAsync();
         await ExpectMetric("Pagado en el periodo", "100,00 €");
         await page.GetByLabel("Filtrar por fecha de").SelectOptionAsync("Payment");
         var table = page.GetByRole(AriaRole.Table, new() { Name = "Gastos del periodo", Exact = true });
@@ -2025,18 +2040,16 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await page.GetByLabel("Categoría de gastos", new() { Exact = true }).SelectOptionAsync(other.Id.ToString());
         await Assertions.Expect(table.GetByText("Material de marzo", new() { Exact = true })).ToHaveCountAsync(0);
 
-        var range = page.GetByRole(AriaRole.Button, new() { Name = "Cambiar intervalo", Exact = true });
+        var range = page.GetByRole(AriaRole.Button, new() { Name = "Fechas exactas", Exact = true });
         await range.PressAsync("Enter");
-        var dialog = page.GetByRole(AriaRole.Dialog);
-        await Assertions.Expect(dialog).ToBeVisibleAsync();
-        await Assertions.Expect(dialog.GetByLabel("Desde")).ToBeFocusedAsync();
-        await dialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).PressAsync("Enter");
-        await Assertions.Expect(dialog).ToBeHiddenAsync();
-        await Assertions.Expect(range).ToBeFocusedAsync();
-        await range.PressAsync("Enter");
-        await dialog.GetByLabel("Desde").FillAsync("2024-12-27");
-        await dialog.GetByLabel("Hasta (incluido)").FillAsync("2025-01-07");
-        await dialog.GetByRole(AriaRole.Button, new() { Name = "Aplicar intervalo", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToHaveCountAsync(0);
+        await page.GetByLabel("Desde", new() { Exact = true }).FillAsync("2025-01-08");
+        await page.GetByLabel("Hasta (incluido)").FillAsync("2025-01-07");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar gastos", Exact = true }).ClickAsync();
+        await Assertions.Expect(page.GetByText("Indica un intervalo válido. Se mantiene la última consulta válida.")).ToBeVisibleAsync();
+        await Assertions.Expect(page.GetByText("01/04/2025 – 30/04/2025", new() { Exact = true })).ToBeVisibleAsync();
+        await page.GetByLabel("Desde", new() { Exact = true }).FillAsync("2024-12-27");
+        await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar gastos", Exact = true }).ClickAsync();
         var dates = page.GetByText("27/12/2024 – 07/01/2025", new() { Exact = true });
         await Assertions.Expect(dates).ToBeVisibleAsync();
         await Assertions.Expect(table.Locator("tbody tr")).ToHaveCountAsync(10);

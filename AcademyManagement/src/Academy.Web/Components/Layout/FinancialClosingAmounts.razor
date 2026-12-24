@@ -9,35 +9,37 @@
 {
     var total = row.Totals;
     <section @key="row.Currency" aria-label="@($"Importes en {row.Currency}")">
-        <p><strong>@row.Currency</strong></p>
-        <div class="form-pair">
+        <h3>@row.Currency</h3>
+        <div class="closing-amount-grid">
             <div>
-                <p><strong>Devengo</strong></p>
+                <h4>Devengo</h4>
                 <dl>
                     <dt>Cuotas emitidas</dt><dd>@Money(total.IssuedCharges)</dd>
                     <dt>Gastos generales</dt><dd>@Money(total.GeneralExpenses)</dd>
                     <dt>Coste docente aprobado</dt><dd>@Money(total.ApprovedTeacherCost)</dd>
-                    <dt>Resultado operativo registrado</dt><dd>@Money(total.RecordedOperatingResult)</dd>
+                    <dt>Resultado operativo registrado</dt><dd class="@Sign(total.RecordedOperatingResult)">@Money(total.RecordedOperatingResult)</dd>
                 </dl>
             </div>
             <div>
-                <p><strong>Caja del periodo</strong></p>
+                <h4>Caja del periodo</h4>
                 <dl>
                     <dt>Cobros de alumnos</dt><dd>@Money(total.Receipts)</dd>
                     <dt>Pagos de gastos</dt><dd>@Money(total.GeneralPayments)</dd>
                     <dt>Pagos al profesorado</dt><dd>@Money(total.TeacherPayments)</dd>
                     <dt>Devoluciones externas</dt><dd>@Money(total.ExternalRefunds)</dd>
-                    <dt>Flujo neto</dt><dd>@Money(total.CashFlow)</dd>
+                    <dt>Flujo neto</dt><dd class="@Sign(total.CashFlow)">@Money(total.CashFlow)</dd>
                 </dl>
             </div>
-        </div>
-        <p><strong>Saldos pendientes de obligaciones del periodo</strong></p>
+        <div>
+        <h4>Saldos de obligaciones del periodo</h4>
         <dl>
             <dt>Cuotas de alumnos</dt><dd>@Money(total.Outstanding)</dd>
             <dt>Compensaciones pendientes</dt><dd>@Money(total.PendingCompensations)</dd>
             <dt>Gastos generales</dt><dd>@Money(row.UnpaidGeneralExpenses)</dd>
             <dt>Liquidaciones docentes</dt><dd>@Money(row.UnpaidTeacherSettlements)</dd>
         </dl>
+        </div>
+        </div>
     </section>
 }
 
@@ -45,5 +47,6 @@
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     [Parameter, EditorRequired] public FinancialClosingSnapshot Snapshot { get; set; } = default!;
 
+    private static string Sign(decimal value) => value < 0 ? "finance-warning" : value > 0 ? "finance-success" : "";
     private static string Money(decimal amount) => amount.ToString("N2", Spanish);
 }
