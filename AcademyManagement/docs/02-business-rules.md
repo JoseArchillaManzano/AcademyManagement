@@ -108,7 +108,7 @@ Ingresos previstos = cuotas netas emitidas (distinguir borradores). Cobros de pe
 
 | ID | Estado | Regla |
 |---|---|---|
-| FIN-01 | C | Solo el propietario puede cerrar un mes local finalizado y reabrirlo. El cierre y la reapertura se confirman de forma explícita con motivo obligatorio y auditoría. Cada cierre posterior crea una nueva versión. |
+| FIN-01 | C | Solo el propietario puede cerrar un mes local finalizado y reabrirlo. El cierre y la reapertura se confirman de forma explícita y se auditan. El cierre y los cierres posteriores admiten observaciones opcionales (máximo 500 caracteres); la reapertura exige motivo. Cada cierre posterior crea una nueva versión. |
 | FIN-02 | C | Bloquean el cierre las sesiones programadas sin materializar, las cuotas por emitir y los cargos complementarios pendientes, las tarifas o decisiones de remuneración sin resolver, las liquidaciones por aprobar, las sesiones que difieren de una línea aprobada y las ocurrencias de gastos recurrentes sin generar. Se comprueban las obligaciones esperadas aunque aún carezcan de borrador. |
 | FIN-03 | C | La deuda y los pagos pendientes a profesores y proveedores son informativos, igual que las asistencias sin registrar y las recuperaciones pendientes. |
 | FIN-04 | C | Cada versión conserva el devengo, la caja y los saldos pendientes de las obligaciones del mes tal como constan al cerrar, agrupados por moneda. La consulta muestra también los saldos vivos, que incluyen los pagos posteriores. |

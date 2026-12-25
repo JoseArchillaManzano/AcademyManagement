@@ -101,7 +101,7 @@ Los gráficos conservan el signo y muestran hasta los últimos 12 meses seleccio
 
 ## Cierre mensual
 
-El propietario abre «Cierre mensual» desde el menú económico. La vista propone el último mes finalizado y separa las incidencias bloqueantes, con enlaces a los módulos operativos, de los avisos informativos y saldos vivos. El historial lleva a los valores conservados en cada versión. Cerrar y reabrir requieren introducir el motivo y confirmar la acción.
+El propietario abre «Cierre mensual» desde el menú económico. La vista propone el último mes finalizado y separa las incidencias bloqueantes, con enlaces a los módulos operativos, de los avisos informativos y saldos vivos. El historial lleva a los valores conservados en cada versión. Cerrar exige confirmación explícita, con observaciones opcionales; reabrir requiere motivo y confirmación.
 
 ## Interacciones generales
 Consultar las [convenciones de interacción](design-system/04-interaccion.md) y la [guía responsive y de accesibilidad](design-system/05-responsive-y-accesibilidad.md). Los prototipos ilustran recorridos con datos ficticios.

@@ -50,7 +50,7 @@
                 </div>
             <RecordsTable @key="view.Month" TItem="IssuedMonthlyCharge" Label="Cuotas emitidas" Columns="@ChargeColumns"
                           Items="@Filtered(view)" IsExpanded="@(r => expandedIssued == r.Id)" ResetExpansion="() => expandedIssued = null" ResetPageToken="@status" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
-                          AllowClearSearch="true" IgnoreSearchDiacritics="true"  EmptyText="Ninguna cuota coincide con el filtro.">
+                          AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="Ninguna cuota coincide con el filtro.">
                 <FilterContent>
                 <label class="balance-filter">Estado de cobro
                     <select @bind="status">
@@ -138,7 +138,7 @@
             <RecordsTable TItem="PreparationRow" @key="view.Month" Label="Preparación por alumno"
                 Items="@(rows.Where(x => preparationFilter == "" || x.State == preparationFilter).ToList())"
                 ResetPageToken="@preparationFilter" Columns="@CalculationColumns" IsExpanded="@(r => expandedPreparation == r.Id)" ResetExpansion="() => expandedPreparation = null"
-                SearchLabel="Buscar por alumno" SearchText="@(x => x.Student)" IgnoreSearchDiacritics="true" AllowClearSearch="true"
+                SearchLabel="Buscar por alumno" SearchText="@(x => x.Student)" IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
                 EmptyText="@(rows.Count == 0 ? "Sin cuotas. Prepara el mes para actualizar las clases." : "Sin resultados para este estado.")">
                 <FilterContent>
                     <label>Estado de la cuota
@@ -215,28 +215,31 @@
                         var ready = view.Drafts.Where(draft => draft.Ready).ToArray();
                         <p>@ready.Length @(ready.Length == 1 ? "borrador listo" : "borradores listos") de @view.Month.ToString("MMMM yyyy", Spanish) · @Money(ready.Sum(draft => draft.Total!.Value)) @unit</p>
                         <p>Vencimiento común: @(dueDate is { } reviewedDue ? Date(reviewedDue) : ""). Se emitirán los borradores que sigan coincidiendo con el cálculo vigente.</p>
-                        <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
                     }
-                    else
-                    {
-                        <button class="primary-action" @onclick="PrepareIssue">Revisar emisión</button>
-                    }
-                    <button @onclick="CloseIssue">Cancelar emisión</button>
+                    <div class="form-actions">
+                        @if (confirmIssue)
+                        {
+                            <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
+                        }
+                        else
+                        {
+                            <button class="primary-action" @onclick="PrepareIssue">Revisar emisión</button>
+                        }
+                        <button class="quiet-action" @onclick="CloseIssue">Cancelar emisión</button>
+                    </div>
                 </fieldset>
             </DialogContent>
         </MudDialog>
 }
 else if (!busy)
 {
-    <form class="billing-period" action="@BillingPath" method="get">
-        <input aria-label="Mes de cuotas" name="month" type="month" placeholder="AAAA-MM" pattern="[0-9]{4}-[0-9]{2}" required
-               value="@(date?.ToString("yyyy-MM"))" />
-        <button type="submit">Consultar mes</button>
+    <div class="finance-actions">
+        <a class="action-link" href="@BillingPath" data-enhance-nav="false">Consultar mes actual</a>
         @if (date.HasValue)
         {
             <button type="button" @onclick="Load">Reintentar</button>
         }
-    </form>
+    </div>
 }
 
 </div>

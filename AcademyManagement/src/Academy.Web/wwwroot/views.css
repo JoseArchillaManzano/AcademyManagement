@@ -358,3 +358,19 @@ button.danger-action:hover:not(:disabled), button.quiet-action:hover:not(:disabl
     .expense-dialog .form-actions button { width:auto; }
     .expense-dialog fieldset > label { flex-basis:100%; }
 }
+
+/* Entrega 09: mismos controles y jerarquía en los flujos económicos. */
+.finance-period .statistics-month-picker, .annual-period .statistics-month-picker { flex:0 1 16rem; min-width:min(100%,14rem); }
+.finance-period { align-items:flex-end; }
+.academy-content fieldset > .form-actions { flex:1 0 100%; }
+.settlement-adjustment { flex:1 0 100%; min-width:0; border:1px solid var(--mud-palette-divider); border-radius:8px; padding:14px; }
+.settlement-adjustment-values { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:12px; align-items:start; }
+.settlement-adjustment-values label { margin:0; }
+.settlement-adjustment-values input { width:100%; min-width:0; }
+.settlement-adjustment-values strong { display:block; font-size:1.15rem; font-variant-numeric:tabular-nums; margin-top:5px; }
+.settlement-adjustment p { color:var(--mud-palette-text-secondary); margin-top:10px; }
+@media (max-width:700px) {
+  .finance-period, .annual-period { width:100%; }
+  .finance-period .statistics-month-picker, .annual-period .statistics-month-picker { flex:1 1 12rem; min-width:0; }
+  .finance-period > .primary-action, .annual-period > .primary-action { flex:1 1 auto; }
+}

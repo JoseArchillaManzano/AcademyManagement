@@ -68,7 +68,7 @@
         <RecordsTable @key="month.Month" TItem="TeacherSettlementSummary" Label="Liquidaciones del mes" Columns="@Columns"
             Items="@(month.Rows.Where(x => filter == "" || State(x, ended) == filter).OrderByDescending(NeedsReview).ToList())"
             SearchText="@(x => x.Teacher)" SearchLabel="Buscar profesor" IgnoreSearchDiacritics="true" AllowClearSearch="true"
-            ResetPageToken="@filter" EmptyText="No hay profesores que coincidan con los filtros.">
+            ResetPageToken="@filter" ShowPaginationOptions="true" EmptyText="No hay profesores que coincidan con los filtros.">
             <FilterContent>
                 <label>Estado de la liquidación
                     <select @bind="filter">

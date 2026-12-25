@@ -20,7 +20,7 @@ La demo consultada el 22/12/2026 contiene periodos históricos cerrados, octubre
 
 ## B. Cierre y reapertura (solo copia de demo)
 
-1. Seleccionar un mes finalizado, abierto y sin bloqueos (octubre de 2026 si conserva la referencia). Anotar devengo, caja y saldos. Abrir Cerrar periodo: la confirmación identifica mes, motivo y consecuencias. Intentar confirmar sin motivo: se rechaza. Cancelar: no cambia el estado ni crea historial; el foco vuelve al botón.
+1. Seleccionar un mes finalizado, abierto y sin bloqueos (octubre de 2026 si conserva la referencia). Anotar devengo, caja y saldos. Abrir Cerrar periodo: la confirmación identifica mes, motivo y consecuencias. Desde la entrega 09, las observaciones son opcionales al cerrar (el motivo sigue siendo obligatorio al reabrir). Cancelar: no cambia el estado ni crea historial; el foco vuelve al botón.
 2. Volver a abrir, introducir «Cierre de prueba 08» y confirmar. Debe quedar cerrado y generar una única versión nueva. Expandirla, contrastar todos los importes con los anotados. Actualizar revisión: no crea eventos.
 3. Intentar crear un gasto de prueba atribuido al mes cerrado, sin pago. Debe rechazarse, sin introducir una obligación. No modificar una cuota emitida ni un pago real.
 4. Si existe un gasto pendiente de ese mes, registrar su pago con fecha efectiva del mes actual abierto. Debe disminuir el saldo vivo del mes cerrado, mantenerse su devengo y su fotografía y aparecer en Caja del mes efectivo. No es requisito que la demo tenga un gasto pendiente: si no existe, omitir el paso e indicar la limitación.
@@ -42,7 +42,7 @@ Al acabar, volver a conectar F5 a la demo original. No eliminar filas con SQL.
 
 ## D. Comprobaciones automatizadas y límites
 
-Nivel B para los cambios de consulta y confirmación de interfaz. No se modifican dominio, persistencia, permisos, métodos de cierre, idempotencia, reglas de cálculo, jobs ni migraciones. Se adaptan las secciones de cierre y gastos de AccessFlowTests, incluido caso Firefox de febrero bisiesto y rechazo de intervalo invertido; se añade rechazo de motivo vacío y cancelación del cierre.
+Nivel B para los cambios de consulta y confirmación de interfaz. No se modifican dominio, persistencia, permisos, métodos de cierre, idempotencia, reglas de cálculo, jobs ni migraciones. Se adaptan las secciones de cierre y gastos de AccessFlowTests, incluido caso Firefox de febrero bisiesto y rechazo de intervalo invertido; se añade rechazo de motivo vacío y cancelación del cierre (criterio histórico 08, sustituido por la entrega 09; véase su guía).
 
 Compilar Release en la máquina local. Ejecutar las pruebas específicas disponibles y, al cerrar el bloque económico, regresión completa según AGENTS.md; en particular FinancialPeriodTests (cierre, permisos, históricos, idempotencia, concurrencia) y el recorrido de navegador AccessFlowTests. No dar por ejecutada una prueba únicamente por aparecer en esta guía. El entorno de preparación del parche no dispone del SDK .NET ni de navegador de pruebas conectado a la aplicación.
 

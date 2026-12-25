@@ -7,24 +7,19 @@
 @using System.Security.Claims
 @using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
+@inject NavigationManager Navigation
 
 <PageTitle>Control anual de cobros</PageTitle>
 <div class="finance-view annual-book">
     <ViewHeading Title="Control anual de cobros" BackHref="@($"/academy/{AcademyId}/billing/preview")" BackText="Volver a cuotas">
         @if (view is not null)
         {
-            <form class="annual-period" method="get" action="@AnnualPath">
-                <input type="hidden" name="studentFilter" value="@filter" />
-                <input type="hidden" name="debtFilter" value="@debt" />
+            <div class="annual-period" role="group" aria-label="Periodo anual">
                 <button type="button" aria-label="Doce meses antes" disabled="@(busy || months[0].Year <= 1)" @onclick="() => Shift(-1)">‹</button>
-                <label>Mes inicial
-                    <input type="month" name="start" max="9998-12" placeholder="AAAA-MM" pattern="[0-9]{4}-(0[1-9]|1[0-2])"
-                           aria-label="Fecha del mes inicial" required disabled="@busy" value="@monthInput"
-                           @attributes="fieldErrors.Attributes(nameof(start))" />
-                </label>
+                <StatisticsMonthPicker Label="Fecha del mes inicial" Max="@Maximum" Disabled="busy" @bind-Value="monthSelection" />
                 <button type="button" aria-label="Doce meses después" disabled="@(busy || months[0].Year >= 9998)" @onclick="() => Shift(1)">›</button>
-                <button type="submit" disabled="@busy">Mostrar 12 meses</button>
-            </form>
+                <button type="button" class="primary-action" disabled="@busy" @onclick="Apply">Mostrar 12 meses</button>
+            </div>
         }
     </ViewHeading>
     <FieldError Errors="fieldErrors" Field="@nameof(start)" />
@@ -114,7 +109,10 @@
     private readonly FieldErrors fieldErrors = new();
     private AnnualBillingView? view;
     private DateOnly? start;
-    private string monthInput = "", debt = "all";
+    private DateOnly monthSelection;
+    private string debt = "all";
+    private DateOnly Maximum => new(Math.Min(9998, Math.Max(currentMonth.Year, monthSelection.Year) + 10), 12, 1);
+    private void Apply() => Navigation.NavigateTo($"{AnnualPath}?start={monthSelection:yyyy-MM}&studentFilter={filter}&debtFilter={debt}", forceLoad: true);
     [SupplyParameterFromQuery] public string? DebtFilter { get; set; }
     private Dictionary<Guid, decimal> balances = [];
     private HashSet<Guid> overdueStudents = [];
@@ -177,7 +175,7 @@
         {
             var result = await Store.AnnualBillingAsync(actor, AcademyId, start, default);
             start = result.Start;
-            monthInput = result.Start.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            monthSelection = result.Start;
             balances = result.Charges.GroupBy(x => x.StudentId)
                 .ToDictionary(g => g.Key, g => g.Sum(x => Math.Max(0m, x.Balance)));
             billed = balances.Keys.ToHashSet();

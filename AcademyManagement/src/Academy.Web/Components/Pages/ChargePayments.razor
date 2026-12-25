@@ -65,7 +65,7 @@
                     </div>
                     <button class="primary-action" @onclick="Prepare">Revisar cobro</button>
                 }
-                <button disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button>
+                <button class="quiet-action" disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button>
             </fieldset>
         </DialogContent>
     </MudDialog>
@@ -87,7 +87,7 @@
                 }
                 else if (canReverse)
                 {
-                    <button disabled="@busy" @onclick="() => BeginReversal(item.Id)">Anular cobro</button>
+                    <button class="danger-action" disabled="@busy" @onclick="() => BeginReversal(item.Id)">Anular cobro</button>
                 }
             </td>
         </Row>
@@ -109,8 +109,8 @@
                                 </label>
                                 <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
                             </div>
-                            <button class="primary-action" @onclick="ConfirmReversal">Confirmar anulación</button>
-                            <button @onclick="ClearReversal">Cancelar</button>
+                            <button class="danger-confirm" @onclick="ConfirmReversal">Confirmar anulación</button>
+                            <button class="quiet-action" @onclick="ClearReversal">Cancelar</button>
                         </fieldset>
             }
         </DialogContent>

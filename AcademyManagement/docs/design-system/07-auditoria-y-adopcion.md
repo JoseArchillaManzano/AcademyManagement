@@ -58,3 +58,7 @@ Revisión de código del 13 de diciembre de 2026. Cubre 43 declaraciones de ruta
 Cada incremento comienza con un recorrido concreto y termina con el [checklist](06-checklist.md) y pruebas Release cuando cambie la aplicación. Mantener la ficha detallada del grupo aplazada. Adoptar paginación en servidor cuando la carga del listado lo justifique y validar que el conjunto filtrado coincide con el total.
 
 El [recorrido conjunto de Alumnos y Matrículas](08-recorrido-alumnos-matriculas.md) detalla las entregas. Cada una espera validación del propietario antes de iniciar la siguiente.
+
+## Entrega 09 — coherencia económica
+
+Adopción transversal acotada a los módulos económicos: selector común de mes y año en Cuotas, Pagos a profesores y Control anual, paginación ajustable en sus listas y desglose docente, jerarquía de confirmación/cancelación y explicación del ajuste económico. El cierre ordinario admite observaciones opcionales; la reapertura conserva el motivo obligatorio. Validación y regresión pendientes: [guía de aceptación 09](../18-coherencia-economica-aceptacion.md). No implica una reescritura de las vistas académicas ni de todos los diálogos.
