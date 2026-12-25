@@ -6,6 +6,7 @@
 @using Microsoft.EntityFrameworkCore
 @using System.Globalization
 @using System.Security.Claims
+@using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
 <PageTitle>Cargos por altas posteriores</PageTitle>
@@ -16,7 +17,7 @@
 @if (overview is { } view)
 {
     <h2>@view.Student · @view.Month.ToString("MMMM yyyy", Spanish)</h2>
-    <p>Vencimiento de la cuota @view.DueOn.ToString("dd/MM/yyyy")</p>
+    <p>Vencimiento de la cuota @Date(view.DueOn)</p>
     @if (view.Lines.Count == 0)
     {
         <p>No hay sesiones adicionales pendientes.</p>
@@ -26,7 +27,7 @@
         <ul>
             @foreach (var line in view.Lines)
             {
-                <li>@line.Date.ToString("dd/MM/yyyy") · @line.Group · @line.Minutes min · @(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "Requiere revisar tarifa o duración")</li>
+                <li>@Date(line.Date) · @line.Group · @line.Minutes min · @(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "Requiere revisar tarifa o duración")</li>
             }
         </ul>
         @if (view.Total is decimal total)
@@ -96,5 +97,4 @@
         finally { busy = false; }
     }
 
-    private static string Money(decimal amount) => amount.ToString("0.00", Spanish);
 }

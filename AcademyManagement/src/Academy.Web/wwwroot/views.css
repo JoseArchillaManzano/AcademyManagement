@@ -68,6 +68,10 @@
 .form-pair { grid-template-columns: repeat(2,minmax(0,1fr)); align-items: start; }
 .catalog-grid { grid-template-columns: repeat(auto-fit,minmax(min(290px,100%),1fr)); align-items: start; }
 .catalog-grid fieldset { background: #f7f9fc; margin-bottom: 0; }
+.catalog-editor { max-inline-size: 42rem; }
+.catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.catalog-action { display: inline-flex; align-items: center; min-height: 2.5rem; padding: 0 .75rem; border: 1px solid var(--border, #dce4ef); border-radius: 7px; background: #fff; }
+.catalog-action:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .week-board { display: grid; grid-template-columns: repeat(7,minmax(150px,1fr)); overflow-x: auto; gap: 8px; margin: 16px 0; }
 .week-board .week-day { margin: 0; padding: 12px; }
 .week-day h2 { font-size: 14px; text-transform: capitalize; }
@@ -167,6 +171,10 @@ main input:user-invalid, main select:user-invalid, main textarea:user-invalid {
 }
 
 .teacher-attendance-link { display: inline-flex; align-items: center; min-height: 36px; font-weight: 650; }
+.attendance-tools, .attendance-save { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-block: 1rem; }
+.attendance-tools > label { flex: 1 1 14rem; min-width: 0; }
+.attendance-save { align-items: center; justify-content: flex-end; padding-block: .75rem; border-top: 1px solid var(--mud-palette-divider); }
+.attendance-save > span { margin-inline-end: auto; }
 .attendance-row { padding: 14px 0; border-top: 1px solid var(--mud-palette-divider); margin-top: 12px; }
 .attendance-row h3 { margin-top: 0; }
 .attendance-choices { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -180,4 +188,173 @@ main input:user-invalid, main select:user-invalid, main textarea:user-invalid {
 @media (max-width: 700px) {
     .attendance-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .attendance-option, .teacher-attendance-link { min-height: 44px; }
+}
+
+/* Controles comunes de periodos y listados económicos. */
+.finance-view { min-width:0; }
+.finance-view .view-heading { margin-bottom:12px; }
+.finance-period, .finance-actions, .finance-banner, .finance-view .records-filters {
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;
+}
+.finance-period { max-width:100%; margin:0; }
+.academy-content .finance-period input[name="month"] { width:12rem; max-width:100%; min-width:0; margin:0; }
+.finance-period button { min-width:40px; }
+.finance-banner { justify-content:space-between; background:var(--mud-palette-surface); border:1px solid var(--mud-palette-divider); border-radius:12px; padding:14px 16px; }
+.finance-banner > div { flex:1 1 19rem; }
+.finance-banner p, .finance-actions p { margin:0; }
+.finance-actions { margin-block:12px; }
+.finance-view .metric-strip { gap:12px; margin:10px 0 14px; }
+.finance-view .metric-card.mud-paper { padding:13px 16px; }
+.finance-view .records-filters { padding:12px 16px; align-items:flex-end; gap:12px; }
+.finance-view .records-filters label { flex:1 1 14rem; min-width:0; max-width:19rem; margin:0; padding:0; }
+.finance-view .records-filters .table-search { flex-basis:19rem; max-width:26rem; }
+.finance-view .records-filters input, .finance-view .records-filters select { width:100%; min-width:0; max-width:none; }
+.finance-view .records-filters .records-clear-search { margin:0; order:3; }
+.finance-view .records-table td { padding:9px 12px; }
+.finance-view .records-table small { display:block; }
+.finance-amount { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.finance-view .charge-totals .metric-card:nth-child(2) strong,
+.finance-view .preparation-totals .metric-card:nth-child(2) strong, .finance-success { color:#146541; }
+.finance-view .charge-totals .metric-card:nth-child(3) strong { color:#2055a5; }
+.finance-view .charge-totals .metric-card:nth-child(4) strong,
+.finance-view .preparation-totals .metric-card:nth-child(3) strong, .finance-warning { color:#914600; }
+@media(max-width:600px) {
+    .finance-view .records-filters label, .finance-view .records-filters .table-search { flex-basis:100%; max-width:none; }
+    .finance-period { gap:5px; }
+    .academy-content .finance-period input[name="month"] { width: min(11rem, calc(100% - 96px)); }
+    .finance-view .metric-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .finance-view .metric-card.mud-paper { padding:10px; overflow-wrap:anywhere; }
+    .finance-view .metric-card strong { font-size:1.15rem; }
+}
+
+.expense-tabs, .expense-bar, .expense-bar > div {
+    display:flex; flex-wrap:wrap; align-items:center; gap:10px;
+}
+.expense-tabs { padding-bottom:10px; margin-bottom:16px; border-bottom:1px solid var(--mud-palette-divider); }
+.expense-tabs a {
+    background:white; padding:8px 12px; border:1px solid var(--mud-palette-divider);
+    border-radius:7px; color:var(--mud-palette-text-primary);
+}
+.expense-tabs a[aria-current="page"] { color:#174f92; background:#eaf2fc; border-color:#92b4df; font-weight:700; }
+.expense-bar { justify-content:space-between; margin:12px 0; }
+.expense-bar p { flex:1 1 24rem; margin:0; }
+.expense-view .records-table td:last-child button { margin:2px; white-space:nowrap; }
+.expense-view .finance-amount { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.expense-view .records-table details { min-width:10rem; max-width:22rem; overflow-wrap:anywhere; }
+.expense-dialog { overflow-wrap:anywhere; }
+.expense-dialog fieldset { min-width:0; padding:0; margin:0; border:0; }
+.expense-dialog label { display:grid; grid-template-columns:minmax(0,1fr); gap:5px; margin:12px 0; font-weight:600; }
+.expense-dialog label:has(input[type=checkbox]) { display:flex; align-items:center; }
+.expense-dialog input:not([type=checkbox]), .expense-dialog select, .expense-dialog textarea {
+    color:inherit; font:inherit; background:white; width:100%; min-width:0;
+    padding:10px; border:1px solid #cdd7e3; border-radius:7px;
+}
+.expense-dialog button { margin:6px 6px 6px 0; }
+.expense-dialog .primary-action { color:white; background:var(--mud-palette-primary); border-radius:7px; padding:9px 14px; font-weight:650; }
+.expense-dialog summary { cursor:pointer; font-weight:600; }
+.expense-dialog li { margin:12px 0; }
+@media (max-width:600px) {
+    .expense-tabs { gap:5px; }
+    .expense-tabs a { padding:7px; }
+    .expense-dialog fieldset button { width:100%; margin-right:0; }
+}
+
+/* Gastos 07: distinguir filtros de consulta, estado actual e historial de pagos. */
+.expense-view .expense-period-title { margin:0; font-size:1.15rem; }
+.expense-view .expense-query-filters { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; padding:12px 16px; margin:12px 0; }
+.expense-query-filters label { flex:1 1 14rem; max-width:22rem; min-width:0; margin:0; }
+.expense-query-filters select { width:100%; max-width:none; }
+.expense-view .expense-note { color:var(--mud-palette-text-secondary); font-size:.88rem; line-height:1.5; }
+.expense-view .expense-list-title { margin:16px 0 8px; }
+.expense-view .expense-concept { min-width:11rem; overflow-wrap:normal; }
+.expense-view .records-table .expense-mobile-meta { display:none; }
+.expense-view .records-table .expense-period-payments { min-width:11rem; vertical-align:top; }
+.expense-period-payments > div + div { border-top:1px solid var(--mud-palette-divider); margin-top:8px; padding-top:8px; }
+.expense-void-amount { color:var(--mud-palette-text-secondary); text-decoration:line-through; }
+.academy-content .expense-void-chip, .expense-dialog .expense-void-chip { color:#9d3535; background:#fce8e9; }
+.academy-content .expense-inactive-chip { color:#526174; background:#edf0f4; }
+.expense-dialog .status-chip { display:inline-block; border-radius:20px; padding:3px 9px; font-size:.8rem; font-weight:600; }
+.expense-dialog .charge-settled { background:#e6f4eb; color:#146541; }
+.expense-detail-summary { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px 12px; margin:0 0 16px; }
+.expense-detail-summary dt { color:var(--mud-palette-text-secondary); }
+.expense-detail-summary dd { margin:0; font-weight:600; }
+.expense-payment-entry { border:1px solid var(--mud-palette-divider); border-radius:8px; padding:10px 12px; margin:8px 0; }
+.expense-payment-entry > span:not(.status-chip) { display:block; margin:3px 0; }
+.expense-payment-entry p { margin:6px 0 0; }
+.expense-rule-expand { display:inline-flex; align-items:baseline; gap:.4rem; border:0; background:transparent; color:#194d96; padding:4px 0; font-weight:650; text-align:left; }
+.expense-rule-expand::before { content:"▸"; }
+.expense-rule-expand[aria-expanded=true]::before { content:"▾"; }
+.expense-rule-history { padding:8px; }
+.expense-rule-history > div { margin-top:6px; }
+.expense-generation p { margin-top:4px; }
+.expense-view .records-table td, .expense-view .records-table th { overflow-wrap:normal; word-break:normal; }
+@media (max-width:700px) {
+    .expense-view .expense-query-filters label { flex-basis:100%; max-width:none; }
+    .expense-view .expense-movements .records-table .expense-mobile-meta { display:block; }
+    .expense-movements .records-table tr:not(.records-expanded-row) > :nth-child(2),
+    .expense-movements .records-table tr:not(.records-expanded-row) > :nth-child(3) { display:none; }
+    .expense-movements .records-table td { min-width:0; }
+    .expense-movements .records-table .expense-concept { min-width:8rem; }
+    .expense-movements .records-table td:last-child button { display:block; margin:3px 0; white-space:normal; }
+    .expense-view .expense-bar > .primary-action { width:100%; }
+    .expense-view .expense-tabs a { flex:1 1 auto; text-align:center; }
+    .expense-view .expense-generation > button { width:100%; }
+    .expense-view .metric-strip { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+    .expense-view .metric-card.mud-paper { min-width:0; padding:10px; overflow-wrap:normal; }
+    .expense-view .metric-card strong { font-size:clamp(.95rem,4vw,1.15rem); }
+}
+@media (max-width:700px) {
+    .expense-view .expense-rules .records-table .expense-mobile-meta { display:block; }
+    .expense-rules .records-table tr:not(.records-expanded-row) > :nth-child(2),
+    .expense-rules .records-table tr:not(.records-expanded-row) > :nth-child(3) { display:none; }
+    .expense-rules .records-table td { min-width:0; }
+    .expense-rules .records-table td:first-child { min-width:8rem; }
+    .expense-rules .records-table td:last-child button { display:block; margin:3px 0; white-space:normal; }
+}
+
+/* Entrega 08: jerarquía de acciones y selectores de periodo compartidos. */
+button.danger-action, button.danger-confirm, button.quiet-action {
+    font:inherit; border:1px solid transparent; border-radius:7px; padding:9px 14px; cursor:pointer;
+}
+button.danger-action { background:white; color:var(--mud-palette-error); border-color:var(--mud-palette-error); }
+button.danger-confirm { background:var(--mud-palette-error); color:white; font-weight:650; }
+button.quiet-action { color:var(--mud-palette-text-secondary); background:transparent; }
+button.danger-action:hover:not(:disabled), button.quiet-action:hover:not(:disabled) { background:#f4f6fa; }
+:is(button.danger-action,button.danger-confirm,button.quiet-action):focus-visible {
+    outline:2px solid var(--mud-palette-primary); outline-offset:2px;
+}
+.form-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+.expense-dialog fieldset { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.expense-dialog fieldset > label { flex:1 1 210px; min-width:0; margin:0; }
+.expense-dialog fieldset .form-actions { flex:1 0 100%; }
+.expense-dialog .form-actions button { margin:0; }
+.expense-dialog fieldset > p { flex-basis:100%; }
+.expense-dialog label:has(textarea) { flex-basis:100%; }
+.finance-range-picker { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; margin:0 0 16px; }
+.finance-range-picker > label { flex:1 1 12rem; max-width:20rem; min-width:0; }
+.finance-range-picker input { width:100%; min-width:0; }
+.finance-range-shortcuts { display:flex; flex-wrap:wrap; gap:8px; }
+.closing-context { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin:16px 0; }
+.closing-context h2, .closing-view .dashboard-section h2 { margin:0; font-size:1.15rem; }
+.closing-decision { margin:12px 0; }
+.closing-confirmation { border-top:1px solid var(--mud-palette-divider); padding-top:12px; margin-top:12px; max-width:50rem; }
+.closing-note { color:var(--mud-palette-text-secondary); }
+.closing-view .closing-issues li { display:flex; gap:10px; align-items:baseline; }
+.closing-view .closing-issues li a { min-width:0; overflow-wrap:anywhere; }
+.closing-amount-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:16px; }
+.closing-amount-grid h4 { margin:0; }
+.closing-amount-grid > div { min-width:0; border-top:1px solid var(--mud-palette-divider); padding-top:12px; }
+.closing-amount-grid dd { white-space:nowrap; }
+.closing-view .closing-history dd { overflow-wrap:anywhere; }
+.closing-view .closing-history > details > dl { grid-template-columns:minmax(0,8rem) minmax(0,1fr); }
+@media (max-width:700px) {
+    .finance-range-picker > label { flex-basis:100%; max-width:none; }
+    .finance-range-picker > .primary-action { width:100%; }
+    .finance-range-shortcuts { width:100%; }
+    .finance-range-shortcuts button { flex:1 1 auto; }
+}
+@media (max-width:600px) {
+    .form-actions > button { flex:1 1 auto; }
+    .expense-dialog .form-actions button { width:auto; }
+    .expense-dialog fieldset > label { flex-basis:100%; }
 }

@@ -31,7 +31,7 @@ public sealed partial class AcademyStore
             if (settlement.Version != version) throw new DbUpdateConcurrencyException();
             var month = new DateOnly(settlement.Year, settlement.Month, 1);
             await RequireOpenFinancialPeriodAsync(db, month, token);
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             string? snapshot = null;
 
             if (revocationReason is null)
@@ -93,7 +93,7 @@ public sealed partial class AcademyStore
                 throw new TeacherSettlementException("El ajuste requiere un borrador calculado y un total resultante válido, mayor o igual a cero.");
             await RequireOpenFinancialPeriodAsync(db, new DateOnly(settlement.Year, settlement.Month, 1), token);
             var adjustment = new TeacherSettlementAdjustment { AcademyId = academy, SettlementId = id,
-                OperationId = operation, Amount = amount, Reason = reason, Actor = actor, OccurredAt = DateTimeOffset.UtcNow };
+                OperationId = operation, Amount = amount, Reason = reason, Actor = actor, OccurredAt = db.Clock.GetUtcNow() };
             db.Add(adjustment);
             settlement.Version = Guid.NewGuid();
             await AddGroupAuditAsync(db, actor, adjustment.Id, "settlement.adjusted", token);
@@ -150,7 +150,7 @@ public sealed partial class AcademyStore
             await RequireOpenFinancialPeriodAsync(db, payment.PaymentDate, token);
             payment.Status = PaymentStatus.Voided;
             db.Add(new TeacherPaymentReversal { AcademyId = academy, PaymentId = paymentId, OperationId = operation,
-                ReversedBy = actor, Reason = reason, ReversedAt = DateTimeOffset.UtcNow });
+                ReversedBy = actor, Reason = reason, ReversedAt = db.Clock.GetUtcNow() });
             settlement.Version = Guid.NewGuid();
             await AddGroupAuditAsync(db, actor, paymentId, "settlement.payment_voided", token);
             await db.SaveChangesAsync(token);

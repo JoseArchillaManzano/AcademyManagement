@@ -20,6 +20,26 @@ dotnet run -c Release --no-build --project src/Academy.Web -- migrate
 
 También puedes configurar ConnectionStrings:Academy en user-secrets para apuntar a una base PostgreSQL local dedicada. El comando migrate aplica las migraciones de directorio y negocio en orden. La aplicación web arranca sin modificar el esquema.
 
+### Base local con datos de demostración
+
+Para validar entregas manualmente con matrículas, sesiones y escenarios económicos, usa la [guía de la demostración completa](docs/14-demo-manual.md). Los pasos siguientes describen el script de demostración básica.
+
+En PostgreSQL local, crea una base vacía dedicada. En pgAdmin puedes ejecutar `CREATE DATABASE academy_demo;` desde la base `postgres`. Usa un rol con permisos para migrar esa base.
+
+Desde la raíz de la solución, ejecuta el script y facilita las dos contraseñas cuando se soliciten.
+
+```powershell
+.\scripts\Start-AcademyDemo.ps1
+# Si tu PostgreSQL escucha en otro puerto o usas otro rol:
+.\scripts\Start-AcademyDemo.ps1 -Port 55432 -DatabaseUser academy
+```
+
+El script compila, aplica las migraciones, prepara la academia `demo-local` y arranca la web en `http://localhost:5258`. Entra con `propietario@example.invalid` y la contraseña de propietario elegida. Puedes indicar otro correo con `-OwnerEmail` al preparar una base nueva. Repetir el script conserva los datos y la contraseña existentes. Usa `-PrepareOnly` si vas a lanzar la web desde Visual Studio.
+
+Para guardar la conexión de forma persistente en Visual Studio, usa **Administrar secretos de usuario** sobre `Academy.Web` y añade `ConnectionStrings:Academy` con tu host, puerto, base, usuario y contraseña. El script usa variables de proceso temporales. La carga sintética solo admite PostgreSQL local en Development y una base cuyo nombre termine en `_demo`.
+
+La demo incluye 80 alumnos, cuatro meses con cuotas pagadas, pendientes y vencidas, meses sin cuota, movimientos en Caja, tres profesores y doce gastos. En Control anual selecciona un mes inicial anterior si quieres ver los cuatro meses en un mismo periodo. Las liquidaciones, las compensaciones y la agenda quedan disponibles para probar sus flujos desde la aplicación.
+
 ## Primera academia y propietario
 
 En PowerShell, introduce la contraseña de la nueva cuenta de forma oculta. Reemplaza el correo de ejemplo por el del destinatario autorizado. Para nuevas academias se usa EUR y Europe/Madrid.
@@ -36,6 +56,12 @@ dotnet run -c Release --no-build --project src/Academy.Web --launch-profile http
 ```
 
 Abre la dirección HTTPS que muestra el host. Usa el correo y la contraseña del bootstrap y elige una academia. El propietario puede editar su nombre y asignar profesores. Repetir el bootstrap con la misma academia y propietario preserva la contraseña.
+
+## Sesiones de acceso
+
+La sesión dura ocho horas desde que se inicia. El botón «Salir» revoca ese inicio de sesión en las pestañas que lo comparten. Recuperar la contraseña invalida los inicios de sesión anteriores de la cuenta. Ambos cambios se aplican en la siguiente petición o acción de cada pestaña. Antes de actualizar, aplica las migraciones `AccountSignIns` y `OwnerMfaRecoveryAudit` con el comando habitual `migrate`, e inicia sesión de nuevo. Fuera de desarrollo, las cookies de acceso requieren HTTPS.
+
+En Development, el acceso usa correo y contraseña para facilitar las pruebas. Para probar también el autenticador en Development, activa `Authentication__RequireMfaInDevelopment=true` antes de arrancar la aplicación. En los demás entornos, el propietario debe configurar un autenticador y guardar sus códigos de recuperación. Si pierde ambos, un operador local autorizado puede iniciar el restablecimiento según el [procedimiento operativo de MFA](docs/13-owner-mfa-recovery.md).
 
 ## Activación y recuperación
 
@@ -65,7 +91,7 @@ dotnet user-secrets set 'SessionAutomation:Academies:0:OwnerEmail' 'propietario@
 dotnet user-secrets set 'SessionAutomation:Enabled' 'true' --project src/Academy.Web
 ```
 
-Reinicia la aplicación. Hangfire registra una ejecución diaria a las 02:00 UTC y pone una ejecución en cola al arrancar. PostgreSQL conserva la cola y el último mes local confirmado de cada academia. A partir de ese mes se recuperan las sesiones que puedan faltar y se prepara el horizonte habitual. Para cubrir meses anteriores a la primera ejecución, usa el comando de recuperación manual.
+Reinicia la aplicación. Hangfire registra una ejecución diaria a las 02:00 UTC y pone una ejecución en cola al arrancar. PostgreSQL conserva la cola y el último mes local confirmado de cada academia. A partir de ese mes se recuperan las sesiones que puedan faltar y se prepara el horizonte habitual. Para cubrir meses anteriores a la primera ejecución o revisar meses reabiertos, usa el mantenimiento manual. Hangfire también revisa al arrancar y cada minuto las tareas pendientes que se registran con cambios académicos. Agenda muestra el mes pendiente y las incidencias, incluso si la automatización está desactivada. [Reconciliación de Agenda](docs/adr/015-agenda-reconciliation.md)
 
 En el primer arranque habilitado, el proveedor crea o actualiza su esquema separado hangfire. La conexión debe tener los permisos necesarios para preparar ese esquema. Usa la misma configuración en las réplicas que compartan la base de datos. Para detener la automatización, establece SessionAutomation:Enabled en false y reinicia. Los cambios de lista se aplican al reiniciar un host con el servicio habilitado.
 

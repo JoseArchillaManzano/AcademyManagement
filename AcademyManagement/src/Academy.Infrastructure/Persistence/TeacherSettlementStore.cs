@@ -86,52 +86,59 @@ public sealed partial class AcademyStore
             await RequireOpenFinancialPeriodAsync(db, month, token);
             await SynchronizeSessionsCoreAsync(db, academy, month, false, actor, token);
             await SynchronizeSessionsCoreAsync(db, academy, month, true, actor, token);
-            var lines = await CalculateTeacherSettlementLinesAsync(db, month, token);
-            var settlements = await db.Set<TeacherSettlement>().Where(s => s.Year == month.Year && s.Month == month.Month)
-                .Include(s => s.Lines).ToDictionaryAsync(s => s.TeacherId, token);
-            var currency = await BillingCurrencyAsync(db, token);
-
-            foreach (var teacherId in lines.Keys.Union(settlements.Keys).Order())
-            {
-                var computed = lines.GetValueOrDefault(teacherId) ?? [];
-                if (!settlements.TryGetValue(teacherId, out var draft))
-                {
-                    draft = new TeacherSettlement { AcademyId = academy, TeacherId = teacherId, Year = month.Year,
-                        Month = month.Month, Currency = currency };
-                    db.Add(draft);
-                }
-                if (draft.ApprovedAt is not null) continue;
-                if (draft.Currency == currency && SettlementLineViews(draft).SequenceEqual(computed)) continue;
-
-                var existing = draft.Lines.ToDictionary(l => l.ClassSessionId);
-                var actualIds = computed.Select(l => l.SessionId).ToHashSet();
-                db.RemoveRange(existing.Values.Where(l => !actualIds.Contains(l.ClassSessionId)));
-                foreach (var line in computed)
-                {
-                    if (!existing.TryGetValue(line.SessionId, out var saved))
-                    {
-                        saved = new TeacherSettlementLine { AcademyId = academy, SettlementId = draft.Id,
-                            ClassSessionId = line.SessionId, GroupName = line.Group };
-                        db.Add(saved);
-                    }
-                    saved.ClassGroupId = line.GroupId;
-                    saved.TeachingServiceId = line.ServiceId;
-                    saved.GroupName = line.Group;
-                    saved.SessionDate = line.Date;
-                    saved.Minutes = line.Minutes;
-                    saved.Payable = line.Payable;
-                    saved.HourlyRate = line.Rate;
-                    saved.Amount = line.Amount;
-                    saved.Issue = line.Issue;
-                    saved.SessionStatus = line.SessionStatus;
-                }
-                draft.Currency = currency;
-                draft.Version = Guid.NewGuid();
-            }
-
-            if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(token);
-            return lines.Count;
+            return await RefreshTeacherSettlementDraftsAsync(db, academy, month, token);
         }, token);
+
+    private static async Task<int> RefreshTeacherSettlementDraftsAsync(BusinessDb db, Guid academy, DateOnly month,
+        CancellationToken token, Guid? affectedTeacher = null)
+    {
+        var lines = await CalculateTeacherSettlementLinesAsync(db, month, token);
+        var settlements = await db.Set<TeacherSettlement>().Where(s => s.Year == month.Year && s.Month == month.Month)
+            .Where(s => affectedTeacher == null || s.TeacherId == affectedTeacher)
+            .Include(s => s.Lines).ToDictionaryAsync(s => s.TeacherId, token);
+        var currency = await BillingCurrencyAsync(db, token);
+
+        foreach (var teacherId in (affectedTeacher.HasValue ? settlements.Keys.AsEnumerable() : lines.Keys.Union(settlements.Keys)).Order())
+        {
+            var computed = lines.GetValueOrDefault(teacherId) ?? [];
+            if (!settlements.TryGetValue(teacherId, out var draft))
+            {
+                draft = new TeacherSettlement { AcademyId = academy, TeacherId = teacherId, Year = month.Year,
+                    Month = month.Month, Currency = currency };
+                db.Add(draft);
+            }
+            if (draft.ApprovedAt is not null) continue;
+            if (draft.Currency == currency && SettlementLineViews(draft).SequenceEqual(computed)) continue;
+
+            var existing = draft.Lines.ToDictionary(l => l.ClassSessionId);
+            var actualIds = computed.Select(l => l.SessionId).ToHashSet();
+            db.RemoveRange(existing.Values.Where(l => !actualIds.Contains(l.ClassSessionId)));
+            foreach (var line in computed)
+            {
+                if (!existing.TryGetValue(line.SessionId, out var saved))
+                {
+                    saved = new TeacherSettlementLine { AcademyId = academy, SettlementId = draft.Id,
+                        ClassSessionId = line.SessionId, GroupName = line.Group };
+                    db.Add(saved);
+                }
+                saved.ClassGroupId = line.GroupId;
+                saved.TeachingServiceId = line.ServiceId;
+                saved.GroupName = line.Group;
+                saved.SessionDate = line.Date;
+                saved.Minutes = line.Minutes;
+                saved.Payable = line.Payable;
+                saved.HourlyRate = line.Rate;
+                saved.Amount = line.Amount;
+                saved.Issue = line.Issue;
+                saved.SessionStatus = line.SessionStatus;
+            }
+            draft.Currency = currency;
+            draft.Version = Guid.NewGuid();
+        }
+
+        if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(token);
+        return lines.Count;
+    }
 
     public Task<bool> DecideTeacherSessionPayAsync(string actor, Guid academy, Guid sessionId, bool? expected, bool payable,
         string reason, CancellationToken token) =>
@@ -151,7 +158,7 @@ public sealed partial class AcademyStore
             session.IsTeacherPayable = payable;
             var decision = new TeacherSessionPayDecision { AcademyId = academy, ClassSessionId = session.Id,
                 ClassGroupId = session.ClassGroupId, Payable = payable, Reason = reason, DecidedBy = actor,
-                DecidedAt = DateTimeOffset.UtcNow };
+                DecidedAt = db.Clock.GetUtcNow() };
             db.Add(decision);
             await AddGroupAuditAsync(db, actor, decision.Id, "settlement.session_pay_decided", token);
             await db.SaveChangesAsync(token);

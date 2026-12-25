@@ -1,0 +1,21 @@
+.planner-scroll { overflow: auto; max-height: 65vh; isolation: isolate; border: 1px solid var(--mud-palette-divider); border-radius: 12px; }
+.planner-grid { display: grid; grid-template-columns: 60px var(--planner-columns); min-width: var(--grid-width); }
+.planner-corner, .planner-head { position: sticky; top: 0; z-index: 3; min-height: 40px; padding: 8px; background: #f7f9fc; border-bottom: 1px solid var(--mud-palette-divider); border-right: 1px solid var(--mud-palette-divider); font-weight: 700; }
+.planner-corner, .planner-axis { left: 0; z-index: 4; }
+.planner-axis { position: sticky; background: #f7f9fc; border-right: 1px solid var(--mud-palette-divider); }
+.planner-time { position: absolute; inset-inline: 0; padding: 2px 6px; border-top: 1px solid #e8eef6; text-align: right; color: var(--mud-palette-text-secondary); font-size: .75rem; }
+.planner-day { border-right: 1px solid var(--mud-palette-divider); background: repeating-linear-gradient(to bottom, white 0, white 35px, #edf1f7 35px, #edf1f7 36px); }
+.planner-day, .planner-axis { height: var(--grid-height); }
+.planner-day { position: relative; }
+.planner-hour { position: absolute; inset-inline: 0; border-top: 1px solid #dfe7f3; pointer-events: none; }
+.planner-day > .planner-opening { position: absolute; inset-inline: 0; width: 100%; height: 36px; border: 0; border-radius: 0; padding: 0; background: transparent; }
+.planner-day > .planner-opening:hover { background: #245cb614; }
+.planner-day > .planner-slot { position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; min-height: 0; gap: 1px; overflow: hidden; padding: 3px 4px 3px 6px; border: 1px solid color-mix(in srgb, var(--slot-accent), white 65%); border-inline-start: 3px solid var(--slot-accent); border-radius: 7px; background: var(--slot-tint); color: #17243a; text-align: left; font-size: .73rem; line-height: 1.2; }
+.planner-slot strong, .planner-slot span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: none; }
+.planner-slot:focus-visible { outline: 2px solid var(--slot-accent); outline-offset: -2px; }
+.planner-day > .planner-slot.cancelled-slot { border-style:dashed; }
+.planner-slot:hover { filter: brightness(.96); }
+@media (max-width: 700px) {
+    .planner-grid { grid-template-columns: 60px var(--planner-columns); }
+    .planner-scroll { max-height: 60dvh; }
+}

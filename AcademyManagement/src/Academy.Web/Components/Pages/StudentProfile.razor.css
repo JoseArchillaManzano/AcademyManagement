@@ -1,0 +1,12 @@
+.student-profile-links ::deep .mud-button { text-transform: none; }
+.student-profile-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.student-profile-grid > section { margin: 16px 0 0; }
+.student-profile-dates { display: grid; grid-template-columns: auto 1fr; gap: .4rem 1rem; }
+.student-profile-dates dt { color: var(--mud-palette-text-secondary); }
+.student-profile-dates dd { margin: 0; }
+.student-profile-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+.student-profile-editor .student-profile-actions { flex-basis: 100%; margin-top: 0; }
+.student-notifications ::deep #mud-snackbar-container[role="status"]:not(:empty) { top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); margin: 0; padding: 0; border: 0; background: transparent; }
+@media (max-width: 800px) {
+    .student-profile-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

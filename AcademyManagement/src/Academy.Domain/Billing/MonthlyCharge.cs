@@ -20,6 +20,8 @@ public sealed class MonthlyCharge
     public List<ChargeLine> Lines { get; set; } = [];
     public List<ChargeAdjustment> Adjustments { get; set; } = [];
     public List<PaymentAllocation> Payments { get; set; } = [];
+    public List<CancellationCorrection> CancellationCorrections { get; } = [];
+    public List<CompensationApplication> Compensations { get; } = [];
 }
 
 public sealed class ChargeLine

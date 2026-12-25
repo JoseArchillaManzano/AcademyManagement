@@ -1,0 +1,17 @@
+.enrollment-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; align-items: start; max-width: 56rem; }
+.enrollment-fields > :is(p, .enrollment-slots, .enrollment-actions, .enrollment-review) { grid-column: 1 / -1; }
+.enrollment-fields input:not([type="checkbox"]), .enrollment-fields select { width: 100%; max-width: none; }
+.enrollment-fields ::deep input.mud-input-root { border: 0; background: transparent; padding: 8px 12px; }
+.enrollment-fields ::deep fieldset.mud-input-outlined-border { display: block; margin: 0; padding: 0; background: transparent; border-radius: 7px; }
+.enrollment-fields .enrollment-slots input[type="checkbox"], .enrollment-fields .enrollment-review input[type="checkbox"] { width: auto; flex: none; }
+.enrollment-context { display: grid; gap: .25rem; }
+.enrollment-context span { color: var(--mud-palette-text-secondary); }
+.enrollment-slots { margin: 0; display: grid; gap: .25rem; }
+.enrollment-slots label { margin: .25rem 0; }
+.enrollment-summary { max-width: 56rem; margin-bottom: .75rem; }
+.enrollment-summary p { margin: .25rem 0; }
+.enrollment-summary details { margin: .5rem 0; }
+.enrollment-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+@media (max-width: 700px) {
+    .enrollment-fields { grid-template-columns: minmax(0, 1fr); }
+}

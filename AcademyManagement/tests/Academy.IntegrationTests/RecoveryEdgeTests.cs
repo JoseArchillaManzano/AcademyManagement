@@ -183,6 +183,59 @@ public sealed class RecoveryEdgeTests
         Assert.Contains(right.Bookings, b => b.Id == booking && b.Status == RecoveryBookingStatus.Reserved);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SessionCancellationDistinguishesTheOriginFromTheDestination(bool cancelOrigin)
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        var session = cancelOrigin ? scenario.Origin : scenario.Target;
+        var impact = await scenario.Store.PreviewSessionCancellationAsync(scenario.Owner, scenario.Academy, session, default);
+
+        Assert.Equal(cancelOrigin ? 1 : 0, impact.AdvanceNotices);
+        Assert.Equal(cancelOrigin ? 0 : 1, impact.ReservedRecoveries);
+        Assert.Null(impact.Blocker);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            scenario.Store.CancelSessionAsync(scenario.OriginActor, scenario.Academy, impact, "Motivo", null, default));
+
+        Assert.True(await scenario.Store.CancelSessionAsync(scenario.Owner, scenario.Academy, impact, "Cierre puntual", null, default));
+        Assert.False(await scenario.Store.CancelSessionAsync(scenario.Owner, scenario.Academy, impact, "Duplicado", true, default));
+        var right = await scenario.ReadRightAsync(credit);
+        Assert.Equal(cancelOrigin, right.Revoked);
+        Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single(right.Bookings).Status);
+        Assert.True(await scenario.HasAuditAsync(booking,
+            cancelOrigin ? "recovery.cancelled_after_origin_correction" : "recovery.target_session_cancelled", scenario.Owner));
+        Assert.True(await scenario.HasAuditAsync(session, "session.cancelled", scenario.Owner));
+        if (!cancelOrigin)
+        {
+            Assert.True(right.Released);
+            var cancelled = Assert.Single((await scenario.Store.SessionsAsync(scenario.Owner, scenario.Academy,
+                scenario.TargetDay, default)).Sessions, s => s.Id == session);
+            Assert.True(await scenario.Store.RestoreCancelledSessionAsync(scenario.Owner, scenario.Academy, session,
+                cancelled.CancelledAt!.Value, "Restauración de prueba", default));
+            Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single((await scenario.ReadRightAsync(credit)).Bookings).Status);
+            Assert.Empty((await scenario.Store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, session, default)).Participants);
+        }
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    [Fact]
+    public async Task SessionCancellationRejectsStartedSessionsAndConsumedAdvanceNotices()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, _) = await scenario.ReserveAdvanceAsync();
+        var target = await scenario.Store.PreviewSessionCancellationAsync(scenario.Owner, scenario.Academy, scenario.Target, default);
+        await scenario.RecordRecoveryAsync(AttendanceStatus.Present);
+        var origin = await scenario.Store.PreviewSessionCancellationAsync(scenario.Owner, scenario.Academy, scenario.Origin, default);
+        Assert.Contains("recuperación", origin.Blocker);
+        await Assert.ThrowsAsync<SessionCancellationException>(() =>
+            scenario.Store.CancelSessionAsync(scenario.Owner, scenario.Academy, origin, "Motivo", null, default));
+        await Assert.ThrowsAsync<SessionCancellationException>(() =>
+            scenario.Store.CancelSessionAsync(scenario.Owner, scenario.Academy, target, "Motivo", null, default));
+        Assert.False((await scenario.ReadRightAsync(credit)).Revoked);
+    }
+
     private sealed class Scenario : IAsyncDisposable
     {
         private readonly PostgresFixture postgres = new();

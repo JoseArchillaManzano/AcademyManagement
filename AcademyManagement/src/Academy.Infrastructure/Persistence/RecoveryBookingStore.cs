@@ -30,7 +30,7 @@ public sealed partial class AcademyStore
             return rights.Select(x => new RecoveryRightView(x.Id, x.OriginSessionId, students[x.StudentId], x.Group,
                 TimeZoneInfo.ConvertTimeFromUtc(x.OriginStart, zone), x.Minutes, x.IsRevoked, x.AdvanceNotice,
                 x.ReleasedForRecovery, x.Bookings.Select(b => new RecoveryReservationView(b.Id, b.Group,
-                    TimeZoneInfo.ConvertTimeFromUtc(b.Start, zone), b.Status, b.Start > DateTime.UtcNow, b.DenialReason)).ToList())).ToList();
+                    TimeZoneInfo.ConvertTimeFromUtc(b.Start, zone), b.Status, b.Start > db.Clock.GetUtcNow().UtcDateTime, b.DenialReason)).ToList())).ToList();
         }, token);
 
     public Task<List<RecoveryOption>> RecoveryOptionsAsync(string actor, Guid academy, Guid creditId, Guid? replacing,
@@ -39,7 +39,7 @@ public sealed partial class AcademyStore
         {
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
             var credit = await GetScopedCredit(db, scope, creditId, token);
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             await CheckRecoveryRight(db, credit, replacing, now, token);
             var zone = await SessionTimeZoneAsync(db, token);
             var sessions = await db.Set<ClassSession>().Include(s => s.Group).Include(s => s.Teacher)
@@ -71,7 +71,7 @@ public sealed partial class AcademyStore
                 throw new DbUpdateConcurrencyException();
             }
 
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             var old = await CheckRecoveryRight(db, credit, replacing, now.UtcDateTime, token);
             var target = await db.Set<ClassSession>().Include(x => x.Group).SingleOrDefaultAsync(s => s.Id == targetId, token)
                 ?? throw new UnauthorizedAccessException();
@@ -157,7 +157,7 @@ public sealed partial class AcademyStore
             else
             {
                 if (booking.Status == RecoveryBookingStatus.Cancelled) return false;
-                if (booking.Status != RecoveryBookingStatus.Reserved || booking.Target.Session.StartsAt <= DateTime.UtcNow)
+                if (booking.Status != RecoveryBookingStatus.Reserved || booking.Target.Session.StartsAt <= db.Clock.GetUtcNow().UtcDateTime)
                     throw new RecoveryBookingException("Solo se puede cancelar anticipadamente una reserva pendiente.");
                 await CancelRecovery(db, booking, actor, "recovery.cancelled", token);
             }

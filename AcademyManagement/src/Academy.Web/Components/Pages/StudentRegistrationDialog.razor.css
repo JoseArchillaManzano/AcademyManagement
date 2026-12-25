@@ -1,0 +1,8 @@
+.student-registration { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; min-width: 0; border: 0; padding: 0; margin: .75rem 0 0; }
+.student-registration label { display: grid; min-width: 0; gap: .3rem; font-weight: 600; }
+.student-registration input { width: 100%; min-width: 0; padding: 9px 11px; border: 1px solid #cdd7e3; border-radius: 7px; color: inherit; background: white; }
+.student-registration input[aria-invalid="true"] { border-color: var(--mud-palette-error); }
+.student-registration-actions { display: flex; justify-content: flex-end; gap: .5rem; flex-wrap: wrap; }
+@media (max-width: 600px) {
+    .student-registration { grid-template-columns: minmax(0, 1fr); }
+}

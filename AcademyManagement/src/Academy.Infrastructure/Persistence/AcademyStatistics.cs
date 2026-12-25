@@ -25,7 +25,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var utcNow = DateTime.UtcNow;
+            var utcNow = db.Clock.GetUtcNow().UtcDateTime;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone));
             var (last, end) = MonthRange(through ?? today);
             var (first, _) = MonthRange(from ?? last.AddMonths(-5));
@@ -73,7 +73,15 @@ public sealed partial class AcademyStore
             .Select(g => new MarginAmount(g.Key.ClassGroupId, g.Key.TeachingServiceId, g.Key.Currency, 0m, g.Sum(l => l.Amount ?? 0m)))
             .ToListAsync(token);
 
-        var amounts = income.Concat(teacherCost).ToArray();
+        var end = last.AddMonths(1);
+        var corrections = await db.Set<CancellationCorrection>().Where(c => c.Kind != CancellationCorrectionKind.Review &&
+                (c.Cancellation.Date >= first && c.Cancellation.Date < end ||
+                 c.Cancellation.RestoredOn >= first && c.Cancellation.RestoredOn < end))
+            .GroupBy(c => new { c.Line.ClassGroupId, c.Line.TeachingServiceId })
+            .Select(g => new MarginAmount(g.Key.ClassGroupId, g.Key.TeachingServiceId, currency,
+                g.Sum(c => (c.Cancellation.RestoredOn >= first && c.Cancellation.RestoredOn < end ? c.Amount : 0m)
+                    - (c.Cancellation.Date >= first && c.Cancellation.Date < end ? c.Amount : 0m)), 0m)).ToListAsync(token);
+        var amounts = income.Concat(corrections).Concat(teacherCost).ToArray();
         var groupIds = amounts.Select(l => l.GroupId).Distinct().ToArray();
         var serviceIds = amounts.Select(l => l.ServiceId).Distinct().ToArray();
         var groupNames = await db.Set<ClassGroup>().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.Name, token);

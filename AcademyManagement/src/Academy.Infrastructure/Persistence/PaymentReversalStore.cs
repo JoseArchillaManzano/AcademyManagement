@@ -27,8 +27,12 @@ public sealed partial class AcademyStore
             if (await db.Set<PaymentReversal>().AnyAsync(r => r.OperationId == operationId, token))
                 throw new DbUpdateConcurrencyException("Reversal operation was already used.");
 
+            if (await db.Set<CancellationCorrection>().AnyAsync(c => c.Cancellation.RestoredAt == null &&
+                c.SourceCharge.Payments.Any(p => p.PaymentId == paymentId) &&
+                (c.Kind == CancellationCorrectionKind.Compensation || c.Kind == CancellationCorrectionKind.Review), token))
+                throw new PaymentCancellationReviewException();
             await RequireOpenFinancialPeriodAsync(db, payment.PaymentDate, token);
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             var zone = await SessionTimeZoneAsync(db, token);
             payment.Status = PaymentStatus.Voided;
             db.Add(new PaymentReversal
@@ -44,3 +48,5 @@ public sealed partial class AcademyStore
 }
 
 public sealed class PaymentAlreadyReversedException() : InvalidOperationException("The payment has already been reversed.");
+
+public sealed class PaymentCancellationReviewException() : InvalidOperationException("Revisa las compensaciones vinculadas a la cuota antes de anular su cobro.");

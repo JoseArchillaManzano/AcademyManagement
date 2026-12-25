@@ -1,0 +1,291 @@
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div @onkeydown="HandleKey">
+            @if (confirmDiscard)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">¿Descartar los cambios? Se perderán las modificaciones del formulario.</MudAlert>
+            }
+            else
+            {
+                @if (error.Length > 0)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">@error</MudAlert>
+                }
+                <fieldset class="entity-editor @(RoomMode ? "classroom-editor" : "")" disabled="@busy" aria-label="Datos del formulario">
+                    @if (RoomMode)
+                    {
+                        <div class="validated-field">
+                            <label>Nombre del aula
+                                <input maxlength="120" @attributes="fieldErrors.Attributes(nameof(roomName))"
+                                       @bind="roomName" @bind:event="oninput" @bind:after="() => fieldErrors.Clear(nameof(roomName))" />
+                            </label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(roomName)" />
+                        </div>
+                        <div class="validated-field">
+                            <label>Capacidad del aula
+                                <input type="number" min="1" @attributes="fieldErrors.Attributes(nameof(roomCapacity))"
+                                       @bind="roomCapacity" @bind:event="oninput" @bind:after="() => fieldErrors.Clear(nameof(roomCapacity))" />
+                            </label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(roomCapacity)" />
+                        </div>
+                        @if (Room != null)
+                        {
+                            <label><input type="checkbox" @bind="roomActive" /> Aula activa</label>
+                        }
+                    }
+                    else
+                    {
+                        <div class="validated-field">
+                            <label>Nombre del grupo
+                                <input maxlength="120" @attributes="fieldErrors.Attributes(nameof(groupName))"
+                                       @bind="groupName" @bind:event="oninput" @bind:after="() => fieldErrors.Clear(nameof(groupName))" />
+                            </label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(groupName)" />
+                        </div>
+                        <div class="validated-field">
+                            <label>Servicio educativo
+                                <select @attributes="fieldErrors.Attributes(nameof(selectedService))" @bind="selectedService"
+                                        @bind:after="() => fieldErrors.Clear(nameof(selectedService))">
+                                    <option value="">Selecciona un servicio</option>
+                                    @foreach (var service in Catalog.Services.Where(x => x.IsActive || x.Id == Group?.ServiceId))
+                                    {
+                                        <option value="@service.Id">@service.Name</option>
+                                    }
+                                </select>
+                            </label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(selectedService)" />
+                        </div>
+                        @if (Catalog.Subjects.Any(x => x.IsActive || Group?.SubjectIds.Contains(x.Id) == true))
+                        {
+                            <fieldset>
+                                <legend>Asignaturas</legend>
+                                @foreach (var subject in Catalog.Subjects.Where(x => x.IsActive || Group?.SubjectIds.Contains(x.Id) == true))
+                                {
+                                    <label><input type="checkbox" checked="@subjects.Contains(subject.Id)"
+                                                  @onchange="args => Toggle(subjects, subject.Id, args)" /> @subject.Name</label>
+                                }
+                            </fieldset>
+                        }
+                        @if (Catalog.Levels.Any(x => x.IsActive || Group?.LevelIds.Contains(x.Id) == true))
+                        {
+                            <fieldset>
+                                <legend>Niveles</legend>
+                                <p>Deja la selección vacía si el grupo admite cualquier nivel.</p>
+                                @foreach (var level in Catalog.Levels.Where(x => x.IsActive || Group?.LevelIds.Contains(x.Id) == true))
+                                {
+                                    <label><input type="checkbox" checked="@levels.Contains(level.Id)"
+                                                  @onchange="args => Toggle(levels, level.Id, args)" /> @level.Name (@CategoryLabel(level.Category))</label>
+                                }
+                            </fieldset>
+                        }
+                        @if (Group != null)
+                        {
+                            <label><input type="checkbox" @bind="groupActive" /> Grupo activo</label>
+                        }
+                        @if (reviewRequired)
+                        {
+                            <label class="editor-review"><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+                        }
+                    }
+                </fieldset>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <div class="editor-actions" @onkeydown="HandleKey">
+            @if (confirmDiscard)
+            {
+                <MudButton @ref="continueButton" OnClick="ContinueEditing">Seguir editando</MudButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Error" OnClick="Close">Descartar</MudButton>
+            }
+            else
+            {
+                <MudButton @ref="cancelButton" Disabled="@busy" OnClick="RequestClose">Cancelar</MudButton>
+                <MudButton Disabled="@(busy || stale)" Variant="Variant.Filled" Color="Color.Primary" OnClick="Save">
+                    @(busy ? "Guardando…" : SaveLabel)
+                </MudButton>
+            }
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = null!;
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid AcademyId { get; set; }
+    [Parameter, EditorRequired] public GroupsView Catalog { get; set; } = null!;
+    [Parameter] public bool RoomMode { get; set; }
+    [Parameter] public GroupRow? Group { get; set; }
+    [Parameter] public ClassroomRow? Room { get; set; }
+
+    private readonly FieldErrors fieldErrors = new();
+    private readonly HashSet<Guid> subjects = [];
+    private readonly HashSet<Guid> levels = [];
+
+
+    private string groupName = "", roomName = "", error = "";
+    private Guid? selectedService;
+    private int? roomCapacity;
+    private bool groupActive = true, roomActive = true;
+    private bool busy, stale, reviewRequired, ownerReview, confirmDiscard, moveFocus;
+    private MudButton? cancelButton, continueButton;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!moveFocus) return;
+        moveFocus = false;
+        var button = confirmDiscard ? continueButton : cancelButton;
+        if (button != null) await button.FocusAsync();
+    }
+
+    private string SaveLabel => RoomMode
+        ? Room is null ? "Crear aula" : "Guardar aula"
+        : Group is null ? "Crear grupo" : "Guardar grupo";
+
+    protected override void OnInitialized()
+    {
+        if (Room is { } room)
+        {
+            roomName = room.Name;
+            roomCapacity = room.Capacity;
+            roomActive = room.IsActive;
+        }
+        if (Group is { } group)
+        {
+            groupName = group.Name;
+            selectedService = group.ServiceId;
+            groupActive = group.IsActive;
+            subjects.UnionWith(group.SubjectIds);
+            levels.UnionWith(group.LevelIds);
+        }
+    }
+
+    private bool HasChanges() => RoomMode
+        ? roomName != (Room?.Name ?? "") || roomCapacity != Room?.Capacity || roomActive != (Room?.IsActive ?? true)
+        : groupName != (Group?.Name ?? "") || selectedService != Group?.ServiceId || groupActive != (Group?.IsActive ?? true)
+            || !subjects.SetEquals(Group?.SubjectIds ?? []) || !levels.SetEquals(Group?.LevelIds ?? []);
+
+    private void HandleKey(KeyboardEventArgs args)
+    {
+        if (args.Key != "Escape" || busy) return;
+        if (confirmDiscard) ContinueEditing();
+        else RequestClose();
+    }
+
+    private void RequestClose()
+    {
+        if (busy) return;
+        if (HasChanges())
+        {
+            confirmDiscard = true;
+            moveFocus = true;
+        }
+        else Close();
+    }
+
+    private void ContinueEditing()
+    {
+        confirmDiscard = false;
+        moveFocus = true;
+    }
+
+    private void Close()
+    {
+        if (stale) Dialog.Close(DialogResult.Ok(string.Empty));
+        else Dialog.Cancel();
+    }
+
+    private async Task Save()
+    {
+        if (busy || stale) return;
+        busy = true;
+        fieldErrors.Clear();
+        error = "";
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            var result = RoomMode ? await SaveRoom(actor) : await SaveGroup(actor);
+            if (result != null) Dialog.Close(DialogResult.Ok(result));
+        }
+        catch (RecoveryReviewRequiredException ex)
+        {
+            reviewRequired = true;
+            ownerReview = false;
+            error = ex.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            stale = true;
+            error = "Acceso denegado.";
+        }
+        catch (ClassroomCapacityException)
+        {
+            fieldErrors.Add(nameof(roomCapacity), "El nuevo aforo es inferior al de una franja vigente o futura.");
+        }
+        catch (RecoveryBookingException ex) { error = ex.Message; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (ArgumentException) { error = "Revisa el nombre, las opciones seleccionadas y la capacidad del aula."; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException || ex is Npgsql.PostgresException { SqlState: "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        {
+            stale = true;
+            error = "Otro usuario modificó los datos. Cierra el formulario para actualizar el listado antes de volver a editar.";
+        }
+        finally { busy = false; }
+    }
+
+    private async Task<string?> SaveGroup(string actor)
+    {
+        if (string.IsNullOrWhiteSpace(groupName)) fieldErrors.Add(nameof(groupName), "Introduce el nombre del grupo.");
+        if (selectedService is null) fieldErrors.Add(nameof(selectedService), "Selecciona un servicio educativo.");
+        if (fieldErrors.Any || selectedService is not Guid service) return null;
+
+        if (Group is { } row)
+        {
+            var changed = await Store.UpdateGroupAsync(actor, AcademyId, row.Id, row.Version, groupName, service,
+                subjects, levels, groupActive, default, ownerReview);
+            return changed ? "Grupo actualizado." : "El grupo sigue igual.";
+        }
+
+        await Store.AddGroupAsync(actor, AcademyId, groupName, service, subjects, levels, default);
+        return "Grupo creado.";
+    }
+
+    private async Task<string?> SaveRoom(string actor)
+    {
+        if (string.IsNullOrWhiteSpace(roomName)) fieldErrors.Add(nameof(roomName), "Introduce el nombre del aula.");
+        if (roomCapacity is null or <= 0) fieldErrors.Add(nameof(roomCapacity), "Indica una capacidad de al menos una plaza.");
+        if (fieldErrors.Any || roomCapacity is not int capacity) return null;
+
+        if (Room is { } row)
+        {
+            var changed = await Store.UpdateClassroomAsync(actor, AcademyId, row.Id, row.Version, roomName, capacity,
+                roomActive, default);
+            return changed ? "Aula actualizada." : "El aula sigue igual.";
+        }
+
+        await Store.AddClassroomAsync(actor, AcademyId, roomName, capacity, default);
+        return "Aula creada.";
+    }
+
+    private void Toggle(HashSet<Guid> values, Guid id, ChangeEventArgs args)
+    {
+        if (args.Value is true) values.Add(id);
+        else values.Remove(id);
+    }
+
+    private static string CategoryLabel(LevelCategory value) => value switch
+    {
+        LevelCategory.School => "Escolar",
+        LevelCategory.Language => "Idioma",
+        _ => "Otro"
+    };
+}

@@ -5,6 +5,7 @@
         <p>@(CanManage ? "General" : "Mi academia")</p>
         @if (CanManage)
         {
+            <MudNavLink Href="@($"{Root}/agenda")" Icon="@Icons.Material.Filled.CalendarMonth">Agenda de clases</MudNavLink>
             <MudNavLink Href="@Root" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Home">Inicio</MudNavLink>
         }
         @if (CanManage)
@@ -14,12 +15,11 @@
             <MudNavLink Href="@($"{Root}/teachers")" Icon="@Icons.Material.Filled.School">Profesores</MudNavLink>
             <MudNavLink Href="@($"{Root}/catalog")" Icon="@Icons.Material.Filled.MenuBook">Catálogos</MudNavLink>
             <MudNavLink Href="@($"{Root}/groups")" Icon="@Icons.Material.Filled.Groups">Grupos y aulas</MudNavLink>
-            <MudNavLink Href="@($"{Root}/calendar")" Icon="@Icons.Material.Filled.CalendarMonth">Calendario</MudNavLink>
             <MudNavLink Href="@($"{Root}/enrollments")" Icon="@Icons.Material.Filled.Assignment">Matrículas</MudNavLink>
             <p>Económica</p>
-            <MudNavLink Href="@($"{Root}/settlements")" Icon="@Icons.Material.Filled.Receipt">Liquidaciones</MudNavLink>
-            <MudNavLink Href="@($"{Root}/billing/preview")" Icon="@Icons.Material.Filled.Receipt">Vista previa de cuotas</MudNavLink>
+            <MudNavLink Href="@($"{Root}/billing/preview")" Icon="@Icons.Material.Filled.Receipt">Cuotas y cobros</MudNavLink>
             <MudNavLink Href="@($"{Root}/billing/annual")" Icon="@Icons.Material.Filled.CalendarMonth">Control anual</MudNavLink>
+            <MudNavLink Href="@($"{Root}/settlements")" Icon="@Icons.Material.Filled.Payments">Pagos a profesores</MudNavLink>
             <MudNavLink Href="@($"{Root}/billing/cash")" Icon="@Icons.Material.Filled.Payments">Caja</MudNavLink>
             <MudNavLink Href="@($"{Root}/expenses")" Icon="@Icons.Material.Filled.Receipt">Gastos</MudNavLink>
             <MudNavLink Href="@($"{Root}/statistics")" Icon="@Icons.Material.Filled.BarChart">Estadísticas</MudNavLink>

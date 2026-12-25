@@ -32,7 +32,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var utcNow = DateTime.UtcNow;
+            var utcNow = db.Clock.GetUtcNow().UtcDateTime;
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone));
             var (first, end) = MonthRange(date ?? today);
             if (first > today) throw new ArgumentOutOfRangeException(nameof(date), "The dashboard requires the current month or an earlier month.");

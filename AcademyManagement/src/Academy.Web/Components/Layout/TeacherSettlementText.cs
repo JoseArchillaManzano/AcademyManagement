@@ -8,14 +8,16 @@ public static class TeacherSettlementText
 {
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
 
+    public static string Unit(string currency) => currency == "EUR" ? "€" : currency;
+
     public static string Money(decimal? value, string currency) =>
-        value is decimal amount ? $"{amount.ToString("N2", Spanish)} {currency}" : "Pendiente";
+        value is decimal amount ? $"{amount.ToString("N2", Spanish)} {Unit(currency)}" : "Pendiente";
 
     public static string Duration(int minutes) => minutes < 60 ? $"{minutes} min" :
         minutes % 60 == 0 ? $"{minutes / 60} h" : $"{minutes / 60} h {minutes % 60:00} min";
 
     public static string Rate(decimal? value, string currency) =>
-        value is decimal rate ? $"{rate.ToString("0.00##", Spanish)} {currency}/h" : "—";
+        value is decimal rate ? $"{rate.ToString("0.00##", Spanish)} {Unit(currency)}/h" : "—";
 
     public static string Status(TeacherSettlementSummary row)
     {

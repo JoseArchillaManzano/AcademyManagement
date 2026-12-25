@@ -194,6 +194,11 @@ public sealed class ExpenseTests
         var closed = await store.FinancialPeriodAsync(owner, academy, source, default);
         await store.ReopenFinancialPeriodAsync(owner, academy, source, closed.Version, Guid.NewGuid(), "Revisión", default);
 
+        var openTarget = await store.FinancialPeriodAsync(owner, academy, target, default);
+        await Assert.ThrowsAsync<FinancialPeriodValidationException>(() =>
+            store.CloseFinancialPeriodAsync(owner, academy, target, openTarget.Version, Guid.NewGuid(), "Cierre anticipado", default));
+        scenario.Clock.Today = target.AddMonths(1);
+
         var destination = await store.FinancialPeriodAsync(owner, academy, target, default);
         await store.CloseFinancialPeriodAsync(owner, academy, target, destination.Version, Guid.NewGuid(), "Cierre destino", default);
         await Assert.ThrowsAsync<FinancialPeriodClosedException>(() =>
@@ -344,10 +349,27 @@ public sealed class ExpenseTests
             scenario.Owner, scenario.Academy, Guid.NewGuid(), scenario.Category, "Categoría inactiva", 20m, date, default));
     }
 
+    [Theory]
+    [InlineData(1, 23)]
+    [InlineData(7, 22)]
+    public async Task EconomicDateUsesAcademyMidnightWithTheSeasonalOffset(int month, int utcHour)
+    {
+        await using var scenario = await Scenario.CreateAsync(new DateOnly(2026, month, 5));
+        var midnight = new DateTimeOffset(2026, month, 5, utcHour, 0, 0, TimeSpan.Zero);
+        scenario.Clock.Instant = midnight.AddMinutes(-1);
+        Assert.Equal(new DateOnly(2026, month, 5),
+            await scenario.Store.DraftLocalDateAsync(scenario.Owner, scenario.Academy, default));
+
+        scenario.Clock.Instant = midnight;
+        Assert.Equal(new DateOnly(2026, month, 6),
+            await scenario.Store.DraftLocalDateAsync(scenario.Owner, scenario.Academy, default));
+    }
+
     private sealed class CalendarClock(DateOnly today) : TimeProvider
     {
         public DateOnly Today { get; set; } = today;
-        public override DateTimeOffset GetUtcNow() => new(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc));
+        public DateTimeOffset? Instant { get; set; }
+        public override DateTimeOffset GetUtcNow() => Instant ?? new(Today.ToDateTime(new TimeOnly(12, 0), DateTimeKind.Utc));
     }
 
     private sealed class Scenario(DateOnly today) : IAsyncDisposable

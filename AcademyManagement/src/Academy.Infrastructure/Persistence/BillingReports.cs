@@ -4,17 +4,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Infrastructure.Persistence;
 
-public sealed record AnnualCharge(Guid Id, Guid StudentId, int Year, int Month, DateOnly DueDate, decimal Total, decimal Paid)
+public sealed record AnnualCharge(Guid Id, Guid StudentId, int Year, int Month, DateOnly DueDate, decimal Total, decimal Paid, decimal Compensated = 0m)
 {
-    public decimal Balance => Total - Paid;
+    public decimal Balance => Total - Paid - Compensated;
 }
 
 public sealed record AnnualStudent(Guid Id, string Name, bool Active);
 public sealed record AnnualBillingView(DateOnly Start, DateOnly Today, string Currency,
     List<AnnualStudent> Students, List<AnnualCharge> Charges);
 public sealed record CashReceipt(Guid Id, DateOnly Date, string Student, PaymentMethod Method, decimal Amount, string RecordedBy, PaymentStatus Status, PaymentReversalView? Reversal);
-public sealed record CashReceiptsView(DateOnly From, DateOnly Through, string Currency, List<CashReceipt> Entries)
+public sealed record CashRefund(Guid Id, DateOnly Date, string Student, PaymentMethod Method, decimal Amount,
+    string? Reference, string Reason, bool Reversed, string? ReversalReason);
+public sealed record CashReceiptsView(DateOnly From, DateOnly Through, string Currency, List<CashReceipt> Entries, List<CashRefund> Refunds)
 {
+    public DateOnly Today { get; init; }
+    public decimal Received => Receipts.Sum(x => x.Amount);
+    public decimal Returned => Refunds.Where(x => !x.Reversed).Sum(x => x.Amount);
+    public decimal Net => Received - Returned;
+    public decimal NetFor(PaymentMethod method) =>
+        Receipts.Where(x => x.Method == method).Sum(x => x.Amount)
+        - Refunds.Where(x => !x.Reversed && x.Method == method).Sum(x => x.Amount);
     public IEnumerable<CashReceipt> Receipts => Entries.Where(payment => payment.Status == PaymentStatus.Posted);
 }
 
@@ -43,10 +52,10 @@ public sealed partial class AcademyStore
         }, token);
 
     private static IQueryable<AnnualCharge> IssuedChargeTotals(IQueryable<MonthlyCharge> charges) =>
-        charges.Where(x => x.Status == MonthlyChargeStatus.Issued)
-            .Select(x => new AnnualCharge(x.Id, x.StudentId, x.Year, x.Month, x.DueDate!.Value,
-                x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount),
-                x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount)));
+        ChargeAmountsFor(charges.Where(c => c.Status == MonthlyChargeStatus.Issued))
+            .Select(x => new AnnualCharge(x.Charge.Id, x.Charge.StudentId, x.Charge.Year, x.Charge.Month,
+                x.Charge.DueDate!.Value, x.Total, x.Paid, x.Compensated));
+
 
     public Task<CashReceiptsView> CashReceiptsAsync(string actor, Guid academy, DateOnly? from, DateOnly? through,
         CancellationToken token) =>
@@ -66,8 +75,13 @@ public sealed partial class AcademyStore
             var users = payments.Select(x => x.RecordedBy).Distinct().ToArray();
             var recordedBy = await directory.Users.Where(u => users.Contains(u.Id))
                 .ToDictionaryAsync(u => u.Id, u => u.Name == "" ? u.Email : u.Name, token);
+            var refunds = await db.Set<CompensationApplication>().Where(a => a.RefundMethod != null &&
+                a.Date >= first && a.Date <= last).OrderByDescending(a => a.Date).ThenBy(a => a.Id)
+                .Select(a => new CashRefund(a.Id, a.Date, a.Correction.SourceCharge.Student.FirstName + " " +
+                    a.Correction.SourceCharge.Student.LastName, a.RefundMethod!.Value, a.Amount, a.RefundReference,
+                    a.RefundReason!, a.ReversedAt != null, a.ReversalReason)).ToListAsync(token);
             return new CashReceiptsView(first, last, await BillingCurrencyAsync(db, token),
                 payments.Select(p => new CashReceipt(p.Id, p.PaymentDate, p.Student, p.Method, p.Amount,
-                    recordedBy.GetValueOrDefault(p.RecordedBy) ?? "—", p.Status, p.Reversal)).ToList());
+                    recordedBy.GetValueOrDefault(p.RecordedBy) ?? "—", p.Status, p.Reversal)).ToList(), refunds) { Today = today };
         }, token);
 }

@@ -17,7 +17,7 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -273,6 +273,16 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<Guid>("AcademyId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("CancellationReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("CancelledAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CancelledBy")
+                        .HasColumnType("text");
+
                     b.Property<int>("Capacity")
                         .HasColumnType("integer");
 
@@ -310,6 +320,8 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasColumnType("uuid");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CancelledBy");
 
                     b.HasIndex("AcademyId", "ClassroomId");
 
@@ -540,6 +552,9 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<Guid>("AcademyId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean");
+
                     b.Property<decimal>("PricePerHour")
                         .HasPrecision(12, 4)
                         .HasColumnType("numeric(12,4)");
@@ -553,10 +568,17 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<DateOnly?>("ValidTo")
                         .HasColumnType("date");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.HasKey("Id");
 
                     b.HasIndex("AcademyId", "TeachingServiceId", "ValidFrom")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("NOT \"IsArchived\"");
 
                     b.ToTable("HourlyRate", t =>
                         {
@@ -858,6 +880,65 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         });
                 });
 
+            modelBuilder.Entity("Academy.Domain.Billing.CancellationCorrection", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AcademyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<Guid>("CancellationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Kind")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("LinkedAdjustmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReviewReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReviewedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("SourceChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademyId", "LinkedAdjustmentId")
+                        .IsUnique()
+                        .HasFilter("\"LinkedAdjustmentId\" IS NOT NULL");
+
+                    b.HasIndex("AcademyId", "CancellationId", "LineId")
+                        .IsUnique();
+
+                    b.HasIndex("AcademyId", "SourceChargeId", "LineId");
+
+                    b.HasIndex("AcademyId", "SourceChargeId", "LinkedAdjustmentId");
+
+                    b.HasIndex("AcademyId", "StudentId", "SourceChargeId");
+
+                    b.ToTable("CancellationCorrection");
+                });
+
             modelBuilder.Entity("Academy.Domain.Billing.ChargeAdjustment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -892,8 +973,6 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
-
-                    b.HasIndex("AcademyId", "MonthlyChargeId");
 
                     b.HasIndex("AcademyId", "OperationId")
                         .IsUnique();
@@ -965,6 +1044,136 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.ToTable("ChargeLine", t =>
                         {
                             t.HasCheckConstraint("CK_ChargeLine_Amounts", "\"BillableMinutes\" > 0 AND \"HourlyRate\" >= 0 AND \"Amount\" >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Academy.Domain.Billing.ClassCancellationEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AcademyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RestorationReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("RestoredAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("RestoredBy")
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly?>("RestoredOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademyId", "SessionId")
+                        .IsUnique()
+                        .HasFilter("\"RestoredAt\" IS NULL");
+
+                    b.HasIndex("AcademyId", "GroupId", "SessionId");
+
+                    b.ToTable("ClassCancellationEvent");
+                });
+
+            modelBuilder.Entity("Academy.Domain.Billing.CompensationApplication", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("AcademyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)");
+
+                    b.Property<Guid?>("ChargeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("CorrectionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("RefundMethod")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("RefundReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<string>("RefundReference")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)");
+
+                    b.Property<Guid?>("ReversalId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ReversalReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<DateTimeOffset?>("ReversedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ReversedBy")
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("StudentId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AcademyId", "CorrectionId")
+                        .IsUnique()
+                        .HasFilter("\"ReversedAt\" IS NULL");
+
+                    b.HasIndex("AcademyId", "ReversalId")
+                        .IsUnique()
+                        .HasFilter("\"ReversalId\" IS NOT NULL");
+
+                    b.HasIndex("AcademyId", "StudentId", "ChargeId");
+
+                    b.HasIndex("AcademyId", "StudentId", "CorrectionId");
+
+                    b.ToTable("CompensationApplication", t =>
+                        {
+                            t.HasCheckConstraint("CK_CompensationApplication_Resolution", "\"Amount\" > 0 AND ((\"ChargeId\" IS NOT NULL AND \"RefundMethod\" IS NULL AND \"RefundReference\" IS NULL AND \"RefundReason\" IS NULL) OR (\"ChargeId\" IS NULL AND \"RefundMethod\" IS NOT NULL AND \"RefundMethod\" IN (0, 1, 2) AND \"RefundReason\" IS NOT NULL AND length(btrim(\"RefundReason\")) > 0))");
                         });
                 });
 
@@ -2068,6 +2277,30 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         });
                 });
 
+            modelBuilder.Entity("Academy.Infrastructure.Persistence.AgendaReconciliation", b =>
+                {
+                    b.Property<Guid>("AcademyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Month")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Issue")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)");
+
+                    b.Property<Guid>("Revision")
+                        .HasColumnType("uuid");
+
+                    b.PrimitiveCollection<Guid[]>("RosterSessionIds")
+                        .IsRequired()
+                        .HasColumnType("uuid[]");
+
+                    b.HasKey("AcademyId", "Month");
+
+                    b.ToTable("AgendaReconciliation");
+                });
+
             modelBuilder.Entity("Academy.Infrastructure.Persistence.ApplicationUser", b =>
                 {
                     b.Property<string>("Id")
@@ -2310,6 +2543,11 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
 
             modelBuilder.Entity("Academy.Domain.Academic.ClassSession", b =>
                 {
+                    b.HasOne("Academy.Infrastructure.Persistence.ApplicationUser", null)
+                        .WithMany()
+                        .HasForeignKey("CancelledBy")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Academy.Domain.Academic.ClassGroup", "Group")
                         .WithMany()
                         .HasForeignKey("AcademyId", "ClassGroupId")
@@ -2561,6 +2799,42 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Academy.Domain.Billing.CancellationCorrection", b =>
+                {
+                    b.HasOne("Academy.Domain.Billing.ClassCancellationEvent", "Cancellation")
+                        .WithMany()
+                        .HasForeignKey("AcademyId", "CancellationId")
+                        .HasPrincipalKey("AcademyId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Academy.Domain.Billing.ChargeLine", "Line")
+                        .WithMany()
+                        .HasForeignKey("AcademyId", "SourceChargeId", "LineId")
+                        .HasPrincipalKey("AcademyId", "MonthlyChargeId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Academy.Domain.Billing.ChargeAdjustment", null)
+                        .WithMany()
+                        .HasForeignKey("AcademyId", "SourceChargeId", "LinkedAdjustmentId")
+                        .HasPrincipalKey("AcademyId", "MonthlyChargeId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Academy.Domain.Billing.MonthlyCharge", "SourceCharge")
+                        .WithMany("CancellationCorrections")
+                        .HasForeignKey("AcademyId", "StudentId", "SourceChargeId")
+                        .HasPrincipalKey("AcademyId", "StudentId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Cancellation");
+
+                    b.Navigation("Line");
+
+                    b.Navigation("SourceCharge");
+                });
+
             modelBuilder.Entity("Academy.Domain.Billing.ChargeAdjustment", b =>
                 {
                     b.HasOne("Academy.Infrastructure.Persistence.ApplicationUser", null)
@@ -2606,6 +2880,36 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasPrincipalKey("AcademyId", "ClassGroupId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Academy.Domain.Billing.ClassCancellationEvent", b =>
+                {
+                    b.HasOne("Academy.Domain.Academic.ClassSession", null)
+                        .WithMany()
+                        .HasForeignKey("AcademyId", "GroupId", "SessionId")
+                        .HasPrincipalKey("AcademyId", "ClassGroupId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Academy.Domain.Billing.CompensationApplication", b =>
+                {
+                    b.HasOne("Academy.Domain.Billing.MonthlyCharge", "Charge")
+                        .WithMany("Compensations")
+                        .HasForeignKey("AcademyId", "StudentId", "ChargeId")
+                        .HasPrincipalKey("AcademyId", "StudentId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Academy.Domain.Billing.CancellationCorrection", "Correction")
+                        .WithMany("Applications")
+                        .HasForeignKey("AcademyId", "StudentId", "CorrectionId")
+                        .HasPrincipalKey("AcademyId", "StudentId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Charge");
+
+                    b.Navigation("Correction");
                 });
 
             modelBuilder.Entity("Academy.Domain.Billing.Expense", b =>
@@ -2976,6 +3280,15 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Academy.Infrastructure.Persistence.AgendaReconciliation", b =>
+                {
+                    b.HasOne("Academy.Infrastructure.Persistence.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("AcademyId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Academy.Infrastructure.Persistence.AuditEntry", b =>
                 {
                     b.HasOne("Academy.Domain.Academies.AcademyProfile", null)
@@ -2984,6 +3297,11 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                         .HasPrincipalKey("AcademyId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Academy.Domain.Billing.CancellationCorrection", b =>
+                {
+                    b.Navigation("Applications");
                 });
 
             modelBuilder.Entity("Academy.Domain.Billing.Expense", b =>
@@ -3001,6 +3319,10 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
             modelBuilder.Entity("Academy.Domain.Billing.MonthlyCharge", b =>
                 {
                     b.Navigation("Adjustments");
+
+                    b.Navigation("CancellationCorrections");
+
+                    b.Navigation("Compensations");
 
                     b.Navigation("Lines");
 

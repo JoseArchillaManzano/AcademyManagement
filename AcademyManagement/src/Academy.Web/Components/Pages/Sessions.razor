@@ -9,7 +9,7 @@
 @inject AcademyStore Store
 
 <PageTitle>Sesiones del mes</PageTitle>
-<ViewHeading Title="Sesiones del mes" BackHref="@($"/academy/{AcademyId}/calendar")" BackText="Volver al calendario" />
+<ViewHeading Title="Sesiones del mes" BackHref="@($"/academy/{AcademyId}/agenda?date={overview?.Month:yyyy-MM-dd}&list=true")" BackText="Volver a la agenda" />
 <p role="status">@message</p>
 @if (reviewRequired)
 {
@@ -27,7 +27,8 @@
     </fieldset>
     <h2>@view.Month.ToString("MMMM yyyy", Spanish)</h2>
     <RecordsTable TItem="SessionRow" Label="Sesiones del mes" Columns="@(new[] { "Fecha y hora", "Grupo", "Profesor y aula", "Sesión" })"
-                  Items="view.Sessions" EmptyText="Todavía no hay sesiones guardadas para este mes." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")">
+                  Items="view.Sessions" EmptyText="Todavía no hay sesiones guardadas para este mes." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")" SearchLabel="Buscar por grupo, profesor o aula"
+                  AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true" ResetPageToken="@view.Month.ToString("yyyy-MM-dd")">
         <Row Context="entry">
             <td>@entry.Date.ToString("dd/MM/yyyy")<div>@entry.LocalStart.ToString("HH:mm")–@entry.LocalEnd.ToString("HH:mm")</div></td>
             <td><strong>@entry.Group</strong></td>
@@ -44,7 +45,7 @@
                             {
                                 <div>@entry.Participants participantes previstos</div>
                             }
-                <a href="@($"/academy/{AcademyId}/sessions/{entry.Id}/attendance")" data-enhance-nav="false">Ver asistencia</a>
+                <a href="@($"/academy/{AcademyId}/sessions/{entry.Id}/attendance?month={view.Month:yyyy-MM-dd}")" data-enhance-nav="false">Ver asistencia</a>
             </td>
         </Row>
     </RecordsTable>
@@ -125,6 +126,7 @@ else if (message.Length == 0)
         {
             message = $"La hora {ex.Time:HH:mm} del {ex.Date:dd/MM/yyyy} es ambigua o inexistente por el cambio horario. Revisa esa franja.";
         }
+        catch (Npgsql.NpgsqlException) { message = "No se pudieron consultar o actualizar las sesiones. Vuelve a intentarlo."; }
         catch (ArgumentOutOfRangeException) { message = "Indica una fecha de mes válida."; }
         catch (DbUpdateConcurrencyException) { message = "Los horarios han cambiado al mismo tiempo. Vuelve a intentarlo."; }
         finally { busy = false; }

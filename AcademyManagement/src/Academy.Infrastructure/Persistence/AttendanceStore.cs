@@ -38,15 +38,15 @@ public sealed partial class AcademyStore
                 .ToDictionaryAsync(x => x.OriginParticipantId, x => !x.IsRevoked, token);
             return new SessionAttendanceView(session.Group, session.Teacher,
                 TimeZoneInfo.ConvertTimeFromUtc(session.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(session.EndsAt, zone),
-                session.Status, CanEditAttendance(session.Status, session.StartsAt, DateTime.UtcNow), scope.IsOwner,
-                participants.Select(p => ToAttendanceParticipant(p, history)).ToList(), credits, session.Status == ClassSessionStatus.Scheduled && session.StartsAt > DateTime.UtcNow);
+                session.Status, CanEditAttendance(session.Status, session.StartsAt, db.Clock.GetUtcNow().UtcDateTime), scope.IsOwner,
+                participants.Select(p => ToAttendanceParticipant(p, history)).ToList(), credits, session.Status == ClassSessionStatus.Scheduled && session.StartsAt > db.Clock.GetUtcNow().UtcDateTime);
         }, token);
 
     public Task<int> SaveAttendanceAsync(string actor, Guid academy, Guid sessionId,
         IReadOnlyCollection<AttendanceChange> changes, CancellationToken token) =>
         WithTenantAccessAsync(actor, academy, AcademyRoles.ManageAttendance, true, async (directory, db) =>
         {
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
             var session = await scope.Sessions(db).SingleOrDefaultAsync(s => s.Id == sessionId, token)
                 ?? throw new UnauthorizedAccessException();
@@ -120,7 +120,7 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.ManageAttendance, false, async (directory, db) =>
         {
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             var zone = await SessionTimeZoneAsync(db, token);
             var scopedSessions = scope.Sessions(db);
             var participants = AttendanceParticipants(db).Where(p => p.StudentId == studentId);

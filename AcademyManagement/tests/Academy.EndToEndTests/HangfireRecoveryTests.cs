@@ -75,7 +75,13 @@ public sealed class HangfireRecoveryTests
         Assert.Empty((await store.SessionsAsync(actor, academy.Id, missed, default)).Sessions);
         Assert.Empty((await store.PreviewBillingAsync(actor, academy.Id, missed, default)).Drafts);
 
+        var future = next.AddDays(1);
+        await store.AddScheduleAsync(actor, academy.Id,
+            new ScheduleInput(group, teacher, null, future.DayOfWeek, new(12, 0), new(13, 0), 5, future, future.AddDays(1)), default);
+        Assert.Single(await store.AgendaUpdatesAsync(actor, academy.Id, default));
         await RunUntilCompleteAsync(postgres.ConnectionString, academy.Id, email, storage, current, next, expectedExpenses: 2);
+        Assert.Empty(await store.AgendaUpdatesAsync(actor, academy.Id, default));
+        Assert.Single((await store.SessionsAsync(actor, academy.Id, future, default)).Sessions);
         var expenses = await store.ExpensesAsync(actor, academy.Id, missed, current, category, ExpenseDateBasis.Accrual, default);
         Assert.Equal(new[] { missed, current }, expenses.Rows.Select(e => e.AccrualDate).Order());
         Assert.All(expenses.Rows, expense => Assert.False(expense.IsPaid));
@@ -106,7 +112,8 @@ public sealed class HangfireRecoveryTests
             WorkingDirectory = web, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true
         };
-        info.ArgumentList.Add(Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
+        info.ArgumentList.Add(Environment.GetEnvironmentVariable("ACADEMY_TEST_WEB_DLL")
+            ?? Path.Combine(web, "bin", configuration, "net10.0", "Academy.Web.dll"));
         info.ArgumentList.Add("--urls");
         info.ArgumentList.Add("http://127.0.0.1:0");
         info.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
@@ -120,7 +127,8 @@ public sealed class HangfireRecoveryTests
         using var server = Process.Start(info)!;
         var output = server.StandardOutput.ReadToEndAsync();
         var errors = server.StandardError.ReadToEndAsync();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        // Allow a Hangfire retry and the next storage poll after contention at startup.
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
         var completed = false;
         try
         {
@@ -136,11 +144,14 @@ public sealed class HangfireRecoveryTests
             progress.Parameters.AddWithValue("next", $"{next:yyyy-MM-dd}");
             await using var expenses = new NpgsqlCommand("""SELECT count(*) FROM "Expense" WHERE "AcademyId" = @academy""", storage);
             expenses.Parameters.AddWithValue("academy", academy);
+            await using var agenda = new NpgsqlCommand("""SELECT count(*) FROM "AgendaReconciliation" WHERE "AcademyId" = @academy""", storage);
+            agenda.Parameters.AddWithValue("academy", academy);
             while (!server.HasExited)
             {
                 if (await schema.ExecuteScalarAsync(timeout.Token) is string &&
                     Equals(2L, await progress.ExecuteScalarAsync(timeout.Token)) &&
-                    Equals((long)expectedExpenses, await expenses.ExecuteScalarAsync(timeout.Token)))
+                    Equals((long)expectedExpenses, await expenses.ExecuteScalarAsync(timeout.Token)) &&
+                    Equals(0L, await agenda.ExecuteScalarAsync(timeout.Token)))
                 {
                     completed = true;
                     break;

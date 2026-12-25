@@ -1,0 +1,265 @@
+@using Academy.Domain.Billing
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+@if (rows.Count > 0 || StudentId is null)
+{
+    <section id="compensaciones">
+        <h2>Compensaciones y ajustes por clases canceladas</h2>
+        @if (loading) { <p role="status">Cargando compensaciones…</p> }
+        @if (message is not null) { <p role="status">@message</p> }
+        @if (StudentId is null && rows.Count > 0)
+        {
+            <p>@rows.Count(IsPending) pendientes de aplicar · @rows.Count(NeedsReview) por revisar</p>
+        }
+        <RecordsTable TItem="CancellationCompensation" Label="Compensaciones y ajustes por clases canceladas"
+                      Columns="@Columns" Items="@VisibleRows" ResetPageToken="@filter" SearchLabel="Buscar por alumno" SearchText="@(row => row.Student)"
+                      IgnoreSearchDiacritics="true" AllowClearSearch="true" EmptyText="No hay compensaciones ni ajustes para esta consulta.">
+            <FilterContent>
+                @if (StudentId is null)
+                {
+                    <label>Estado de la compensación
+                        <select @bind="filter">
+                            <option value="all">Todos</option>
+                            <option value="pending">Pendientes de aplicar</option>
+                            <option value="review">Por revisar</option>
+                            <option value="applied">Aplicadas</option>
+                            <option value="refunded">Devueltas</option>
+                        </select>
+                    </label>
+                }
+            </FilterContent>
+            <Row Context="row">
+                <td>@row.Student @if (!row.Active) { <span class="status-chip">Inactivo</span> }</td>
+                <td>@row.SessionDate.ToString("dd/MM/yyyy")</td>
+                <td>@row.Amount.ToString("N2") @TeacherSettlementText.Unit(row.Currency)</td>
+                <td><span class="status-chip">@Status(row)</span></td>
+                <td>@Resolution(row)</td>
+                <td><MudButton Style="text-transform:none" OnClick="() => Open(row)" Size="Size.Small">Ver detalle</MudButton></td>
+            </Row>
+        </RecordsTable>
+    </section>
+}
+
+<MudDialog Visible="@(selected is not null)" Options="Options">
+    <TitleContent>Detalle económico de la cancelación</TitleContent>
+    <DialogContent>
+        @if (selected is { } item)
+        {
+            <p>@item.Student · @item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency) · @Status(item)</p>
+            @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+            @if (!item.Restored && item.Kind == CancellationCorrectionKind.Review)
+            {
+                <p>Comprueba si un ajuste anterior ya compensó esta clase. Vincúlalo solo si puedes confirmar que corresponde a esta línea.</p>
+                <label>Ajuste anterior
+                    <select @bind="choice" disabled="@busy">
+                        <option value="">Selecciona el resultado de la revisión</option>
+                        <option value="none">Confirmo que ningún ajuste anterior corresponde a la clase</option>
+                        @foreach (var prior in item.PreviousAdjustments)
+                        {
+                            <option value="@prior.Id">@prior.Amount.ToString("N2") · @prior.Reason</option>
+                        }
+                    </select>
+                </label>
+                <label>Motivo de la revisión<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
+                <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Review">Confirmar revisión económica</MudButton>
+            }
+            @if (!refunding && !item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
+            {
+                @if (item.EligibleCharges.Count == 0) { <p>Sin cuota posterior elegible. La compensación sigue pendiente.</p> }
+                else
+                {
+                    <p>Aplica el importe completo a una cuota posterior. El saldo pendiente baja sin generar un cobro.</p>
+                    <label>Cuota de destino
+                        <select @bind="choice" disabled="@busy">
+                            <option value="">Selecciona una cuota</option>
+                            @foreach (var target in item.EligibleCharges)
+                            {
+                                <option value="@target.Id">@target.Month.ToString("MM/yyyy") · @target.Balance.ToString("N2") pendiente</option>
+                            }
+                        </select>
+                    </label>
+                    <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Apply">Confirmar aplicación íntegra</MudButton>
+                }
+            }
+            @if (!item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
+            {
+                @if (refunding)
+                {
+                    <p>Confirma únicamente una devolución íntegra de @item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency) ya realizada fuera de la aplicación.</p>
+                    <label>Fecha efectiva<input type="date" @bind="refundDate" required disabled="@busy" /></label>
+                    <label>Método
+                        <select @bind="refundMethod" disabled="@busy">
+                            @foreach (var method in Enum.GetValues<PaymentMethod>())
+                            {
+                                <option value="@method">@PaymentMethodText.Label(method)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Referencia (opcional)<input @bind="refundReference" maxlength="120" disabled="@busy" /></label>
+                    <label>Motivo de la devolución<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
+                    <MudButton Color="Color.Primary" Disabled="@busy" OnClick="Refund">Confirmar devolución realizada</MudButton>
+                    <MudButton Disabled="@busy" OnClick="() => Open(item)">Volver al detalle</MudButton>
+                }
+                else { <MudButton Disabled="@busy" OnClick="() => StartRefund(item)">Registrar devolución externa</MudButton> }
+            }
+            @foreach (var application in item.Applications)
+            {
+                @if (application.RefundMethod is { } method)
+                {
+                    <p>Devolución externa · @application.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(method)
+                        @if (application.RefundReference is { } reference) { <span> · @reference</span> }
+                        · @application.RefundReason</p>
+                }
+                else { <p>Cuota @(application.ChargeMonth?.ToString("MM/yyyy")) · Aplicada el @application.Date.ToString("dd/MM/yyyy")</p> }
+                @if (application.Reversed)
+                {
+                    <p>Registro anulado el @(application.ReversedOn?.ToString("dd/MM/yyyy")) · @application.ReversalReason</p>
+                }
+                @if (!application.Reversed && !item.Restored)
+                {
+                    @if (reversing == application.Id)
+                    {
+                        <label>Motivo de la anulación<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
+                        <MudButton Color="Color.Error" Disabled="@busy" OnClick="Reverse">@(application.RefundMethod.HasValue ? "Confirmar anulación de la devolución" : "Confirmar anulación de la aplicación")</MudButton>
+                    }
+                    else { <MudButton Disabled="@busy" OnClick="() => StartReversal(application.Id)">@(application.RefundMethod.HasValue ? "Anular devolución registrada por error" : "Anular aplicación errónea")</MudButton> }
+                }
+            }
+            <MudButton Disabled="@busy" OnClick="() => selected = null">Cerrar</MudButton>
+        }
+    </DialogContent>
+</MudDialog>
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public EventCallback Changed { get; set; }
+    [Parameter] public Guid? StudentId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly string[] Columns = ["Alumno", "Clase", "Importe", "Estado", "Resolución", "Acciones"];
+    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false };
+    private List<CancellationCompensation> rows = [];
+    private CancellationCompensation? selected;
+    private bool busy, loading, refunding;
+    private DateOnly? refundDate;
+    private PaymentMethod refundMethod;
+    private string? refundReference;
+    private string actor = "", choice = "", reason = "";
+    private string? error, message;
+    private Guid operation;
+    private Guid? reversing;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        selected = null;
+        loading = true;
+        message = null;
+        try { rows = await Store.CancellationCompensationsAsync(actor, AcademyId, StudentId, default); }
+        catch (UnauthorizedAccessException) { rows = []; }
+        catch (Npgsql.NpgsqlException) { rows = []; message = "No se pudieron consultar las compensaciones."; }
+        finally { loading = false; }
+    }
+
+    private void Open(CancellationCompensation item)
+    {
+        selected = item;
+        choice = reason = "";
+        error = null;
+        reversing = null;
+        refunding = false;
+        operation = Guid.NewGuid();
+    }
+
+    private void StartRefund(CancellationCompensation item)
+    {
+        Open(item);
+        refundDate = null;
+        refundMethod = PaymentMethod.Cash;
+        refundReference = null;
+        refunding = true;
+    }
+
+    private Task Refund()
+    {
+        if (selected is not { } item || busy) return Task.CompletedTask;
+        if (refundDate is not DateOnly date)
+        {
+            error = "Indica la fecha efectiva de devolución.";
+            return Task.CompletedTask;
+        }
+        return Save(() => Store.RegisterExternalCompensationRefundAsync(actor, AcademyId, item.Id, operation,
+            date, refundMethod, refundReference, reason, default));
+    }
+
+    private void StartReversal(Guid id)
+    {
+        reversing = id;
+        reason = "";
+        operation = Guid.NewGuid();
+    }
+
+    private Task Apply() => selected is { } item && Guid.TryParse(choice, out var charge)
+        ? Save(() => Store.ApplyCancellationCompensationAsync(actor, AcademyId, item.Id, charge, operation, default)) : Task.CompletedTask;
+    private Task Review() => selected is { } item
+        ? Save(() => Store.ReviewCancellationCorrectionAsync(actor, AcademyId, item.Id, Guid.TryParse(choice, out var id) ? id : null, reason, default))
+        : Task.CompletedTask;
+    private Task Reverse() => reversing is Guid id
+        ? Save(() => Store.ReverseCancellationApplicationAsync(actor, AcademyId, id, operation, reason, default)) : Task.CompletedTask;
+
+    private async Task Save(Func<Task<bool>> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        try
+        {
+            await action();
+            await Changed.InvokeAsync();
+            rows = await Store.CancellationCompensationsAsync(actor, AcademyId, StudentId, default);
+            selected = null;
+            message = "Operación económica registrada.";
+        }
+        catch (SessionCancellationException ex) { error = ex.Message; }
+        catch (FinancialPeriodClosedException ex) { error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { error = "La cuota o la compensación ha cambiado. Cierra y vuelve a consultar el listado."; }
+        catch (UnauthorizedAccessException) { error = "La operación ya no está disponible."; }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo confirmar la operación. Comprueba el estado antes de reintentar."; }
+        finally { busy = false; }
+    }
+
+    private string filter = "all";
+    private static bool IsPending(CancellationCompensation row) => !row.Restored &&
+        row.Kind == CancellationCorrectionKind.Compensation && row.Applications.All(a => a.Reversed);
+    private static bool NeedsReview(CancellationCompensation row) =>
+        !row.Restored && row.Kind == CancellationCorrectionKind.Review;
+    private List<CancellationCompensation> VisibleRows => rows.Where(row => filter switch
+    {
+        "pending" => IsPending(row),
+        "review" => NeedsReview(row),
+        "applied" => !row.Restored && row.Applications.Any(a => !a.Reversed && !a.RefundMethod.HasValue),
+        "refunded" => !row.Restored && row.Applications.Any(a => !a.Reversed && a.RefundMethod.HasValue),
+        _ => true
+    }).ToList();
+
+    private static string Resolution(CancellationCompensation row)
+    {
+        var entry = row.Applications.FirstOrDefault(x => !x.Reversed);
+        if (entry?.RefundMethod is { } method) return PaymentMethodText.Label(method);
+        return entry?.ChargeMonth is { } month ? $"Cuota de {month:MM/yyyy}" : "—";
+    }
+
+    private static string Status(CancellationCompensation row) => row.Restored ? "Clase restaurada" : row.Kind switch
+    {
+        CancellationCorrectionKind.Review => "Revisión económica pendiente",
+        CancellationCorrectionKind.DebtAdjustment => "Ajuste de deuda",
+        CancellationCorrectionKind.LinkedAdjustment => "Ajuste anterior vinculado",
+        _ when row.Applications.Any(a => !a.Reversed && a.RefundMethod.HasValue) => "Devuelta",
+        _ when row.Applications.Any(a => !a.Reversed) => "Aplicada",
+        _ => row.EligibleCharges.Count == 0 ? "Pendiente · sin cuota elegible" : "Compensación pendiente"
+    };
+}

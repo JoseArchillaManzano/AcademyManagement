@@ -1,0 +1,56 @@
+@page "/academy/{AcademyId:guid}/settlements/access"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Acceso docente a liquidaciones</PageTitle>
+<ViewHeading Title="Acceso docente a liquidaciones" BackHref="@($"/academy/{AcademyId}#settings")" BackText="Volver a configuración" />
+@if (error != null) { <p role="alert">@error</p> }
+@if (message != null) { <p role="status">@message</p> }
+@if (visibility is { } current)
+{
+    <fieldset disabled="@busy">
+        <legend>Permisos de profesores</legend>
+        <label><input type="checkbox" @bind="allowed" /> Permitir a los profesores consultar sus liquidaciones aprobadas</label>
+        <p>Se aplica a todos los meses. Cada profesor solo podrá consultar sus propios importes y pagos.</p>
+        <button class="primary-action" disabled="@(current.Allowed == allowed)" @onclick="() => Run(true)">Guardar acceso docente</button>
+    </fieldset>
+    <a href="@($"/academy/{AcademyId}/settlements")" data-enhance-nav="false">Ir a pagos a profesores</a>
+}
+@if (busy) { <p role="status">Actualizando permisos…</p> }
+else if (error != null) { <button @onclick="() => Run(false)">Volver a consultar</button> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private TeacherSettlementVisibility? visibility;
+    private bool allowed, busy;
+    private string? message, error;
+    protected override Task OnParametersSetAsync() => Run(false);
+
+    private async Task Run(bool save)
+    {
+        if (busy) return;
+        busy = true;
+        message = error = null;
+        var previous = visibility;
+        visibility = null;
+        try
+        {
+            var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+            if (save && previous != null)
+                await Store.ChangeTeacherSettlementVisibilityAsync(actor, AcademyId, previous.Version, allowed, default);
+            visibility = await Store.TeacherSettlementVisibilityAsync(actor, AcademyId, default);
+            allowed = visibility.Allowed;
+            if (save) message = "Acceso docente actualizado.";
+        }
+        catch (UnauthorizedAccessException) { error = "No tienes permiso para gestionar el acceso docente."; }
+        catch (DbUpdateConcurrencyException) { error = "La configuración ha cambiado. Vuelve a consultarla antes de guardar."; }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo verificar el acceso docente. Consulta de nuevo su estado."; }
+        finally { busy = false; }
+    }
+}

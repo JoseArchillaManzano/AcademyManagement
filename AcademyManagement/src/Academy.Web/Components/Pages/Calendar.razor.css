@@ -1,0 +1,8 @@
+.agenda-controls { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; }
+.closure-mobile { display:none; }
+@media (max-width:640px) {
+    .closure-list ::deep :is(th,td):is(:nth-child(1),:nth-child(3)) { display:none; }
+    .closure-mobile { display:block; margin-top:.3rem; color:var(--mud-palette-text-secondary); font-size:.85rem; }
+    .closure-list ::deep td:last-child { width:7.5rem; }
+    .closure-list ::deep td:last-child > button { white-space:nowrap; }
+}

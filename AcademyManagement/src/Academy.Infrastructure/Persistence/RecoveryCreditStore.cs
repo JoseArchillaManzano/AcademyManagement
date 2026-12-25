@@ -19,7 +19,7 @@ public sealed partial class AcademyStore
             var profile = await db.Profiles.SingleAsync(token);
             if (profile.Version != version) throw new DbUpdateConcurrencyException();
             if (!profile.ChangeRecoveryPolicy(policy)) return false;
-            AddRecoveryAudit(db, profile.Id, actor, profile.Id, "recovery.policy_changed", DateTimeOffset.UtcNow);
+            AddRecoveryAudit(db, profile.Id, actor, profile.Id, "recovery.policy_changed", db.Clock.GetUtcNow());
             await db.SaveChangesAsync(token);
             return true;
         }, token);
@@ -31,7 +31,7 @@ public sealed partial class AcademyStore
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
             var session = await scope.Sessions(db).SingleOrDefaultAsync(x => x.Id == sessionId, token)
                 ?? throw new UnauthorizedAccessException();
-            var now = DateTimeOffset.UtcNow;
+            var now = db.Clock.GetUtcNow();
             if (!CanEditAttendance(session.Status, session.StartsAt, now.UtcDateTime))
                 throw new AttendanceNotOpenException();
             var participant = await db.Set<SessionParticipant>().SingleOrDefaultAsync(p =>

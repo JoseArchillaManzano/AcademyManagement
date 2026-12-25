@@ -1,0 +1,36 @@
+@using System.Globalization
+
+<div class="statistics-month-picker" role="group" aria-label="@Label">
+    <span class="statistics-month-label">@Label</span>
+    <div class="statistics-month-controls">
+        <select aria-label="@($"{Label} (mes)")" @bind:get="Value.Month" @bind:set="ChangeMonth">
+            @for (var month = 1; month <= (Value.Year == Max.Year ? Max.Month : 12); month++)
+            {
+                <option value="@month">@Spanish.DateTimeFormat.GetMonthName(month)</option>
+            }
+        </select>
+        <select aria-label="@($"{Label} (año)")" @bind:get="Value.Year" @bind:set="ChangeYear">
+            @for (var year = Max.Year; year >= Math.Min(Math.Max(1, Max.Year - 100), Value.Year); year--)
+            {
+                <option value="@year">@year</option>
+            }
+        </select>
+    </div>
+</div>
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public DateOnly Value { get; set; }
+    [Parameter] public EventCallback<DateOnly> ValueChanged { get; set; }
+    [Parameter, EditorRequired] public DateOnly Max { get; set; }
+
+    private Task ChangeMonth(int month) =>
+        month >= 1 && month <= (Value.Year == Max.Year ? Max.Month : 12)
+            ? ValueChanged.InvokeAsync(new DateOnly(Value.Year, month, 1)) : Task.CompletedTask;
+
+    private Task ChangeYear(int year) =>
+        year >= 1 && year <= Max.Year
+            ? ValueChanged.InvokeAsync(new DateOnly(year, year == Max.Year ? Math.Min(Max.Month, Value.Month) : Value.Month, 1))
+            : Task.CompletedTask;
+}

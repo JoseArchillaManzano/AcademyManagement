@@ -59,6 +59,13 @@ public class TenantTests
         Assert.Collection(history.Records,
             item => { Assert.Equal(next, item.YearId); Assert.Equal(level, item.LevelId); },
             item => { Assert.Equal(year, item.YearId); Assert.Equal(level, item.LevelId); });
+        var profile = await access.StudentAsync(ownerA, a.Id, student.Id, default);
+        Assert.Equal(student.Id, profile.Id);
+        Assert.Equal(student.Version, profile.Version);
+        Assert.Equal("Tutor sintético", Assert.Single(profile.Guardians));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.StudentAsync(ownerB, a.Id, student.Id, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.StudentAsync(ownerB, b.Id, student.Id, default));
+
         await access.RenameStudentAsync(ownerA, a.Id, student.Id, student.Version, "Ana María", "Ejemplo", default);
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             access.EndStudentAsync(ownerA, a.Id, student.Id, student.Version, student.JoinedOn, default));
@@ -142,16 +149,30 @@ public class TenantTests
         Assert.Empty(await access.ServiceRatesAsync(ownerA, a.Id, service, default));
         Assert.True(await access.AddServiceRateAsync(ownerA, a.Id, service, 12m, effective, null, default));
         Assert.True(await access.AddServiceRateAsync(ownerA, a.Id, service, 13m, effective.AddMonths(1), null, default));
-        await Assert.ThrowsAsync<ArgumentException>(() =>
+        await Assert.ThrowsAsync<CatalogRateException>(() =>
             access.AddServiceRateAsync(ownerA, a.Id, service, 1m, effective.AddDays(1), effective.AddMonths(1), default));
         var serviceRates = await access.ServiceRatesAsync(ownerA, a.Id, service, default);
         Assert.Equal(2, serviceRates.Count);
         Assert.Equal(12m, serviceRates[1].Price);
         Assert.Equal(effective.AddMonths(1), serviceRates[1].To);
+        var rateService = await access.AddServiceAsync(ownerA, a.Id, "Tarifas aisladas", "", default);
+        await access.AddServiceRateAsync(ownerA, a.Id, rateService, 4.5m, effective, null, default);
+        var originalRate = Assert.Single(await access.ServiceRatesAsync(ownerA, a.Id, rateService, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ArchiveServiceRateAsync(ownerB, b.Id,
+            rateService, originalRate.Id, originalRate.Version, default));
+        Assert.True(await access.UpdateServiceRateAsync(ownerA, a.Id, rateService,
+            originalRate.Id, originalRate.Version, 5m, effective, null, default));
+        var revisions = await access.ServiceRatesAsync(ownerA, a.Id, rateService, default);
+        Assert.Equal(4.5m, Assert.Single(revisions, r => r.Archived).Price);
+        var correctedRate = Assert.Single(revisions, r => !r.Archived);
+        Assert.Equal(5m, correctedRate.Price);
+        await access.ArchiveServiceRateAsync(ownerA, a.Id, rateService, correctedRate.Id, correctedRate.Version, default);
+        Assert.All(await access.ServiceRatesAsync(ownerA, a.Id, rateService, default), r => Assert.True(r.Archived));
+        Assert.True(await access.AddServiceRateAsync(ownerA, a.Id, rateService, 6m, effective, null, default));
         Assert.Empty((await access.CatalogAsync(ownerB, b.Id, default)).Services);
         var entries = await access.CatalogAsync(ownerA, a.Id, default);
         var subjectEntry = Assert.Single(entries.Subjects);
-        var serviceEntry = Assert.Single(entries.Services);
+        var serviceEntry = Assert.Single(entries.Services, item => item.Id == service);
         var levelEntry = Assert.Single(entries.Levels, x => x.Id == level);
         var science = await access.AddSubjectAsync(ownerA, a.Id, "Ciencias", default);
         await access.AddGroupAsync(ownerA, a.Id, "Grupo mixto", service, [subjectEntry.Id, science], [level, higher], default);
@@ -337,6 +358,7 @@ public class TenantTests
         var storedDraft = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Drafts);
         Assert.Equal(33.01m, storedDraft.Total);
         Assert.False(storedDraft.RequiresReview);
+        Assert.True(storedDraft.Ready);
         Assert.Empty((await access.PreviewBillingAsync(ownerB, b.Id, monday, default)).Drafts);
         await using (var tenantDrafts = AcademyStore.ForTenant(db, a.Id))
         {
@@ -352,9 +374,13 @@ public class TenantTests
             slot with { GroupId = missingGroup, Day = DayOfWeek.Saturday, RoomId = null, Start = new TimeOnly(11, 0), End = new TimeOnly(12, 30) }, default);
         await access.RegisterEnrollmentAsync(ownerA, a.Id, linked.Id, missingGroup, monday, monday.AddDays(28), [missingSlot], default);
         await access.GenerateSessionsAsync(ownerA, a.Id, monday, default);
-        var missing = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Students, x => x.StudentId == linked.Id);
+        var afterEnrollment = await access.PreviewBillingAsync(ownerA, a.Id, monday, default);
+        var missing = Assert.Single(afterEnrollment.Students, x => x.StudentId == linked.Id);
         Assert.Null(missing.Total);
         Assert.Contains(missing.Lines, x => x.Source == PreviewRateSource.Missing && x.Minutes == 90 && x.Amount == null);
+        var outdated = Assert.Single(afterEnrollment.Drafts);
+        Assert.True(outdated.Outdated);
+        Assert.False(outdated.Ready);
         var dueDate = preview.Today.AddDays(10);
         var staleIssue = await access.IssueMonthlyDraftsAsync(ownerA, a.Id, monday, dueDate,
             [new(storedDraft.Id, storedDraft.Version)], default);
@@ -369,6 +395,7 @@ public class TenantTests
         await access.GenerateMonthlyDraftsAsync(ownerA, a.Id, monday, default);
         var currentDraft = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Drafts);
         Assert.Equal(51.01m, currentDraft.Total);
+        Assert.True(currentDraft.Ready);
         Assert.NotEqual(storedDraft.Version, currentDraft.Version);
         var approvals = new[] { new DraftForIssue(currentDraft.Id, currentDraft.Version) };
         await Assert.ThrowsAsync<ChargeDueDateException>(() =>
@@ -455,6 +482,11 @@ public class TenantTests
         var paidPreview = Assert.Single((await access.PreviewBillingAsync(ownerA, a.Id, monday, default)).Issued);
         Assert.Equal(10.01m, paidPreview.Paid);
         Assert.Equal(0m, paidPreview.Balance);
+        var usedRate = Assert.Single(await access.ServiceRatesAsync(ownerA, a.Id, service, default), r => r.Used);
+        await Assert.ThrowsAsync<CatalogRateException>(() => access.UpdateServiceRateAsync(ownerA, a.Id,
+            service, usedRate.Id, usedRate.Version, 99m, usedRate.From, usedRate.To, default));
+        await Assert.ThrowsAsync<CatalogRateException>(() => access.ArchiveServiceRateAsync(ownerA, a.Id,
+            service, usedRate.Id, usedRate.Version, default));
         var annual = await access.AnnualBillingAsync(ownerA, a.Id, monday, default);
         var annualCharge = Assert.Single(annual.Charges, charge => charge.Id == currentDraft.Id);
         Assert.Equal(10.01m, annualCharge.Paid);
@@ -565,9 +597,7 @@ public class TenantTests
         var switchDate = saturday.AddDays(7);
         await access.EndEnrollmentAsync(ownerA, a.Id, rosaEnrollment, enrollmentForChange.Version, switchDate, default);
         await access.RegisterEnrollmentAsync(ownerA, a.Id, irene.Id, groupId, switchDate, limit, [registeredSlot], default);
-        var replacementCount = await access.ReconcileSessionsAsync(ownerA, a.Id, futureMonth, default);
-        Assert.Equal(replacementCount.Participants, replacementCount.ParticipantsRemoved);
-        Assert.True(replacementCount.Participants > 0);
+        Assert.Equal(new SessionGeneration(0, 0), await access.ReconcileSessionsAsync(ownerA, a.Id, futureMonth, default));
 
         var independentPlan = plan with { Day = DayOfWeek.Sunday, Start = new TimeOnly(9, 0), End = new TimeOnly(10, 0) };
         var independentId = await access.AddScheduleAsync(ownerA, a.Id, independentPlan, default);
@@ -624,7 +654,7 @@ public class TenantTests
         Assert.False(Assert.Single(updated.Subjects, x => x.Id == subjectEntry.Id).IsActive);
         Assert.False(Assert.Single(updated.Services, x => x.Id == service).IsActive);
         Assert.Equal(2, (await access.ServiceRatesAsync(ownerA, a.Id, service, default)).Count);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+        await Assert.ThrowsAsync<CatalogRateException>(() =>
             access.AddServiceRateAsync(ownerA, a.Id, service, 14m, effective.AddMonths(2), null, default));
         var retained = await access.AcademicHistoryAsync(ownerA, a.Id, student.Id, default);
         Assert.DoesNotContain(retained.Levels, entry => entry.Id == level);

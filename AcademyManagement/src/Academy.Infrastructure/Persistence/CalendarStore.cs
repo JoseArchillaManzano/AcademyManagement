@@ -16,6 +16,14 @@ public sealed record CalendarFilters(List<GroupOption> Groups, List<GroupOption>
 
 public sealed partial class AcademyStore
 {
+    public Task<List<CalendarClosure>> CalendarClosuresAsync(string actor, Guid academy, DateOnly from, DateOnly to,
+        CancellationToken token, bool includeCancelled = false) =>
+        WithTenantAccessAsync(actor, academy, ManageSchedules, false, db =>
+            db.Set<CalendarException>().Where(x => x.StartDate < to && x.EndDate > from && (includeCancelled || !x.IsCancelled))
+                .OrderBy(x => x.StartDate).ThenBy(x => x.Reason).ThenBy(x => x.Id)
+                .Select(x => new CalendarClosure(x.Id, x.StartDate, x.EndDate, x.Reason, x.Type, x.IsCancelled))
+                .ToListAsync(token), token);
+
     public Task<CalendarFilters> CalendarFiltersAsync(string actor, Guid academy, CancellationToken token) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {
@@ -82,7 +90,7 @@ public sealed partial class AcademyStore
             reason = reason.Trim();
             if (through < from || through == DateOnly.MaxValue || !Enum.IsDefined(type) || reason.Length is < 1 or > 200)
                 throw new ArgumentException("Invalid calendar closure.");
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Scheduled && s.OriginDate >= from && s.OriginDate <= through, token))
                 throw ApprovedSessionChange();
@@ -98,6 +106,7 @@ public sealed partial class AcademyStore
             };
             db.Add(closure);
             await AddGroupAuditAsync(db, actor, closure.Id, "calendar_exception.created", token);
+            await QueueAgendaRangeAsync(db, closure.StartDate, closure.EndDate, token);
             await db.SaveChangesAsync(token);
             return closure.Id;
         }, token);
@@ -108,7 +117,7 @@ public sealed partial class AcademyStore
             var closure = await db.Set<CalendarException>().SingleOrDefaultAsync(x => x.Id == id, token)
                 ?? throw new UnauthorizedAccessException();
             if (closure.IsCancelled) return false;
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Cancelled && s.OriginDate >= closure.StartDate && s.OriginDate < closure.EndDate &&
                 !db.Set<CalendarException>().Any(c => c.Id != id && !c.IsCancelled &&
@@ -116,6 +125,7 @@ public sealed partial class AcademyStore
                 throw ApprovedSessionChange();
             closure.IsCancelled = true;
             await AddGroupAuditAsync(db, actor, id, "calendar_exception.cancelled", token);
+            await QueueAgendaRangeAsync(db, closure.StartDate, closure.EndDate, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

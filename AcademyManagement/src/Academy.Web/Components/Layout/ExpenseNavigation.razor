@@ -1,0 +1,14 @@
+<nav class="expense-tabs" aria-label="Secciones de gastos" data-enhance-nav="false">
+    <a href="@(Root + Range)" aria-current="@(Active == "list" ? "page" : null)">Movimientos</a>
+    <a href="@(Root + "/recurring" + Range)" aria-current="@(Active == "rules" ? "page" : null)">Gastos recurrentes</a>
+    <a href="@(Root + "/categories" + Range)" aria-current="@(Active == "categories" ? "page" : null)">Categorías</a>
+</nav>
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+    [Parameter] public DateOnly? From { get; set; }
+    [Parameter] public DateOnly? Through { get; set; }
+    private string Root => $"/academy/{AcademyId}/expenses";
+    private string Range => From is DateOnly first && Through is DateOnly last ?
+        $"?from={first:yyyy-MM-dd}&through={last:yyyy-MM-dd}" : "";
+}

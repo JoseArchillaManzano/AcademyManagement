@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>Códigos de recuperación</title><link rel="stylesheet" href="/app.css" /></head>
+<body>
+<main class="account-content"><section class="login-card">
+    <h1>Códigos de recuperación</h1>
+    <p>Guárdalos fuera de la aplicación en un lugar privado. Puedes usar cada código una vez.</p>
+    <ul aria-label="Códigos de recuperación">
+        @foreach (var recoveryCode in Codes) { <li><code>@recoveryCode</code></li> }
+    </ul>
+    <a href="/login">Iniciar sesión con el autenticador</a>
+</section></main>
+</body>
+</html>
+@code { [Parameter, EditorRequired] public string[] Codes { get; set; } = []; }

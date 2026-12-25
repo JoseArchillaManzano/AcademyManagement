@@ -108,17 +108,35 @@ El propietario autorizó los bloques 5.1 a 5.5 y confirmó sus reglas. [Plan té
 
 **Aceptación:** profesor cobra aunque no asista nadie; cancelación sin decisión bloquea aprobación; recuperación no duplica coste; totales conciliables, separación devengo/caja y gastos docentes no duplicados.
 
+**Revisión de Profesores y Catálogos.** El listado separa correo y teléfono. La edición del catálogo y las tarifas usan pantallas propias. Añadir, corregir y retirar tarifas conserva el histórico y protege cuotas emitidas y periodos cerrados. Release compiló con cero errores y avisos y pasaron 58 pruebas en PostgreSQL 16.4 y Edge. La migración `ServiceRateCorrections` se aplicó y verificó en la base local de desarrollo. [Diseño de interfaz](06-ui-design.md#profesores-y-catálogos)
+
 ## Fase 6 — Preparación y despliegue piloto
 
-La implementación queda pendiente de la aprobación del [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).
-- [ ] **6.1 Seguridad y autorización.** Aislamiento, permisos, MFA de propietario, autenticación, sesiones y secretos.
+El bloque 6.1 está en curso conforme al [plan técnico de la Fase 6](12-phase-6-pilot-plan.md).
+
+**Primer incremento de 6.1.** Validación del sello de seguridad y de la caducidad tanto en HTTP como en acciones de Blazor. Release compiló con cero errores y avisos y pasaron 58 pruebas con PostgreSQL 16.4 temporal y Edge. La prueba web verifica el bloqueo de la escritura con un sello revocado y el rechazo de un cierre de sesión sin token antifalsificación. No requiere migración. MFA y recuperación operativa siguen pendientes. [ADR 014](adr/014-interactive-session-validation.md)
+**Sesiones y MFA en 6.1.** La revocación distingue pestañas de un mismo inicio de sesión de los inicios independientes. El MFA es obligatorio para cuentas de propietario y su restablecimiento local exige verificación previa, academia, cuenta, referencia, motivo y confirmación. Release terminó con cero errores y avisos. Pasaron 58 pruebas en PostgreSQL 16.4 y Edge, con rechazo de academia incorrecta, cancelación, auditoría, revocación y alta obligatoria de otro autenticador. Los dos modelos EF coinciden con sus migraciones. La validación del comando dentro del Compose de producción se integra en 6.4. [Procedimiento operativo](13-owner-mfa-recovery.md)
+
+- [ ] **6.1 Seguridad y autorización.** Sesiones y MFA verificados. Quedan la revisión final de accesos operativos, secretos y protección frente a intentos de autenticación.
 - [ ] **6.2 Importación y exportación.** Plantillas Excel, validación, vista previa, exportación y conciliación con cuadernos.
-- [ ] **6.3 Usabilidad y PWA.** Comparación con prototipos, accesibilidad, adaptación, reconexión e instalación.
+- [ ] **6.3 Usabilidad y PWA.** Horario semanal incluye calendario con solapamientos, vistas diarias por aula y profesor, listado con vigencias y alta atómica de varios días. Grupos y aulas incorpora pestañas, filtros, ordenación, paginación, diálogos y un resumen de horarios y matrículas vigentes. La ficha detallada del grupo queda aplazada. Quedan la revisión general de pantallas, accesibilidad, reconexión e instalación.
 - [ ] **6.4 Infraestructura.** Aceptación Docker, despliegue reproducible, proxy HTTPS, secretos y migraciones.
 - [ ] **6.5 Copias y monitorización.** Copias externas cifradas, restauración probada, alertas y recuperación.
 - [ ] **6.6 Piloto.** Datos sintéticos, aceptación, formación, privacidad de menores, licencias y puesta en producción autorizada.
 
 **Aceptación:** restauración comprobada, pruebas de uso real aprobadas por propietario y profesores, datos iniciales conciliados, sin acceso cruzado. No introducir datos reales hasta cumplir seguridad y privacidad.
 
+### Adopción del Design System
+
+El propietario aprobó el [Design System](design-system/README.md) y el orden de adopción. Alumnos y Matrículas forman un mismo bloque con [entregas independientes](design-system/08-recorrido-alumnos-matriculas.md). El primer incremento de Alumnos incorpora búsqueda conjunta tolerante a tildes, ordenación y paginación, y diálogo de alta con validación y descarte. Release y la regresión con PostgreSQL y Edge están verificadas. El propietario validó ese incremento. El segundo incorpora una ficha propia, enlaces de vuelta desde Contactos, Nivel y Asistencia y recuperación del contexto del directorio. El propietario validó la ficha y autorizó Matrículas. El incremento de Matrículas separa el directorio, el alta y el cambio o cierre. Incluye entrada desde la ficha con alumno preseleccionado. El propietario validó el directorio y los formularios de Matrículas. Horario semanal muestra plazas ocupadas y libres y alumnos por franja a la fecha de referencia. El alta contextual reutiliza el formulario de matrícula y devuelve al mismo detalle tras guardar o cancelar. El propietario validó plazas y alta desde Horario semanal. En Cobros se adoptaron diálogos para emisión, cobro completo, anulación y ajuste, tablas paginadas y búsqueda por alumno en cuotas y Caja. Se conserva el periodo al volver de una cuota o justificante a su módulo de origen. El propietario validó Cobros. Asistencia incorpora recuentos en Pasar lista, búsqueda por alumno, cambios pendientes, historial por mes y retorno contextual a Sesiones, agenda docente e historial. Asistencia queda pendiente de validación del propietario. [Pruebas de Asistencia](08-testing-strategy.md#adopción-de-asistencia) [Pruebas de Cobros](08-testing-strategy.md#adopción-de-cobros) [Pruebas de la ficha](08-testing-strategy.md#ficha-del-alumno) · [Pruebas de Matrículas](08-testing-strategy.md#directorio-y-formularios-de-matrículas)
+
+Catálogos adopta las pestañas de mantenimiento, diálogos de alta y edición y tablas con búsqueda y filtros. Servicios muestra la tarifa vigente única. Niveles incorpora filtro por categoría y orden natural. La gestión de vigencias sigue en Tarifas y la creación conjunta de servicio y tarifa queda para una decisión posterior. [Diseño de interfaz](06-ui-design.md)
+
+Agenda de clases sigue cuatro entregas aprobadas. El propietario validó Día y Listado con acceso a Pasar lista. El propietario validó Semana, Mes y Festivos y cierres. El propietario validó la reconciliación automática y las incidencias de la tercera entrega. La cuarta incorpora el detalle de clase y la cancelación puntual con revisión de consecuencias. Queda para validación del propietario. La generación y reconciliación manual siguen accesibles. Se conserva el horizonte existente de 60 días más el resto de su último mes. La cancelación recalcula borradores afectados, libera recuperaciones reservadas y queda bloqueada si afecta a cuotas emitidas, liquidaciones aprobadas o periodos cerrados. [ADR de cancelación puntual](adr/016-session-cancellation.md) [Diseño de interfaz](06-ui-design.md#agenda-de-clases)
+
 ## Posterior al piloto
 Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos complejos, apps nativas, offline, contratación SaaS y multisede según demanda. Antes de vender: revisar aislamiento reforzado (RLS), soporte auditado, licencias, contratos y operación. No incluir automáticamente en MVP.
+
+### Revisión final de Agenda
+
+La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.16 y las correcciones de matrículas de última hora y seguimiento histórico. Se incorporan los ajustes vinculados, la aplicación de compensaciones a mensualidades posteriores, la revisión de ajustes anteriores y la restauración auditada. Las compensaciones sin cuota elegible siguen pendientes. Se incorpora el registro auditado en Caja de devoluciones externas íntegras y su anulación administrativa. [ADR 017](adr/017-cancellation-compensations.md)

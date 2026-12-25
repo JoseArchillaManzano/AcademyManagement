@@ -18,6 +18,7 @@
         <OwnerDashboard @key="AcademyId" AcademyId="AcademyId" />
         <div class="form-pair">
         <section id="settings"><h2>Configuración</h2>
+            <p><a href="@($"/academy/{AcademyId}/settlements/access")" data-enhance-nav="false">Acceso docente a liquidaciones</a></p>
             <div class="validated-field">
                 <label>Nombre de la academia<input @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" maxlength="160" /></label>
                 <FieldError Errors="fieldErrors" Field="@nameof(name)" />

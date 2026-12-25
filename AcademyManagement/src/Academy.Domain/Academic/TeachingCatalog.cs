@@ -27,4 +27,5 @@ public sealed class HourlyRate
     public decimal PricePerHour { get; set; }
     public DateOnly ValidFrom { get; set; }
     public DateOnly? ValidTo { get; set; }
+    public bool IsArchived { get; set; }
 }

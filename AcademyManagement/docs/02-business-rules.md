@@ -44,7 +44,7 @@
 | COB-05 | D | Recuperación sin segundo cobro. |
 | COB-06 | C | Pago a principios de mes. |
 | COB-07 | C | Efectivo, transferencia, Bizum; registro manual. |
-| COB-08 | D | Pagos parciales y aplicación a varias cuotas del mismo alumno. |
+| COB-08 | D | Pagos parciales y aplicación a varias cuotas del mismo alumno, aplazados. El flujo vigente cubre el saldo completo de una cuota emitida. |
 | COB-09 | D | Conservar deuda histórica. |
 | COB-10 | C | Baja a mitad de mes: decisión manual sobre devolución/ajuste. |
 | COB-11 | D | Cuota emitida no se edita silenciosamente; ajustes auditados. |
@@ -130,3 +130,17 @@ El margen directo atribuye las líneas emitidas al grupo y servicio guardados al
 - Asistencia es presentes divididos por presentes, ausentes y ausencias justificadas según la última revisión. Cobertura es registros sobre participantes esperados en sesiones que ya han comenzado. Se muestran aparte las asistencias sin registrar. Un aviso previo sin marca no cuenta como falta de registro. Si el propietario confirma una corrección de asistencia, la marca cuenta y se conserva la plaza liberada en la ocupación. Las tasas se muestran como «Sin datos» cuando su denominador es cero.
 - Recuperaciones pendientes cuenta una vez cada derecho disponible, reservado o pendiente de revisión en la fecha de referencia. Se excluyen consumidos, revocados y denegados. Para meses anteriores se reconstruye el estado con la auditoría. Las recuperaciones completadas se muestran por separado en el mes local en el que se confirmó la asistencia. Si se confirma el mes siguiente, el derecho permanece en el estado que tenía al cierre anterior y el consumo se cuenta en el mes de la confirmación.
 - La deuda del mes es el importe neto de sus cuotas emitidas menos sus cobros aplicados vigentes, incluidos los que se recibieron después. El resultado operativo registrado resta de esas cuotas los gastos generales devengados y las liquidaciones docentes aprobadas. Los borradores calculados se muestran aparte. El flujo de caja utiliza fechas de pago efectivas y se calcula como cobros vigentes menos pagos de gastos y pagos docentes vigentes. Los importes se agrupan por moneda.
+
+## Actualización automática de la Agenda
+
+La planificación recurrente y las matrículas actualizan la Agenda dentro del horizonte de 60 días más el resto del último mes. Tras una interrupción se pueden generar sesiones faltantes de meses abiertos desde el primer arranque automatizado, conservando el historial de asistencia. Los meses anteriores al primer arranque y los periodos reabiertos requieren intervención explícita del propietario. Los periodos cerrados permanecen protegidos y los conflictos con cuotas emitidas, liquidaciones aprobadas o recuperaciones quedan pendientes de revisión.
+
+## Cancelación puntual de clases
+
+El propietario puede cancelar una sesión concreta antes de su hora de inicio. Debe revisar las consecuencias y registrar un motivo. La clase y su historial se conservan; la franja semanal y las matrículas siguen vigentes. La clase deja de ser facturable y se recalculan los borradores afectados. Una cuota emitida, una liquidación aprobada o un periodo cerrado bloquean el guardado. Un ajuste manual genérico carece de vínculo con la clase y por sí solo no desbloquea la operación.
+
+Las reservas de recuperación con destino a la clase cancelada se anulan y dejan disponible su derecho. Los avisos que tenían origen en la clase cancelada se invalidan con sus reservas futuras. Si una recuperación vinculada ya empezó, se consumió o está pendiente de revisión, se exige resolver la incidencia histórica. La cancelación no concede derechos a alumnos habituales. El propietario puede decidir la remuneración o dejarla pendiente para Liquidaciones. [ADR 016](adr/016-session-cancellation.md)
+
+Las líneas emitidas de una clase cancelada se corrigen mediante ajustes vinculados o compensaciones cuando la cuota está saldada. La revisión de un posible ajuste anterior requiere confirmación del propietario y deja constancia de su decisión. El devengo se corrige en el mes local de cancelación. El propietario puede aplicar cada compensación íntegramente a una cuota posterior del mismo alumno y academia con saldo suficiente, incluso si se aplica junto a otras. La cuota puede quedar saldada sin movimiento de efectivo. Las obligaciones reconocidas no bloquean el cierre. Las revisiones pendientes sí. Las compensaciones siguen pendientes si no existe cuota elegible. El propietario puede restaurar una clase futura válida con motivo y revisión de sus efectos. Véase [ADR 017](adr/017-cancellation-compensations.md).
+
+Una devolución externa íntegra reconocida por el propietario liquida la compensación y genera una salida de Caja en la fecha efectiva. La anulación motivada corrige ese día y devuelve el estado pendiente a la compensación. Se conservan cobro, justificante, devengo e historial.

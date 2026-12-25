@@ -1,0 +1,442 @@
+@page "/academy/{AcademyId:guid}/enrollments/new"
+@page "/academy/{AcademyId:guid}/enrollments/{EnrollmentId:guid}/edit"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject NavigationManager Navigation
+
+<PageTitle>@Title</PageTitle>
+<MudPopoverProvider />
+<ViewHeading Title="@Title">
+    <a class="view-back" href="@ReturnPath" data-enhance-nav="false" @onclick="Cancel" @onclick:preventDefault>
+        @(FromPlanner ? "Volver al horario semanal" : FromStudentProfile ? "Volver a la ficha" : "Volver a matrículas")
+    </a>
+</ViewHeading>
+
+@if (error is not null)
+{
+    <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert>
+}
+@if (overview is { } view)
+{
+    @if (editing is { } entry)
+    {
+        <div class="enrollment-summary">
+            <strong>@entry.Student · @entry.Group</strong>
+            <p>Vigencia actual @EnrollmentText.Dates(entry.From, entry.To)</p>
+            @if (entry.Slots.Count > 0)
+            {
+                <details>
+                    <summary>Franjas e historial de vigencias</summary>
+                    @foreach (var slot in entry.Slots) { <div>@EnrollmentText.Slot(slot)</div> }
+                </details>
+            }
+        </div>
+    }
+    @if (stale)
+    {
+        <button type="button" @onclick="Load">Recargar matrícula</button>
+    }
+    else if (confirmDiscard)
+    {
+        <MudAlert Severity="Severity.Warning">¿Descartar los cambios de la matrícula?</MudAlert>
+        <div class="enrollment-actions">
+            <button type="button" @onclick="() => confirmDiscard = false">Seguir editando</button>
+            <button type="button" @onclick="Discard">Descartar</button>
+        </div>
+    }
+    else if (review != Review.None)
+    {
+        <section>
+            <h2 @ref="reviewHeading" tabindex="-1">@(review == Review.Create ? "Revisar matrícula" : "Revisar cierre")</h2>
+            @if (review == Review.Create)
+            {
+                <p><strong>@selectedStudent?.Name · @view.Groups.FirstOrDefault(g => g.Id == group)?.Name</strong></p>
+                <p>@EnrollmentText.Dates(from!.Value, to)</p>
+                <ul>
+                    @foreach (var slot in GroupSlots.Where(slot => selectedSlots.Contains(slot.Id)))
+                    {
+                        <li>@EnrollmentText.Slot(slot)</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <p>@(from == editing?.From
+                    ? $"La matrícula se anulará desde su inicio ({from:dd/MM/yyyy}) y quedará en el historial."
+                    : $"La matrícula se cerrará desde el {from:dd/MM/yyyy}. Las clases anteriores se conservan.")</p>
+            }
+            @if (reviewRequired)
+            {
+                <label><input type="checkbox" disabled="@busy" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+            }
+            <div class="enrollment-actions">
+                <button type="button" disabled="@busy" @onclick="BackToForm">Volver al formulario</button>
+                <button type="button" class="primary-action" disabled="@busy" @onclick="Save">
+                    @(busy ? "Guardando…" : review == Review.Create ? "Matricular alumno" : "Confirmar cierre de matrícula")
+                </button>
+            </div>
+        </section>
+    }
+    else if (editing is null && (view.Students.Count == 0 || view.Slots.Count == 0))
+    {
+        <p>Para matricular necesitas un alumno y un grupo con franjas semanales.</p>
+    }
+    else
+    {
+        <fieldset class="enrollment-fields" disabled="@busy">
+            <legend>@(editing is null ? "Datos de la matrícula" : "Cambio de franjas o cierre")</legend>
+            @if (editing is null)
+            {
+                @if (context is not null)
+                {
+                    <div class="enrollment-context"><span>Alumno</span><strong>@context.Name</strong></div>
+                }
+                else
+                {
+                    <div class="validated-field">
+                        <MudAutocomplete T="GroupOption" Label="Alumno" Variant="Variant.Outlined" Dense="true"
+                                         Value="selectedStudent" ValueChanged="ChooseStudent" SearchFunc="SearchStudents"
+                                         ToStringFunc="StudentName" Clearable="true" ResetValueOnEmptyText="true"
+                                         MaxItems="20" Error="@(errors.Get(nameof(selectedStudent)) is not null)"
+                                         ErrorText="@errors.Get(nameof(selectedStudent))">
+                            <NoItemsTemplate><MudText Class="pa-2">No hay alumnos que coincidan.</MudText></NoItemsTemplate>
+                        </MudAutocomplete>
+                    </div>
+                }
+                <div class="validated-field">
+                    <label>Grupo
+                        <select aria-label="Grupo" @attributes="errors.Attributes(nameof(group))" @bind="group" @bind:after="GroupChanged">
+                            <option value="">Selecciona un grupo</option>
+                            @foreach (var item in view.Groups) { <option value="@item.Id">@item.Name</option> }
+                        </select>
+                    </label>
+                    <FieldError Errors="errors" Field="@nameof(group)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de inicio
+                        <input type="date" @attributes="errors.Attributes(nameof(from))" @bind="from" @bind:after="DatesChanged" />
+                    </label>
+                    <FieldError Errors="errors" Field="@nameof(from)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de fin (exclusiva, opcional)
+                        <input type="date" @attributes="errors.Attributes(nameof(to))" @bind="to" @bind:after="DatesChanged" />
+                    </label>
+                    <FieldError Errors="errors" Field="@nameof(to)" />
+                </div>
+            }
+            else
+            {
+                <div class="validated-field">
+                    <label>Fecha efectiva
+                        <input type="date" @attributes="errors.Attributes(nameof(from))" @bind="from" @bind:after="DatesChanged" />
+                    </label>
+                    <FieldError Errors="errors" Field="@nameof(from)" />
+                </div>
+                <p>Los horarios anteriores a la fecha efectiva se conservan.</p>
+            }
+            @if (group is not null)
+            {
+                <fieldset class="enrollment-slots" @attributes="errors.Attributes(nameof(selectedSlots))">
+                    <legend>Franjas fijas</legend>
+                    @if (GroupSlots.Length == 0) { <p>Este grupo todavía no tiene franjas asociadas.</p> }
+                    @foreach (var slot in GroupSlots)
+                    {
+                        <label><input type="checkbox" checked="@selectedSlots.Contains(slot.Id)"
+                            @onchange="args => SelectSlot(slot.Id, args)" /> @EnrollmentText.Slot(slot)</label>
+                    }
+                    <FieldError Errors="errors" Field="@nameof(selectedSlots)" />
+                </fieldset>
+            }
+            @if (reviewRequired)
+            {
+                <label class="enrollment-review"><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
+            }
+            <div class="enrollment-actions">
+                <button type="button" @onclick="Cancel">Cancelar</button>
+                @if (editing is null)
+                {
+                    <button type="button" class="primary-action" @onclick="ReviewCreation">Revisar matrícula</button>
+                }
+                else
+                {
+                    <button type="button" @onclick="ReviewEnding">Cerrar matrícula</button>
+                    <button type="button" class="primary-action" @onclick="Save">
+                        @(busy ? "Guardando…" : "Guardar nuevas franjas")
+                    </button>
+                }
+            </div>
+        </fieldset>
+    }
+}
+else if (error is null)
+{
+    <p role="status">Cargando matrícula…</p>
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+
+@code {
+    private enum Review { None, Create, End }
+    private static readonly CompareInfo Spanish = CultureInfo.GetCultureInfo("es-ES").CompareInfo;
+    private readonly FieldErrors errors = new();
+    private readonly HashSet<Guid> selectedSlots = [];
+
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid? EnrollmentId { get; set; }
+    [SupplyParameterFromQuery(Name = "student")] public Guid? StudentContext { get; set; }
+    [SupplyParameterFromQuery] public bool FromProfile { get; set; }
+    [SupplyParameterFromQuery] public Guid? Schedule { get; set; }
+    [SupplyParameterFromQuery] public string? ScheduleDate { get; set; }
+    [SupplyParameterFromQuery] public string? Planner { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+
+    private string Root => $"/academy/{AcademyId}/enrollments";
+    private string Title => EnrollmentId is null ? "Nueva matrícula" : "Editar matrícula";
+    private bool FromStudentProfile => FromProfile && context is not null && EnrollmentId is null;
+    private bool FromPlanner => EnrollmentId is null && Schedule.HasValue &&
+        Planner?.StartsWith($"/academy/{AcademyId}/schedules?", StringComparison.Ordinal) == true &&
+        !Planner.Contains('#');
+    private string ReturnPath => FromPlanner ? Planner! : FromStudentProfile ? $"/academy/{AcademyId}/students/{context!.Id}"
+        : $"{Root}?resume=true{(context is { } learner ? $"&student={learner.Id}" : "")}";
+    private EnrollmentSlot[] GroupSlots => overview?.Slots.Where(slot => slot.GroupId == group).ToArray() ?? [];
+
+    private EnrollmentsView? overview;
+    private EnrollmentRow? editing;
+    private GroupOption? context, selectedStudent;
+    private Guid? group;
+    private DateOnly? from, to;
+    private string actor = "";
+    private string? error;
+    private Review review;
+    private bool busy, dirty, confirmDiscard, stale, reviewRequired, ownerReview, focusReview;
+    private ElementReference reviewHeading;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        overview = null;
+        context = selectedStudent = null;
+        editing = null;
+        group = null;
+        from = to = null;
+        selectedSlots.Clear();
+        errors.Clear();
+        error = null;
+        review = Review.None;
+        dirty = confirmDiscard = stale = reviewRequired = ownerReview = false;
+
+        try
+        {
+            var view = await Store.EnrollmentsAsync(actor, AcademyId, default);
+            if (StudentContext is Guid studentId)
+            {
+                context = view.Students.SingleOrDefault(student => student.Id == studentId);
+                if (context is null)
+                {
+                    error = "El alumno no está disponible en esta academia.";
+                    return;
+                }
+                selectedStudent = context;
+            }
+
+            if (EnrollmentId is Guid id)
+            {
+                var entry = view.Enrollments.SingleOrDefault(row => row.Id == id && (context is null || row.StudentId == context.Id));
+                if (entry is null || entry.Cancelled || entry.To <= view.Today)
+                {
+                    error = "Esta matrícula no está disponible para su edición.";
+                    return;
+                }
+                editing = entry;
+                group = entry.GroupId;
+                from = entry.From > view.Today ? entry.From : view.Today.AddDays(1);
+                selectedSlots.UnionWith(entry.Slots.Where(slot => slot.From <= from && (slot.To == null || slot.To > from)).Select(slot => slot.Id));
+            }
+            if (FromPlanner)
+            {
+                var slot = view.Slots.FirstOrDefault(row => row.Id == Schedule);
+                if (slot is null || !DateOnly.TryParseExact(ScheduleDate, "yyyy-MM-dd", out var date) ||
+                    date < view.Today || date < slot.From || date >= slot.To)
+                {
+                    error = "La franja no está disponible para matricular en esa fecha. Vuelve al horario y comprueba su vigencia.";
+                    return;
+                }
+                group = slot.GroupId;
+                from = date;
+                selectedSlots.Add(slot.Id);
+            }
+            overview = view;
+        }
+        catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el formulario. Recarga la página para reintentar."; }
+    }
+
+    private Task<IEnumerable<GroupOption>> SearchStudents(string text, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var term = text?.Trim() ?? "";
+        var students = overview?.Students.Where(student => Spanish.IndexOf(student.Name, term,
+            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+        return Task.FromResult(students ?? []);
+    }
+
+    private static string StudentName(GroupOption? student) => student?.Name ?? "";
+
+    private void ChooseStudent(GroupOption? student)
+    {
+        selectedStudent = student;
+        errors.Clear(nameof(selectedStudent));
+        dirty = true;
+    }
+
+    private void GroupChanged()
+    {
+        errors.Clear(nameof(group));
+        errors.Clear(nameof(selectedSlots));
+        selectedSlots.Clear();
+        dirty = true;
+    }
+
+    private void DatesChanged()
+    {
+        errors.Clear(nameof(from));
+        errors.Clear(nameof(to));
+        dirty = true;
+    }
+
+    private void SelectSlot(Guid id, ChangeEventArgs args)
+    {
+        if (args.Value is true) selectedSlots.Add(id);
+        else selectedSlots.Remove(id);
+        errors.Clear(nameof(selectedSlots));
+        dirty = true;
+    }
+
+    private void ReviewCreation()
+    {
+        ResetErrors();
+        if (selectedStudent is null) errors.Add(nameof(selectedStudent), "Selecciona un alumno.");
+        if (group is null) errors.Add(nameof(group), "Selecciona un grupo.");
+        if (from is null) errors.Add(nameof(from), "Indica la fecha de inicio.");
+        if (to <= from) errors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
+        if (group is not null && selectedSlots.Count == 0) errors.Add(nameof(selectedSlots), "Selecciona al menos una franja.");
+        if (!errors.Any) ShowReview(Review.Create);
+    }
+
+    private void ReviewEnding()
+    {
+        ResetErrors();
+        if (from is null) errors.Add(nameof(from), "Indica la fecha efectiva del cierre.");
+        else ShowReview(Review.End);
+    }
+
+    private void ShowReview(Review step)
+    {
+        review = step;
+        focusReview = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!focusReview || review == Review.None) return;
+        focusReview = false;
+        try { await reviewHeading.FocusAsync(); }
+        catch (JSException) { }
+    }
+
+    private void BackToForm()
+    {
+        ResetErrors();
+        review = Review.None;
+        reviewRequired = ownerReview = false;
+    }
+
+    private void ResetErrors()
+    {
+        errors.Clear();
+        error = null;
+    }
+
+    private void Cancel()
+    {
+        if (busy) return;
+        if (dirty) confirmDiscard = true;
+        else Discard();
+    }
+
+    private void Discard() => Navigation.NavigateTo(ReturnPath, forceLoad: true);
+
+    private async Task Save()
+    {
+        if (busy || stale) return;
+        ResetErrors();
+        if (from is not DateOnly date)
+        {
+            errors.Add(nameof(from), "Indica la fecha efectiva del cambio.");
+            return;
+        }
+        if (review != Review.End && selectedSlots.Count == 0)
+        {
+            errors.Add(nameof(selectedSlots), "Selecciona al menos una franja.");
+            return;
+        }
+
+        busy = true;
+        try
+        {
+            string saved;
+            if (review == Review.Create && selectedStudent is { } student && group is Guid groupId)
+            {
+                await Store.RegisterEnrollmentAsync(actor, AcademyId, student.Id, groupId, date, to, selectedSlots, default);
+                saved = "created";
+            }
+            else if (review == Review.End && editing is { } closing)
+            {
+                await Store.EndEnrollmentAsync(actor, AcademyId, closing.Id, closing.Version, date, default, ownerReview);
+                saved = date == closing.From ? "cancelled" : "ended";
+            }
+            else if (editing is { } entry)
+            {
+                var changed = await Store.ChangeEnrollmentSlotsAsync(actor, AcademyId, entry.Id, entry.Version, date, selectedSlots, default, ownerReview);
+                saved = changed ? "updated" : "unchanged";
+            }
+            else return;
+
+            dirty = false;
+            Navigation.NavigateTo(FromPlanner ? $"{ReturnPath}&enrollmentSaved=true" : FromStudentProfile ? $"{ReturnPath}?enrollmentSaved=true" : $"{ReturnPath}&saved={saved}", forceLoad: true);
+        }
+        catch (RecoveryReviewRequiredException ex)
+        {
+            ownerReview = false;
+            reviewRequired = true;
+            error = ex.Message;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            overview = null;
+            error = "Acceso denegado.";
+        }
+        catch (EnrollmentValidationException ex) { error = ex.Message; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        {
+            if (editing is not null) stale = true;
+            error = "Los datos han cambiado mientras guardabas. Revisa las matrículas y las plazas.";
+        }
+        catch (Npgsql.NpgsqlException) { stale = true; error = "No se ha podido confirmar el resultado. Consulta las matrículas antes de volver a guardar."; }
+        finally { busy = false; }
+    }
+}

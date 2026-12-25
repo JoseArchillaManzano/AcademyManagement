@@ -15,7 +15,7 @@ public sealed class AuditEntry
     public required string ActorId { get; set; }
     public required string Action { get; set; }
     public string? SubjectId { get; set; }
-    public DateTimeOffset OccurredAt { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset OccurredAt { get; set; }
 }
 
 public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Guid academyId) : DbContext(options)
@@ -27,6 +27,11 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
     protected override void OnModelCreating(ModelBuilder builder)
     {
         builder.Entity<Organization>().ToTable("Organizations", t => t.ExcludeFromMigrations());
+        var agenda = builder.Entity<AgendaReconciliation>();
+        agenda.HasKey(x => new { x.AcademyId, x.Month });
+        agenda.HasQueryFilter(x => x.AcademyId == TenantId);
+        agenda.Property(x => x.Issue).HasMaxLength(24);
+        agenda.HasOne<Organization>().WithMany().HasForeignKey(x => x.AcademyId);
         var profile = builder.Entity<AcademyProfile>();
         profile.HasQueryFilter(x => x.AcademyId == TenantId);
         profile.HasIndex(x => x.AcademyId).IsUnique();
@@ -121,7 +126,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         service.HasOne<Organization>().WithMany().HasForeignKey(x => x.AcademyId).OnDelete(DeleteBehavior.Restrict);
         var serviceRate = builder.Entity<HourlyRate>();
         serviceRate.HasQueryFilter(x => x.AcademyId == TenantId);
-        serviceRate.HasIndex(x => new { x.AcademyId, x.TeachingServiceId, x.ValidFrom }).IsUnique();
+        serviceRate.HasIndex(x => new { x.AcademyId, x.TeachingServiceId, x.ValidFrom }).HasFilter("NOT \"IsArchived\"").IsUnique();
+        serviceRate.Property<uint>("Version").IsRowVersion();
         serviceRate.Property(x => x.PricePerHour).HasPrecision(12, 4);
         serviceRate.HasOne<TeachingService>().WithMany().HasForeignKey(x => new { x.AcademyId, x.TeachingServiceId })
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
@@ -228,6 +234,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         session.HasOne(x => x.Classroom).WithMany().HasForeignKey(x => new { x.AcademyId, x.ClassroomId })
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        session.Property(x => x.CancellationReason).HasMaxLength(200);
+        session.HasOne<ApplicationUser>().WithMany().HasForeignKey(x => x.CancelledBy).OnDelete(DeleteBehavior.Restrict);
         session.ToTable(t =>
         {
             t.HasCheckConstraint("CK_ClassSession_Times", "\"EndsAt\" > \"StartsAt\"");
@@ -345,6 +353,52 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
         adjustment.ToTable(t => t.HasCheckConstraint("CK_ChargeAdjustment_Amount", "\"Amount\" <> 0"));
         monthlyCharge.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });
+        var classCancellation = builder.Entity<ClassCancellationEvent>();
+        classCancellation.HasQueryFilter(x => x.AcademyId == TenantId);
+        classCancellation.HasAlternateKey(x => new { x.AcademyId, x.Id });
+        classCancellation.HasIndex(x => new { x.AcademyId, x.SessionId }).IsUnique().HasFilter("\"RestoredAt\" IS NULL");
+        classCancellation.HasOne<ClassSession>().WithMany().HasForeignKey(x => new { x.AcademyId, x.GroupId, x.SessionId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.ClassGroupId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        classCancellation.Property(x => x.Reason).HasMaxLength(200);
+        classCancellation.Property(x => x.RestorationReason).HasMaxLength(200);
+
+        chargeLine.HasAlternateKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id });
+        adjustment.HasAlternateKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id });
+        var correction = builder.Entity<CancellationCorrection>();
+        correction.HasQueryFilter(x => x.AcademyId == TenantId);
+        correction.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });
+        correction.HasIndex(x => new { x.AcademyId, x.CancellationId, x.LineId }).IsUnique();
+        correction.HasIndex(x => new { x.AcademyId, x.LinkedAdjustmentId }).IsUnique().HasFilter("\"LinkedAdjustmentId\" IS NOT NULL");
+        correction.Property(x => x.Amount).HasPrecision(14, 2);
+        correction.Property(x => x.ReviewReason).HasMaxLength(200);
+        correction.HasOne(x => x.Cancellation).WithMany().HasForeignKey(x => new { x.AcademyId, x.CancellationId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne(x => x.SourceCharge).WithMany(x => x.CancellationCorrections)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.SourceChargeId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne(x => x.Line).WithMany().HasForeignKey(x => new { x.AcademyId, x.SourceChargeId, x.LineId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        correction.HasOne<ChargeAdjustment>().WithMany().HasForeignKey(x => new { x.AcademyId, x.SourceChargeId, x.LinkedAdjustmentId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.MonthlyChargeId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
+        var application = builder.Entity<CompensationApplication>();
+        application.HasQueryFilter(x => x.AcademyId == TenantId);
+        application.HasIndex(x => new { x.AcademyId, x.CorrectionId }).IsUnique().HasFilter("\"ReversedAt\" IS NULL");
+        application.HasIndex(x => new { x.AcademyId, x.ReversalId }).IsUnique().HasFilter("\"ReversalId\" IS NOT NULL");
+        application.Property(x => x.Amount).HasPrecision(14, 2);
+        application.Property(x => x.RefundReference).HasMaxLength(120);
+        application.Property(x => x.RefundReason).HasMaxLength(200);
+        application.ToTable(t => t.HasCheckConstraint("CK_CompensationApplication_Resolution",
+            "\"Amount\" > 0 AND ((\"ChargeId\" IS NOT NULL AND \"RefundMethod\" IS NULL AND \"RefundReference\" IS NULL AND \"RefundReason\" IS NULL) OR " +
+            "(\"ChargeId\" IS NULL AND \"RefundMethod\" IS NOT NULL AND \"RefundMethod\" IN (0, 1, 2) AND \"RefundReason\" IS NOT NULL AND length(btrim(\"RefundReason\")) > 0))"));
+        application.Property(x => x.ReversalReason).HasMaxLength(200);
+        application.HasOne(x => x.Correction).WithMany(x => x.Applications)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.CorrectionId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+        application.HasOne(x => x.Charge).WithMany(x => x.Compensations)
+            .HasForeignKey(x => new { x.AcademyId, x.StudentId, x.ChargeId })
+            .HasPrincipalKey(x => new { x.AcademyId, x.StudentId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
         var payment = builder.Entity<Payment>();
         payment.HasQueryFilter(x => x.AcademyId == TenantId);
         payment.HasAlternateKey(x => new { x.AcademyId, x.StudentId, x.Id });
@@ -425,6 +479,8 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
     }
 
+    internal TimeProvider Clock { get; init; } = TimeProvider.System;
+
     private void ValidateWrites()
     {
         foreach (var entry in ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
@@ -455,14 +511,23 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         }
     }
 
+    private void SetAuditTimes()
+    {
+        foreach (var entry in ChangeTracker.Entries<AuditEntry>().Where(x =>
+            x.State == EntityState.Added && x.Entity.OccurredAt == default))
+            entry.Entity.OccurredAt = Clock.GetUtcNow();
+    }
+
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
+        SetAuditTimes();
         ValidateWrites();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
 
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
+        SetAuditTimes();
         ValidateWrites();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }

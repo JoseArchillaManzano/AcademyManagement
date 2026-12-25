@@ -2,19 +2,54 @@
 @using MudBlazor
 
 <div class="records-panel">
-    @if (SearchText is not null)
+    @if (SearchText is not null || FilterContent is not null)
     {
-        <label class="table-search">Buscar en @Label.ToLowerInvariant()
-            <input type="search" @bind="query" @bind:event="oninput" @bind:after="FirstPage" />
-        </label>
+        <div class="@(FilterContent is null ? "records-search-only" : "records-filters")">
+            @if (SearchText is not null)
+            {
+                <label class="table-search">
+                    @(SearchLabel ?? $"Buscar en {Label.ToLowerInvariant()}")
+                    <input type="search" @ref="searchInput" @bind="query" @bind:event="oninput" @bind:after="FirstPage" />
+                </label>
+                @if (AllowClearSearch && query.Length > 0)
+                {
+                    <button type="button" class="records-clear-search" @onclick="ClearSearch">Limpiar búsqueda</button>
+                }
+            }
+            @FilterContent
+        </div>
     }
     <MudSimpleTable Dense="true" Elevation="0" Class="records-table">
         <caption>@Label</caption>
-        <thead><tr>@foreach (var column in Columns) { <th scope="col">@column</th> }</tr></thead>
+        <thead>
+            <tr>
+                @for (var index = 0; index < Columns.Length; index++)
+                {
+                    var column = index;
+                    if (SortBy?.ContainsKey(column) == true)
+                    {
+                        <th scope="col" aria-sort="@SortDirection(column)">
+                            <button type="button" class="records-sort" @onclick="() => Sort(column)">
+                                @Columns[column]
+                                @if (sortColumn == column) { <span aria-hidden="true">@(descending ? "↓" : "↑")</span> }
+                            </button>
+                        </th>
+                    }
+                    else
+                    {
+                        <th scope="col">@Columns[column]</th>
+                    }
+                }
+            </tr>
+        </thead>
         <tbody>
-            @foreach (var item in filtered.Skip(Page * PageSize).Take(PageSize))
+            @foreach (var item in filtered.Skip(Page * pageSize).Take(pageSize))
             {
                 <tr>@Row(item)</tr>
+                @if (ExpandedContent is not null && IsExpanded?.Invoke(item) == true)
+                {
+                    <tr class="records-expanded-row"><td colspan="@Columns.Length">@ExpandedContent(item)</td></tr>
+                }
             }
             @if (filtered.Count == 0)
             {
@@ -22,12 +57,28 @@
             }
         </tbody>
     </MudSimpleTable>
-    @if (filtered.Count > PageSize)
+    @if (ShowPaginationOptions || filtered.Count > pageSize)
     {
         <div class="table-pager">
-            <button disabled="@(Page == 0)" @onclick="() => page = Page - 1">Anterior</button>
-            <span role="status">Página @(Page + 1) de @PageCount</span>
-            <button disabled="@(Page + 1 >= PageCount)" @onclick="() => page = Page + 1">Siguiente</button>
+            @if (ShowPaginationOptions)
+            {
+                <span role="status">@ResultsLabel</span>
+                <label class="records-page-size">Filas por página
+                    <select @bind="pageSize" @bind:after="FirstPage">
+                        <option value="10">10</option>
+                        <option value="20">20</option>
+                        <option value="50">50</option>
+                    </select>
+                </label>
+            }
+            <div class="records-page-buttons">
+                <button type="button" disabled="@(Page == 0)" @onclick="() => ChangePage(Page - 1)">Anterior</button>
+                @if (!ShowPaginationOptions)
+                {
+                    <span role="status">Página @(Page + 1) de @PageCount</span>
+                }
+                <button type="button" disabled="@(Page + 1 >= PageCount)" @onclick="() => ChangePage(Page + 1)">Siguiente</button>
+            </div>
         </div>
     }
 </div>
@@ -37,20 +88,104 @@
     [Parameter, EditorRequired] public string[] Columns { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment<TItem> Row { get; set; } = null!;
+    [Parameter] public RenderFragment<TItem>? ExpandedContent { get; set; }
+    [Parameter] public Func<TItem, bool>? IsExpanded { get; set; }
+    [Parameter] public Action? ResetExpansion { get; set; }
     [Parameter] public Func<TItem, string>? SearchText { get; set; }
+    [Parameter] public string? SearchLabel { get; set; }
+    [Parameter] public bool AllowClearSearch { get; set; }
+    [Parameter] public bool IgnoreSearchDiacritics { get; set; }
+    [Parameter] public RenderFragment? FilterContent { get; set; }
     [Parameter] public string EmptyText { get; set; } = "Todavía no hay registros.";
-    private const int PageSize = 10;
+    [Parameter] public int InitialPageSize { get; set; } = 10;
+    [Parameter] public bool ShowPaginationOptions { get; set; }
+    [Parameter] public IReadOnlyDictionary<int, Func<TItem, IComparable>>? SortBy { get; set; }
+    [Parameter] public int? DefaultSortColumn { get; set; }
+    [Parameter] public string? ResetPageToken { get; set; }
+    [Parameter] public RecordsTableState? InitialState { get; set; }
+
+    private string? previousResetToken;
     private string query = "";
-    private int page;
+    private ElementReference searchInput;
+    private int page, pageSize = 10;
+    private int? sortColumn;
+    private bool descending;
     private IReadOnlyList<TItem> filtered = [];
-    private int PageCount => (filtered.Count + PageSize - 1) / PageSize;
+    private int PageCount => (filtered.Count + pageSize - 1) / pageSize;
     private int Page => Math.Clamp(page, 0, Math.Max(0, PageCount - 1));
-    protected override void OnParametersSet() => Filter();
-    private void FirstPage() { page = 0; Filter(); }
+    private string ResultsLabel => filtered.Count == 0 ? "0 resultados"
+        : $"{Page * pageSize + 1}–{Math.Min((Page + 1) * pageSize, filtered.Count)} de {filtered.Count} resultados";
+
+    public RecordsTableState State => new(query, Page, pageSize, sortColumn, descending);
+
+    protected override void OnInitialized()
+    {
+        previousResetToken = ResetPageToken;
+        pageSize = InitialPageSize is 12 && !ShowPaginationOptions ? 12 : 10;
+        sortColumn = DefaultSortColumn;
+        if (InitialState is not { } state) return;
+        query = state.Query;
+        page = Math.Max(0, state.Page);
+        if (state.PageSize is 10 or 20 or 50 || state.PageSize == 12 && !ShowPaginationOptions) pageSize = state.PageSize;
+        if (state.SortColumn is int column && SortBy?.ContainsKey(column) == true)
+        {
+            sortColumn = column;
+            descending = state.Descending;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (previousResetToken != ResetPageToken)
+        {
+            page = 0;
+            ResetExpansion?.Invoke();
+        }
+        previousResetToken = ResetPageToken;
+        Filter();
+    }
+
+    private async Task ClearSearch()
+    {
+        query = "";
+        FirstPage();
+        await searchInput.FocusAsync();
+    }
+
+    private void ChangePage(int value)
+    {
+        page = value;
+        ResetExpansion?.Invoke();
+    }
+
+    private void FirstPage()
+    {
+        page = 0;
+        ResetExpansion?.Invoke();
+        Filter();
+    }
+
+    private void Sort(int column)
+    {
+        descending = sortColumn == column && !descending;
+        sortColumn = column;
+        FirstPage();
+    }
+
+    private string? SortDirection(int column) => sortColumn == column ? descending ? "descending" : "ascending" : null;
+
     private void Filter()
     {
-        filtered = SearchText is null || string.IsNullOrWhiteSpace(query)
-            ? Items : Items.Where(item => SearchText(item).Contains(query.Trim(), StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var items = SearchText is null || string.IsNullOrWhiteSpace(query)
+            ? Items : Items.Where(item => MatchesSearch(SearchText(item), query.Trim())).ToList();
+        if (sortColumn is int column && SortBy?.TryGetValue(column, out var key) == true)
+            items = (descending ? items.OrderByDescending(key) : items.OrderBy(key)).ToList();
+
+        filtered = items;
         page = Page;
     }
+    private bool MatchesSearch(string value, string term) => IgnoreSearchDiacritics
+        ? System.Globalization.CultureInfo.GetCultureInfo("es-ES").CompareInfo.IndexOf(value, term,
+            System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0
+        : value.Contains(term, StringComparison.CurrentCultureIgnoreCase);
 }

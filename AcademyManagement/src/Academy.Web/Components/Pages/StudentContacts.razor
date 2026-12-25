@@ -8,7 +8,7 @@
 @inject AcademyStore Store
 
 <PageTitle>Datos de contacto</PageTitle>
-<ViewHeading Title="Datos de contacto" BackHref="@($"/academy/{AcademyId}/students")" BackText="Volver a alumnos" />
+<ViewHeading Title="Datos de contacto" BackHref="@($"/academy/{AcademyId}/students/{StudentId}")" BackText="Volver a la ficha" />
 <p role="status">@message</p>
 @if (overview is { } view)
 {

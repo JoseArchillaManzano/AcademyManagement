@@ -1,0 +1,44 @@
+@page "/account/security"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Identity
+@inject SignInManager<ApplicationUser> SignIn
+@inject Academy.Web.OwnerMfaPolicy Mfa
+@inject NavigationManager Navigation
+@inject UserManager<ApplicationUser> Users
+
+<PageTitle>Configurar autenticador</PageTitle>
+<section class="login-card">
+    <AcademyBrand />
+    <h1>Configurar autenticador</h1>
+    <p>La cuenta de propietario requiere verificación en dos pasos para acceder a la academia.</p>
+    @if (Failed) { <p role="alert">No se pudo completar la configuración. Comprueba los datos o inténtalo más tarde.</p> }
+    @if (ready)
+    {
+        <p>El autenticador ya está configurado. Sal y vuelve a entrar con tu segundo factor.</p>
+    }
+    else
+    {
+        <form method="post" action="/account/mfa/start" data-enhance="false">
+            <AntiforgeryToken />
+            <label>Confirma tu contraseña<input type="password" name="password" autocomplete="current-password" required /></label>
+            <button type="submit">Preparar autenticador</button>
+        </form>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery] public bool Failed { get; set; }
+    private bool ready;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!Mfa.Required)
+        {
+            Navigation.NavigateTo("/", replace: true);
+            return;
+        }
+
+        ready = (await Users.GetUserAsync(SignIn.Context.User))?.TwoFactorEnabled == true;
+    }
+}

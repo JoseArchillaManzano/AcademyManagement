@@ -1,6 +1,7 @@
 @page "/academy/{AcademyId:guid}/billing/charges/{ChargeId:guid}/payments"
 @attribute [Microsoft.AspNetCore.Authorization.Authorize]
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using MudBlazor
 @using Academy.Application.Academies
 @using Academy.Domain.Billing
 @using Academy.Infrastructure.Persistence
@@ -8,10 +9,12 @@
 @using Microsoft.EntityFrameworkCore
 @using System.Globalization
 @using System.Security.Claims
+@using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
 <PageTitle>Cobros de cuota</PageTitle>
-<ViewHeading Title="Cobros de cuota" BackHref="@BackLink" BackText="Volver a cuotas" />
+<ViewHeading Title="Cobros de cuota" BackHref="@BackLink" BackText="@(AnnualOrigin ? "Volver a Control anual" : "Volver a cuotas")" />
+<MudDialogProvider />
 <p role="status">@message</p>
 @if (overview is { } view)
 {
@@ -19,6 +22,7 @@
     <div class="metric-strip">
         <MetricCard Label="Total de la cuota">@Money(view.Total) @view.Currency</MetricCard>
         <MetricCard Label="Cobrado">@Money(view.Paid) @view.Currency</MetricCard>
+        @if (view.Compensated > 0) { <MetricCard Label="Compensado">@Money(view.Compensated) @view.Currency</MetricCard> }
         <MetricCard Label="Saldo pendiente">@Money(view.Balance) @view.Currency</MetricCard>
     </div>
     @if (view.Balance == 0)
@@ -27,58 +31,76 @@
     }
     else
     {
-        <fieldset disabled="@busy">
-            <legend>Registrar cobro completo</legend>
-            @if (pending is { } review)
-            {
-                <p>@Money(review.Amount) @view.Currency · @PaymentMethodText.Label(review.Method) · @review.Date.ToString("dd/MM/yyyy")</p>
-                <button class="primary-action" @onclick="Save">Confirmar cobro</button>
-                <button @onclick="() => pending = null">Volver a editar</button>
-            }
-            else
-            {
-                <div class="validated-field">
-                    <label>Fecha del cobro
-                    <input type="date" min="@view.IssueDate.ToString("yyyy-MM-dd")" max="@view.Today.ToString("yyyy-MM-dd")" @attributes="fieldErrors.Attributes(nameof(date))" @bind="date" @bind:after="() => fieldErrors.Clear(nameof(date))" />
-                </label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(date)" />
-                </div>
-                <div class="validated-field">
-                    <label>Método de cobro
-                    <select @attributes="fieldErrors.Attributes(nameof(method))" @bind="method" @bind:after="() => fieldErrors.Clear(nameof(method))">
-                        <option value="">Selecciona un método</option>
-                        @foreach (var value in Enum.GetValues<PaymentMethod>()) { <option value="@value">@PaymentMethodText.Label(value)</option> }
-                    </select>
-                </label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(method)" />
-                </div>
-                <button class="primary-action" @onclick="Prepare">Revisar cobro</button>
-            }
-        </fieldset>
+        <button class="primary-action" disabled="@busy" @onclick="OpenPayment">Registrar cobro completo</button>
     }
 
+    <MudDialog Visible="paymentOpen" Options="ReviewOptions">
+        <TitleContent>Registrar cobro completo</TitleContent>
+        <DialogContent>
+            <fieldset disabled="@busy" aria-label="Datos del cobro">
+                @if (message.Length > 0) { <p role="alert">@message</p> }
+                <p>@view.Student · Saldo pendiente: @Money(view.Balance) @view.Currency</p>
+                @if (pending is { } review)
+                {
+                    <p>@Money(review.Amount) @view.Currency · @PaymentMethodText.Label(review.Method) · @Date(review.Date)</p>
+                    <button class="primary-action" @onclick="Save">Confirmar cobro</button>
+                    <button @onclick="() => pending = null">Volver a editar</button>
+                }
+                else
+                {
+                    <div class="validated-field">
+                        <label>Fecha del cobro
+                        <input type="date" min="@view.IssueDate.ToString("yyyy-MM-dd")" max="@view.Today.ToString("yyyy-MM-dd")" @attributes="fieldErrors.Attributes(nameof(date))" @bind="date" @bind:after="() => fieldErrors.Clear(nameof(date))" />
+                    </label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(date)" />
+                    </div>
+                    <div class="validated-field">
+                        <label>Método de cobro
+                        <select @attributes="fieldErrors.Attributes(nameof(method))" @bind="method" @bind:after="() => fieldErrors.Clear(nameof(method))">
+                            <option value="">Selecciona un método</option>
+                            @foreach (var value in Enum.GetValues<PaymentMethod>()) { <option value="@value">@PaymentMethodText.Label(value)</option> }
+                        </select>
+                    </label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(method)" />
+                    </div>
+                    <button class="primary-action" @onclick="Prepare">Revisar cobro</button>
+                }
+                <button disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button>
+            </fieldset>
+        </DialogContent>
+    </MudDialog>
+
     <h3>Historial de cobros</h3>
-    @if (view.Payments.Count == 0) { <p>Todavía no hay cobros registrados.</p> }
-    <ul>
-        @foreach (var item in view.Payments)
-        {
-            <li>
-                <span>@item.Date.ToString("dd/MM/yyyy") · @PaymentMethodText.Label(item.Method) · @Money(item.Amount) @view.Currency</span>
+    <RecordsTable TItem="ChargePaymentRow" Label="Historial de cobros" Columns="@PaymentColumns" Items="view.Payments"
+                  EmptyText="Todavía no hay cobros registrados.">
+        <Row Context="item">
+            <td><span>@Date(item.Date) · @PaymentMethodText.Label(item.Method) · @Money(item.Amount) @view.Currency</span></td>
+            <td>
                 <a class="receipt-link" href="@($"/academy/{AcademyId}/billing/payments/{item.Id}/receipt")" data-enhance-nav="false">Ver justificante</a>
                 @if (item.Status == PaymentStatus.Voided)
                 {
                     <span class="status-chip charge-overdue">Anulado</span>
                     @if (item.Reversal is { } reversal)
                     {
-                        <div>Anulado el @reversal.Date.ToString("dd/MM/yyyy"). Motivo: @reversal.Reason</div>
+                        <div>Anulado el @Date(reversal.Date). Motivo: @reversal.Reason</div>
                     }
                 }
                 else if (canReverse)
                 {
-                    @if (pendingReversal?.PaymentId == item.Id)
-                    {
-                        <fieldset disabled="@busy">
-                            <legend>Anular el registro de cobro</legend>
+                    <button disabled="@busy" @onclick="() => BeginReversal(item.Id)">Anular cobro</button>
+                }
+            </td>
+        </Row>
+    </RecordsTable>
+
+    <MudDialog Visible="@(pendingReversal is not null)" Options="ReviewOptions">
+        <TitleContent>Anular el registro de cobro</TitleContent>
+        <DialogContent>
+            @if (view.Payments.FirstOrDefault(item => item.Id == pendingReversal?.PaymentId) is { } item)
+            {
+                        <fieldset disabled="@busy" aria-label="Datos de la anulación">
+                            @if (message.Length > 0) { <p role="alert">@message</p> }
+                            <p>@view.Student · @Money(item.Amount) @view.Currency · @PaymentMethodText.Label(item.Method) · @Date(item.Date)</p>
                             <p>La cuota volverá a tener pendiente el importe aplicado. Usa esta acción para corregir un registro erróneo.</p>
                             <div class="validated-field">
                                 <label>Motivo de la anulación
@@ -90,15 +112,9 @@
                             <button class="primary-action" @onclick="ConfirmReversal">Confirmar anulación</button>
                             <button @onclick="ClearReversal">Cancelar</button>
                         </fieldset>
-                    }
-                    else
-                    {
-                        <button disabled="@busy" @onclick="() => BeginReversal(item.Id)">Anular cobro</button>
-                    }
-                }
-            </li>
-        }
-    </ul>
+            }
+        </DialogContent>
+    </MudDialog>
 }
 else if (message.Length == 0)
 {
@@ -109,6 +125,10 @@ else if (message.Length == 0)
     private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid ChargeId { get; set; }
+    [SupplyParameterFromQuery(Name = "record")] public bool OpenOnArrival { get; set; }
+    [SupplyParameterFromQuery] public string? AnnualStart { get; set; }
+    [SupplyParameterFromQuery] public string? AnnualDebt { get; set; }
+    [SupplyParameterFromQuery] public string? AnnualFilter { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private sealed record PendingPayment(Guid OperationId, DateOnly Date, PaymentMethod Method, decimal Amount);
@@ -120,20 +140,26 @@ else if (message.Length == 0)
     private PendingPayment? pending;
     private DateOnly? date;
     private PaymentMethod? method;
-    private bool busy;
+    private static readonly DialogOptions ReviewOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly string[] PaymentColumns = ["Cobro", "Justificante y acciones"];
+    private bool busy, paymentOpen;
     private string actor = "", message = "";
-    private string BackLink => $"/academy/{AcademyId}/billing/preview" +
+    private bool AnnualOrigin => DateOnly.TryParseExact(AnnualStart, "yyyy-MM-dd", out var start) && start.Year < 9999;
+    private string BackLink => AnnualOrigin
+        ? $"/academy/{AcademyId}/billing/annual?start={AnnualStart}&studentFilter={(AnnualFilter is "active" or "inactive" ? AnnualFilter : "all")}&debtFilter={(AnnualDebt is "due" or "late" or "settled" or "none" ? AnnualDebt : "all")}"
+        : $"/academy/{AcademyId}/billing/preview" +
         (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
-        pending = null;
+        ClosePayment();
         ClearReversal();
         date = null;
         method = null;
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Run(Load);
+        if (OpenOnArrival && overview is { Balance: > 0 }) OpenPayment();
     }
 
     private async Task Load()
@@ -141,6 +167,23 @@ else if (message.Length == 0)
         overview = await Store.ChargePaymentsAsync(actor, AcademyId, ChargeId, default);
         date ??= overview.Today;
         canReverse = await Store.IsAllowedAsync(actor, AcademyId, AcademyRoles.CorrectPayments, default);
+    }
+
+    private void OpenPayment()
+    {
+        message = "";
+        fieldErrors.Clear();
+        date = overview?.Today;
+        method = null;
+        paymentOpen = true;
+    }
+
+    private void ClosePayment()
+    {
+        paymentOpen = false;
+        pending = null;
+        message = "";
+        fieldErrors.Clear();
     }
 
     private void Prepare()
@@ -160,7 +203,7 @@ else if (message.Length == 0)
         if (pending is not { } review) return;
         var added = await Store.RecordFullPaymentAsync(actor, AcademyId, ChargeId, review.OperationId,
             review.Method, review.Date, review.Amount, default);
-        pending = null;
+        ClosePayment();
         await Load();
         message = added ? "Cobro registrado." : "El cobro ya estaba registrado.";
     });
@@ -168,7 +211,7 @@ else if (message.Length == 0)
     private void BeginReversal(Guid paymentId)
     {
         ClearReversal();
-        pending = null;
+        ClosePayment();
         pendingReversal = new(paymentId, Guid.NewGuid());
     }
 
@@ -202,8 +245,10 @@ else if (message.Length == 0)
         message = "";
         try { await action(); }
         catch (UnauthorizedAccessException) { overview = null; pending = null; message = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { message = "No se pudo completar la operación. Comprueba el historial o vuelve a intentarlo."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (ChargePaymentDateException) { pending = null; fieldErrors.Add(nameof(date), "La fecha de cobro debe estar entre la emisión y hoy."); }
+        catch (PaymentCancellationReviewException ex) { message = ex.Message; }
         catch (PaymentAlreadyReversedException) { ClearReversal(); await Load(); message = "El cobro ya estaba anulado."; }
         catch (ArgumentException) when (pendingReversal is not null) { fieldErrors.Add(nameof(reason), "Introduce un motivo de entre 1 y 200 caracteres."); }
         catch (ArgumentException) { pending = null; message = "Revisa los datos del cobro."; }
@@ -211,5 +256,4 @@ else if (message.Length == 0)
         finally { busy = false; }
     }
 
-    private static string Money(decimal value) => value.ToString("0.00", Spanish);
 }

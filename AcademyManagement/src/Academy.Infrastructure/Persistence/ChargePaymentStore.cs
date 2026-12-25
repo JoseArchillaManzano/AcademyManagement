@@ -7,9 +7,9 @@ public sealed record PaymentReversalView(DateOnly Date, string Reason);
 public sealed record ChargePaymentRow(Guid Id, DateOnly Date, PaymentMethod Method, decimal Amount,
     PaymentStatus Status, PaymentReversalView? Reversal);
 public sealed record ChargePaymentView(string Student, DateOnly Month, DateOnly IssueDate, DateOnly DueDate, DateOnly Today,
-    string Currency, decimal Total, decimal Paid, List<ChargePaymentRow> Payments)
+    string Currency, decimal Total, decimal Paid, List<ChargePaymentRow> Payments, decimal Compensated = 0m)
 {
-    public decimal Balance => Total - Paid;
+    public decimal Balance => Total - Paid - Compensated;
 }
 
 public sealed record PaymentReceiptView(Guid Id, string Academy, string Student, DateOnly Date,
@@ -29,7 +29,10 @@ public sealed partial class AcademyStore
                 {
                     Student = x.Student.FirstName + " " + x.Student.LastName,
                     x.Year, x.Month, IssueDate = x.IssueDate!.Value, DueDate = x.DueDate!.Value,
-                    Total = x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount),
+                    Total = x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount)
+                        - x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.DebtAdjustment && c.Cancellation.RestoredAt == null).Sum(c => c.Amount)
+                        + x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.LinkedAdjustment && c.Cancellation.RestoredAt != null).Sum(c => c.Amount),
+                    Compensated = x.Compensations.Where(a => a.ReversedAt == null).Sum(a => a.Amount),
                     Payments = x.Payments
                         .OrderByDescending(p => p.Payment.PaymentDate).ThenBy(p => p.PaymentId)
                         .Select(p => new ChargePaymentRow(p.PaymentId, p.Payment.PaymentDate, p.Payment.Method, p.Amount, p.Payment.Status,
@@ -38,7 +41,7 @@ public sealed partial class AcademyStore
                 }).SingleOrDefaultAsync(token) ?? throw new UnauthorizedAccessException();
             return new ChargePaymentView(charge.Student, new DateOnly(charge.Year, charge.Month, 1),
                 charge.IssueDate, charge.DueDate, DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)),
-                await BillingCurrencyAsync(db, token), charge.Total, charge.Payments.Where(x => x.Status == PaymentStatus.Posted).Sum(x => x.Amount), charge.Payments);
+                await BillingCurrencyAsync(db, token), charge.Total, charge.Payments.Where(x => x.Status == PaymentStatus.Posted).Sum(x => x.Amount), charge.Payments, charge.Compensated);
         }, token);
 
     public Task<PaymentReceiptView> PaymentReceiptAsync(string actor, Guid academy, Guid paymentId, CancellationToken token) =>
@@ -67,7 +70,10 @@ public sealed partial class AcademyStore
                 .Select(x => new
                 {
                     x.StudentId, IssueDate = x.IssueDate!.Value,
-                    Total = x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount),
+                    Total = x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount)
+                        - x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.DebtAdjustment && c.Cancellation.RestoredAt == null).Sum(c => c.Amount)
+                        + x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.LinkedAdjustment && c.Cancellation.RestoredAt != null).Sum(c => c.Amount),
+                    Compensated = x.Compensations.Where(a => a.ReversedAt == null).Sum(a => a.Amount),
                     Paid = x.Payments.Where(p => p.Payment.Status == PaymentStatus.Posted).Sum(p => p.Amount)
                 }).SingleOrDefaultAsync(token) ?? throw new UnauthorizedAccessException();
             var existing = await db.Set<Payment>().Where(x => x.OperationId == operationId)
@@ -84,7 +90,7 @@ public sealed partial class AcademyStore
             }
             var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
             if (date < charge.IssueDate || date > today) throw new ChargePaymentDateException();
-            var pending = charge.Total - charge.Paid;
+            var pending = charge.Total - charge.Paid - charge.Compensated;
             if (pending <= 0 || expectedBalance != pending)
                 throw new DbUpdateConcurrencyException("The charge balance changed since review.");
 

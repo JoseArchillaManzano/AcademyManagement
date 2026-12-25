@@ -3,8 +3,10 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 
 <PageTitle>Mi horario</PageTitle>
-<TeacherAgenda AcademyId="AcademyId" Weekly="true" />
+<TeacherAgenda AcademyId="AcademyId" Weekly="true" InitialDate="InitialDate" />
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "date")] public string? DateQuery { get; set; }
+    private DateOnly? InitialDate => DateOnly.TryParseExact(DateQuery, "yyyy-MM-dd", out var date) ? date : null;
 }

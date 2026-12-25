@@ -14,6 +14,8 @@ No es una migración ejecutada. Los campos y restricciones siguientes son la esp
 | Academy | Name, Slug, Status, TimeZone, Currency, Address?, Phone?, Email?, LogoRef? | Slug único global |
 | AcademySettings | AcademyId PK, BillingDay, DueDay, AllowTeacherOwnSettlement, RecoveryPolicy | Días 1–28 propuestos; políticas tipadas, no código ejecutable |
 | ApplicationUser | Identity estándar + Name | Identidad global, email normalizado único según configuración |
+| AccountSignIn | Id, UserId, ExpiresAt | Identificador aleatorio de cada inicio de sesión y vencimiento UTC. FK a la cuenta global e índice por usuario y vencimiento. Cerrar sesión elimina la fila para revocar también los circuitos que la compartían. |
+| OwnerMfaReset | Id, AcademyId, UserId, Operator, VerificationReference, Reason, OccurredAt | Auditoría del CLI. FK a la academia y al usuario. Registra el operador, la referencia de la comprobación y el motivo, sin datos de autenticación. |
 | AcademyMembership | UserId, RoleId, IsActive | Unique academia/usuario/rol; múltiples roles permitidos |
 | Role | Name, AcademyId? | Roles plantilla globales inmutables o locales; plataforma separada; no asignar roles de otra academia |
 | RolePermission | RoleId, Permission | Unique rol/permiso |
@@ -109,6 +111,8 @@ erDiagram
     MONTHLY_CHARGE ||--o{ PAYMENT_ALLOCATION : recibe
 ```
 
+Las tarifas de servicio conservan las versiones retiradas mediante `HourlyRate.IsArchived`. El índice por academia, servicio y fecha inicial se aplica solo a las tarifas no retiradas. Las revisiones usan `xmin` para rechazar una edición que quedó desactualizada.
+
 ## Liquidaciones y gastos
 | Entidad | Campos propios | Restricciones/índices |
 |---|---|---|
@@ -156,7 +160,14 @@ La vigencia de matrícula y de cada franja usa fin exclusivo. Guardar un cambio 
 
 ## Generación mensual de sesiones
 
-La generación manual registra cada franja recurrente por academia, franja y fecha local. Persiste inicio y fin en UTC, añade las matrículas vigentes como participantes de sesiones ordinarias y registra las fechas con cierre como canceladas. Un cierre queda fuera de facturación y conserva pendiente la decisión sobre remuneración. Generar conserva las filas ya registradas. La actualización explícita del mes aplica cambios solo a sesiones futuras. Las franjas que dejan de corresponder se guardan como retiradas y los participantes que dejan de estar previstos se inactivan. Las sesiones ya iniciadas conservan su horario, estado y participantes. Las sesiones extraordinarias y la automatización del horizonte quedan para incrementos posteriores. Una hora ambigua o inexistente al cambiar la hora oficial detiene la generación de ese mes hasta que se revise la franja.
+La generación manual registra cada franja recurrente por academia, franja y fecha local. Persiste inicio y fin en UTC, añade las matrículas vigentes como participantes de sesiones ordinarias y registra las fechas con cierre como canceladas. Un cierre queda fuera de facturación y conserva pendiente la decisión sobre remuneración. Generar conserva las filas ya registradas. La actualización explícita del mes aplica cambios solo a sesiones futuras. Las franjas que dejan de corresponder se guardan como retiradas y los participantes que dejan de estar previstos se inactivan. Las sesiones ya iniciadas conservan su horario, estado y participantes. Las sesiones extraordinarias quedan para incrementos posteriores. El horizonte automático abarca 60 días más el resto de su último mes. Una hora ambigua o inexistente al cambiar la hora oficial detiene la generación de ese mes hasta que se revise la franja.
+
+AgendaReconciliation guarda una fila por academia y mes con su revisión y, cuando existe, el código de incidencia. Se escribe en la transacción del cambio académico. Hangfire reconcilia las sesiones futuras y retira la revisión procesada en la misma transacción, según el ADR 015.
+
+La fila de sesión distingue una cancelación puntual mediante el motivo, el identificador de usuario y el instante. Generación y reconciliación conservan esa fila aunque después cambie su origen recurrente. La sesión, las reservas afectadas, las decisiones docentes y los borradores se actualizan en la misma transacción, coordinada con el bloqueo del periodo económico. [ADR 016](adr/016-session-cancellation.md)
+
+ClassCancellationEvent conserva la identidad, fecha efectiva, motivo y autor de cada cancelación y restauración. CancellationCorrection vincula la línea emitida original al evento, con una sola corrección por línea y cancelación. CompensationApplication vincula la compensación con una cuota posterior del mismo alumno y academia mediante claves compuestas. Solo puede existir una aplicación vigente por compensación. La anulación conserva operación, autor, instante y motivo. El devengo se lee de las fechas del evento y el efecto sobre la deuda se deriva de las correcciones y aplicaciones vigentes. [ADR 017](adr/017-cancellation-compensations.md)
+
 
 ## Vista previa de cuotas
 

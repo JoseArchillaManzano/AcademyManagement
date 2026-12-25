@@ -1,32 +1,47 @@
+using Academy.Domain.Billing;
 using Academy.Domain.Academic;
 using Microsoft.EntityFrameworkCore;
 
 namespace Academy.Infrastructure.Persistence;
 
 public sealed record SessionRow(Guid Id, DateOnly Date, DateTime LocalStart, DateTime LocalEnd, string Group, string Teacher,
-    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable);
-public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions);
+    string? Room, int Participants, ClassSessionStatus Status, bool Billable, bool? TeacherPayable, int Capacity, bool Started, bool Ended, bool AttendancePending, Guid GroupId, Guid TeacherId, Guid? RoomId, string? CancellationReason, DateTimeOffset? CancelledAt);
+public sealed record SessionMonth(DateOnly Month, List<SessionRow> Sessions, DateOnly Today);
 public sealed record SessionGeneration(int Sessions, int Participants, int Updated = 0, int Withdrawn = 0, int ParticipantsRemoved = 0);
 
 public sealed partial class AcademyStore
 {
-    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token) =>
+    public Task<SessionMonth> SessionsAsync(string actor, Guid academy, DateOnly? date, CancellationToken token, Guid? student = null, bool week = false) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, false, async db =>
         {
             var zone = await SessionTimeZoneAsync(db, token);
-            var (from, to) = MonthRange(date ?? DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, zone).DateTime));
-            var rows = await db.Set<ClassSession>().Where(x => x.OriginDate >= from && x.OriginDate < to)
+            var now = db.Clock.GetUtcNow().UtcDateTime;
+            var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone));
+            var selected = date ?? today;
+            var (month, to) = MonthRange(selected);
+            var from = month;
+            if (week)
+            {
+                from = selected.AddDays(-((int)selected.DayOfWeek + 6) % 7);
+                to = from.AddDays(7);
+            }
+            var rows = await db.Set<ClassSession>().Where(x => x.OriginDate >= from && x.OriginDate < to &&
+                    (student == null || db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.StudentId == student && p.IsActive)))
                 .OrderBy(x => x.StartsAt).ThenBy(x => x.Group.Name).ThenBy(x => x.Id)
                 .Select(x => new
                 {
                     x.Id, x.OriginDate, x.StartsAt, x.EndsAt, Group = x.Group.Name, Teacher = x.Teacher.Name,
                     Room = x.Classroom == null ? null : x.Classroom.Name,
                     Count = db.Set<SessionParticipant>().Count(p => p.ClassSessionId == x.Id && p.IsActive && !p.ReleasedForRecovery),
-                    x.Status, x.IsBillable, x.IsTeacherPayable
+                    Pending = db.Set<SessionParticipant>().Any(p => p.ClassSessionId == x.Id && p.IsActive &&
+                        !p.ReleasedForRecovery && db.Set<AttendanceMark>().Where(m => m.ParticipantId == p.Id)
+                            .OrderByDescending(m => m.Revision).Select(m => m.Status).FirstOrDefault() == AttendanceStatus.Unrecorded),
+                    x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason, x.CancelledAt
                 }).ToListAsync(token);
-            return new SessionMonth(from, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
+            return new SessionMonth(month, rows.Select(x => new SessionRow(x.Id, x.OriginDate,
                 TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(x.EndsAt, zone),
-                x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable)).ToList());
+                x.Group, x.Teacher, x.Room, x.Count, x.Status, x.IsBillable, x.IsTeacherPayable, x.Capacity, x.StartsAt <= now, x.EndsAt <= now,
+                x.StartsAt <= now && x.Status == ClassSessionStatus.Scheduled && x.Pending, x.ClassGroupId, x.TeacherId, x.ClassroomId, x.CancellationReason, x.CancelledAt)).ToList(), today);
         }, token);
 
     public Task<SessionGeneration> GenerateSessionsAsync(string actor, Guid academy, DateOnly month, CancellationToken token) =>
@@ -38,12 +53,25 @@ public sealed partial class AcademyStore
     private Task<SessionGeneration> SynchronizeSessionsAsync(string actor, Guid academy, DateOnly month, bool reconcile,
         CancellationToken token, bool ownerReview = false) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, true,
-            db => SynchronizeSessionsCoreAsync(db, academy, month, reconcile, actor, token, ownerReview), token);
+            async db =>
+            {
+                var period = MonthRange(month).From;
+                var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+                var historical = period < MonthRange(today).From;
+                var result = await SynchronizeSessionsCoreAsync(db, academy, month, reconcile, actor, token, ownerReview);
+                var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x => x.Month == period, token);
+                if (item is not null && (reconcile ? !historical : historical || item.Issue == "missing"))
+                {
+                    if (historical) await RequireOpenFinancialPeriodAsync(db, period, token);
+                    await FinishAgendaPeriodAsync(db, item, today, historical, token);
+                }
+                return result;
+            }, token);
 
     private static async Task<SessionGeneration> SynchronizeSessionsCoreAsync(BusinessDb db, Guid academy, DateOnly month,
-        bool reconcile, string actor, CancellationToken token, bool ownerReview = false)
+        bool reconcile, string actor, CancellationToken token, bool ownerReview = false, bool automatic = false)
     {
-        var now = DateTime.UtcNow;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
         var (from, to) = MonthRange(month);
         var zone = await SessionTimeZoneAsync(db, token);
         var localNow = TimeZoneInfo.ConvertTimeFromUtc(now, zone);
@@ -59,6 +87,12 @@ public sealed partial class AcademyStore
         var futureIds = reconcile ? existing.Values.Where(x => x.StartsAt > now).Select(x => x.Id).ToArray() : [];
         var approvedIds = futureIds.Length == 0 ? [] : (await SessionsInApprovedSettlements(db)
             .Where(s => futureIds.Contains(s.Id)).Select(s => s.Id).ToArrayAsync(token)).ToHashSet();
+        var issuedLines = !automatic || futureIds.Length == 0 ? [] : await db.Set<MonthlyCharge>()
+            .Where(charge => charge.Status == MonthlyChargeStatus.Issued)
+            .SelectMany(charge => charge.Lines)
+            .Where(line => futureIds.Contains(line.ClassSessionId))
+            .Select(line => new { line.ClassSessionId, line.EnrollmentId }).ToListAsync(token);
+        var issuedEnrollments = issuedLines.ToLookup(line => line.ClassSessionId, line => line.EnrollmentId);
         var currentParticipants = (await db.Set<SessionParticipant>().Where(x => futureIds.Contains(x.ClassSessionId))
             .ToListAsync(token)).ToLookup(x => x.ClassSessionId);
         var closures = await db.Set<CalendarException>().Where(x => !x.IsCancelled && x.StartDate < to && x.EndDate > firstDay)
@@ -79,7 +113,7 @@ public sealed partial class AcademyStore
             {
                 expected.Add((schedule.Id, day));
                 var found = existing.TryGetValue((schedule.Id, day), out var session);
-                if (found && (!reconcile || session!.StartsAt <= now)) continue;
+                if (found && (!reconcile || session!.CancelledAt != null || session.StartsAt <= now)) continue;
                 if (reconcile && day == today && schedule.StartTime <= TimeOnly.FromDateTime(localNow)) continue;
 
                 var starts = ToSessionUtc(day, schedule.StartTime, zone);
@@ -90,7 +124,7 @@ public sealed partial class AcademyStore
                     (x.To == null || day < x.To)).ToList();
                 if (participants.Count > schedule.Capacity ||
                     participants.Select(x => x.StudentId).Distinct().Count() != participants.Count)
-                    throw new InvalidOperationException("The schedule has inconsistent enrollment capacity.");
+                    throw new SessionCapacityException();
 
                 if (!found)
                 {
@@ -103,6 +137,11 @@ public sealed partial class AcademyStore
                 }
 
                 var current = currentParticipants[session!.Id].ToList();
+                if (found && issuedEnrollments.Contains(session.Id) &&
+                    (closed || !session.IsBillable || session.StartsAt != starts || session.EndsAt != ends ||
+                     session.TeachingServiceId != schedule.Group.TeachingServiceId ||
+                     issuedEnrollments[session.Id].Any(enrollment => !participants.Any(plan => plan.EnrollmentId == enrollment))))
+                    throw new AgendaIssuedChargeException();
                 if (found)
                 {
                     var invalidOrigins = current.Where(p => p.ReleasedForRecovery &&
@@ -140,8 +179,9 @@ public sealed partial class AcademyStore
         {
             foreach (var (key, session) in existing)
             {
-                if (expected.Contains(key) || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
+                if (expected.Contains(key) || session.CancelledAt != null || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
                 if (approvedIds.Contains(session.Id)) throw ApprovedSessionChange();
+                if (issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
                 if (currentParticipants[session.Id].Any(p => p.EnrollmentId == null && p.IsActive))
                     throw new RecoveryBookingException("Reprograma o cancela las recuperaciones antes de retirar la sesión.");
                 if (currentParticipants[session.Id].Any(p => p.ReleasedForRecovery))

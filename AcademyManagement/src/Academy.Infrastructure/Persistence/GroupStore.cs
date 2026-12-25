@@ -6,7 +6,13 @@ namespace Academy.Infrastructure.Persistence;
 public sealed record GroupOption(Guid Id, string Name, bool IsActive = true);
 public sealed record GroupLevelOption(Guid Id, string Name, LevelCategory Category, bool IsActive = true);
 public sealed record GroupRow(Guid Id, string Name, string Service, List<string> Subjects, List<string> Levels,
-    Guid ServiceId, List<Guid> SubjectIds, List<Guid> LevelIds, bool IsActive, uint Version);
+    Guid ServiceId, List<Guid> SubjectIds, List<Guid> LevelIds, bool IsActive, uint Version)
+{
+    public IReadOnlyList<GroupScheduleSummary> WeeklySchedule { get; init; } = [];
+    public int EnrolledStudents { get; init; }
+}
+
+public sealed record GroupScheduleSummary(Guid GroupId, DayOfWeek Day, TimeOnly Start, TimeOnly End, string Teacher);
 public sealed record ClassroomRow(Guid Id, string Name, int Capacity, bool IsActive = true, uint Version = 0);
 public sealed record GroupsView(List<GroupRow> Groups, List<ClassroomRow> Rooms, List<GroupOption> Services,
     List<GroupOption> Subjects, List<GroupLevelOption> Levels);
@@ -37,7 +43,26 @@ public sealed partial class AcademyStore
             var levels = await db.Set<EducationLevel>().OrderByDescending(x => x.IsActive).ThenBy(x => x.Category)
                 .ThenBy(x => x.SortOrder).ThenBy(x => x.Name)
                 .Select(x => new GroupLevelOption(x.Id, x.Name, x.Category, x.IsActive)).ToListAsync(token);
-            return new GroupsView(groups, rooms, services, subjects, levels);
+            var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+            var schedules = await db.Set<ClassSchedule>()
+                .Where(x => x.ValidFrom <= today && (x.ValidTo == null || today < x.ValidTo))
+                .OrderBy(x => (7 + (int)x.DayOfWeek - 1) % 7)
+                .ThenBy(x => x.StartTime).ThenBy(x => x.EndTime).ThenBy(x => x.Teacher.Name).ThenBy(x => x.Id)
+                .Select(x => new GroupScheduleSummary(x.ClassGroupId, x.DayOfWeek, x.StartTime, x.EndTime, x.Teacher.Name))
+                .ToListAsync(token);
+            var schedulesByGroup = schedules.ToLookup(x => x.GroupId);
+            var enrolledByGroup = await db.Set<Enrollment>()
+                .Where(x => !x.IsCancelled && x.StartDate <= today && (x.EndDate == null || today < x.EndDate))
+                .GroupBy(x => x.ClassGroupId)
+                .Select(group => new { GroupId = group.Key, Count = group.Select(x => x.StudentId).Distinct().Count() })
+                .ToDictionaryAsync(x => x.GroupId, x => x.Count, token);
+
+            var summaries = groups.Select(group => group with
+            {
+                WeeklySchedule = schedulesByGroup[group.Id].ToArray(),
+                EnrolledStudents = enrolledByGroup.GetValueOrDefault(group.Id)
+            }).ToList();
+            return new GroupsView(summaries, rooms, services, subjects, levels);
         }, token);
 
     public Task<Guid> AddGroupAsync(string actor, Guid academy, string name, Guid serviceId,
@@ -97,7 +122,7 @@ public sealed partial class AcademyStore
                 await db.Set<EducationLevel>().CountAsync(x => newLevels.Contains(x.Id) && x.IsActive, token) != newLevels.Length)
                 throw new ArgumentException("Selected catalog entries must be active in the academy.");
 
-            var now = DateTime.UtcNow;
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             if ((!active || serviceId != group.TeachingServiceId || !levelIds.ToHashSet().SetEquals(levelLinks.Select(x => x.EducationLevelId))) &&
                 await db.Set<RecoveryBooking>().AnyAsync(b => b.Status == RecoveryBookingStatus.Reserved &&
                     b.Target.ClassGroupId == id && b.Target.Session.StartsAt > now, token))
@@ -107,6 +132,7 @@ public sealed partial class AcademyStore
                 await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, now).Where(p => p.ClassGroupId == id),
                     actor, ownerReview, token);
 
+            var changesAgenda = serviceId != group.TeachingServiceId || active != group.IsActive;
             group.Name = AcademicName(name);
             group.TeachingServiceId = serviceId;
             group.IsActive = active;
@@ -124,6 +150,7 @@ public sealed partial class AcademyStore
             // Update the aggregate version even when only its associations changed.
             entry.Property(x => x.Name).IsModified = true;
             await AddGroupAuditAsync(db, actor, id, "class_group.updated", token);
+            if (changesAgenda) await QueueAgendaRangeAsync(db, null, null, token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);
@@ -139,7 +166,7 @@ public sealed partial class AcademyStore
             if (capacity < room.Capacity)
             {
                 var zoneId = await db.Set<Organization>().Where(x => x.Id == academy).Select(x => x.TimeZone).SingleAsync(token);
-                var localNow = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById(zoneId));
+                var localNow = TimeZoneInfo.ConvertTime(db.Clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById(zoneId));
                 var today = DateOnly.FromDateTime(localNow.DateTime);
                 var localTime = TimeOnly.FromDateTime(localNow.DateTime);
                 var candidates = await db.Set<ClassSchedule>().Where(x => x.ClassroomId == id && x.Capacity > capacity &&

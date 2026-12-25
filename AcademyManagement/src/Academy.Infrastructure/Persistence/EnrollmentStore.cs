@@ -6,7 +6,7 @@ namespace Academy.Infrastructure.Persistence;
 
 public sealed record EnrollmentSlot(Guid Id, Guid GroupId, DayOfWeek Day, TimeOnly Start, TimeOnly End,
     DateOnly From, DateOnly? To);
-public sealed record EnrollmentRow(string Student, string Group, DateOnly From, DateOnly? To, List<EnrollmentSlot> Slots, Guid Id, Guid GroupId, uint Version, bool Cancelled);
+public sealed record EnrollmentRow(string Student, string Group, DateOnly From, DateOnly? To, List<EnrollmentSlot> Slots, Guid Id, Guid GroupId, uint Version, bool Cancelled, Guid StudentId);
 public sealed record EnrollmentsView(List<GroupOption> Students, List<GroupOption> Groups, List<EnrollmentSlot> Slots,
     List<EnrollmentRow> Enrollments, DateOnly Today);
 
@@ -30,7 +30,7 @@ public sealed partial class AcademyStore
                     x.StartDate, x.EndDate, db.Set<EnrollmentSchedule>().Where(l => l.EnrollmentId == x.Id)
                         .OrderBy(l => l.Schedule.DayOfWeek).ThenBy(l => l.Schedule.StartTime)
                         .Select(l => new EnrollmentSlot(l.ClassScheduleId, l.ClassGroupId, l.Schedule.DayOfWeek,
-                            l.Schedule.StartTime, l.Schedule.EndTime, l.ValidFrom, l.ValidTo)).ToList(), x.Id, x.ClassGroupId, EF.Property<uint>(x, "Version"), x.IsCancelled)).ToListAsync(token);
+                            l.Schedule.StartTime, l.Schedule.EndTime, l.ValidFrom, l.ValidTo)).ToList(), x.Id, x.ClassGroupId, EF.Property<uint>(x, "Version"), x.IsCancelled, x.StudentId)).ToListAsync(token);
             return new EnrollmentsView(students, groups, slots, rows, DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)));
         }, token);
 
@@ -54,7 +54,7 @@ public sealed partial class AcademyStore
             var enrollment = new Enrollment
             {
                 AcademyId = academy, StudentId = studentId, ClassGroupId = groupId, StartDate = from, EndDate = to,
-                RegisteredAt = DateTimeOffset.UtcNow
+                RegisteredAt = db.Clock.GetUtcNow()
             };
             db.Add(enrollment);
             db.AddRange(slots.Select(x => new EnrollmentSchedule
@@ -63,7 +63,9 @@ public sealed partial class AcademyStore
                 ClassScheduleId = x.Id, ValidFrom = from, ValidTo = to
             }));
             await AddGroupAuditAsync(db, actor, enrollment.Id, "enrollment.created", token);
+            await QueueAgendaRangeAsync(db, from, to, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, from, to, token);
             return enrollment.Id;
         }, token);
 
@@ -77,7 +79,7 @@ public sealed partial class AcademyStore
             if (!await db.Set<ClassGroup>().AnyAsync(x => x.Id == enrollment.ClassGroupId && x.IsActive, token))
                 throw new EnrollmentValidationException("El grupo debe estar activo para cambiar las franjas.");
 
-            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, DateTime.UtcNow).Where(p =>
+            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, db.Clock.GetUtcNow().UtcDateTime).Where(p =>
                 p.EnrollmentId == id && p.Session.OriginDate >= effective && !ids.Contains(p.Session.ClassScheduleId)),
                 actor, ownerReview, token);
             if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(token);
@@ -101,7 +103,9 @@ public sealed partial class AcademyStore
             if (!db.ChangeTracker.HasChanges()) return false;
             db.Entry(enrollment).Property(x => x.EndDate).IsModified = true;
             await AddGroupAuditAsync(db, actor, id, "enrollment.schedule_changed", token);
+            await QueueAgendaRangeAsync(db, effective, enrollment.EndDate, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, effective, enrollment.EndDate, token);
             return true;
         }, token);
 
@@ -110,8 +114,9 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageEnrollments, true, async db =>
         {
             var enrollment = await LoadEnrollmentForChangeAsync(db, id, version, effective, token);
-            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, DateTime.UtcNow)
+            await InvalidateAdvanceNoticesAsync(db, FutureAdvanceNotices(db, db.Clock.GetUtcNow().UtcDateTime)
                 .Where(p => p.EnrollmentId == id && p.Session.OriginDate >= effective), actor, ownerReview, token);
+            var previousEnd = enrollment.EndDate;
             if (effective == enrollment.StartDate)
             {
                 enrollment.IsCancelled = true;
@@ -123,7 +128,9 @@ public sealed partial class AcademyStore
                 enrollment.EndDate = effective;
                 await AddGroupAuditAsync(db, actor, id, "enrollment.ended", token);
             }
+            await QueueAgendaRangeAsync(db, effective, previousEnd, token);
             await db.SaveChangesAsync(token);
+            await ReconcileEnrollmentRosterAsync(db, enrollment, effective, previousEnd, token);
             return true;
         }, token);
 
@@ -191,7 +198,7 @@ public sealed partial class AcademyStore
             if (!HasSeatThroughout(slot, from, to, periods))
                 throw new EnrollmentValidationException("Una de las franjas no tiene plazas durante toda la vigencia.");
         }
-        var now = DateTime.UtcNow;
+        var now = db.Clock.GetUtcNow().UtcDateTime;
         var zone = await SessionTimeZoneAsync(db, token);
         var recoverySessions = await db.Set<RecoveryBooking>().Where(b =>
                 b.Status == RecoveryBookingStatus.Reserved && b.Target.StudentId == studentId &&

@@ -7,16 +7,16 @@ namespace Academy.Infrastructure.Persistence;
 
 public sealed record FinancialPeriodIssues(int MissingSessions, int UnissuedCharges, int PendingSupplementalCharges,
     int ChargeTariffIssues, int UnapprovedSettlements, int TeacherPayDecisions, int TeacherRateIssues, int RecurringExpenses,
-    int InconsistentApprovedSessions = 0)
+    int InconsistentApprovedSessions = 0, int CancellationReviews = 0)
 {
     public bool BlocksClosing => MissingSessions > 0 || UnissuedCharges > 0 || PendingSupplementalCharges > 0 ||
         ChargeTariffIssues > 0 || UnapprovedSettlements > 0 || TeacherPayDecisions > 0 || TeacherRateIssues > 0 ||
-        RecurringExpenses > 0 || InconsistentApprovedSessions > 0;
+        RecurringExpenses > 0 || InconsistentApprovedSessions > 0 || CancellationReviews > 0;
 }
 
 public sealed record FinancialClosingTotals(decimal IssuedCharges, decimal GeneralExpenses, decimal ApprovedTeacherCost,
     decimal RecordedOperatingResult, decimal Receipts, decimal GeneralPayments, decimal TeacherPayments,
-    decimal CashFlow, decimal Outstanding);
+    decimal CashFlow, decimal Outstanding, decimal PendingCompensations = 0m, decimal ExternalRefunds = 0m);
 
 public sealed record FinancialClosingCurrency(string Currency, FinancialClosingTotals Totals, decimal UnpaidGeneralExpenses,
     decimal UnpaidTeacherSettlements);
@@ -55,8 +55,11 @@ public sealed partial class AcademyStore
         var recurring = await PendingRecurringRowsAsync(db, today, month, token);
 
         var inconsistent = await CountInconsistentApprovedSessionsAsync(db, month, token);
+        var cancellationReviews = await db.Set<CancellationCorrection>().CountAsync(c => c.Kind == CancellationCorrectionKind.Review &&
+            c.Cancellation.RestoredAt == null && (c.Cancellation.Date >= month && c.Cancellation.Date < end ||
+                c.SourceCharge.Year == month.Year && c.SourceCharge.Month == month.Month), token);
         return new FinancialPeriodIssues(missingSessions, unissued, supplements, chargeTariffs,
-            unapproved, payDecisions, teacherRates, recurring.Count, inconsistent);
+            unapproved, payDecisions, teacherRates, recurring.Count, inconsistent, cancellationReviews);
     }
 
     private static async Task<int> CountMissingPeriodSessionsAsync(BusinessDb db, DateOnly month, DateOnly end,
@@ -92,7 +95,7 @@ public sealed partial class AcademyStore
         return new FinancialClosingSnapshot(finance.Currencies.Select(t =>
             new FinancialClosingCurrency(t.Currency,
                 new FinancialClosingTotals(t.IssuedCharges, t.GeneralExpenses, t.ApprovedTeacherCost, t.RecordedOperatingResult,
-                    t.Receipts, t.GeneralPayments, t.TeacherPayments, t.CashFlow, t.Outstanding),
+                    t.Receipts, t.GeneralPayments, t.TeacherPayments, t.CashFlow, t.Outstanding, t.PendingCompensations, t.ExternalRefunds),
                 expenses.GetValueOrDefault(t.Currency), pendingTeachers.GetValueOrDefault(t.Currency))).ToList());
     }
 }

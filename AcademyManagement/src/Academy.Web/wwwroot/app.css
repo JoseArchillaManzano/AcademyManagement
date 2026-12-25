@@ -9,13 +9,14 @@ a { color: var(--mud-palette-primary); }
 .skip-link:focus { transform: none; }
 .academy-shell { --rail: 244px; min-height: 100dvh; padding-inline-start: var(--rail); }
 .teacher-shell { --mud-palette-drawer-background: #18354a; }
-.academy-sidebar.mud-drawer { width: var(--rail); overflow-y: auto; }
+.academy-sidebar.mud-drawer { width: var(--rail); max-width: var(--rail); overflow-y: auto; }
 .academy-menu { padding: 24px 16px; color: var(--mud-palette-drawer-text); }
 .academy-brand { display: inline-flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 750; letter-spacing: -.04em; }
 .brand-mark { background: #3574cf; color: white; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 10px; }
 .academy-menu p { font-size: 11px; text-transform: uppercase; letter-spacing: .12em; font-weight: 700; color: #b6c6d9; margin: 20px 10px 6px; }
 .academy-menu .mud-nav-link { color: inherit; border-radius: 7px; padding: 9px 11px; }
 .academy-menu .mud-nav-link.active, .academy-menu .mud-nav-link:hover { color: white; background: #29466e; }
+.academy-menu .mud-nav-link.active, .academy-menu .mud-nav-link.active .mud-nav-link-text { color:#fff !important; }
 .academy-menu .mud-nav-link.active { box-shadow: inset 3px 0 #83b4ff; }
 .academy-menu .mud-nav-link-icon { color: inherit; }
 .academy-shell.mud-layout .academy-bar.mud-appbar { width: 100%; margin: 0; transition: none; border-bottom: 1px solid var(--mud-palette-divider); }

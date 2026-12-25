@@ -1,0 +1,16 @@
+@page "/academy/{AcademyId:guid}/catalog/edit/{Kind}/{EntryId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject NavigationManager Navigation
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid EntryId { get; set; }
+    [Parameter] public string Kind { get; set; } = "";
+
+    protected override void OnParametersSet()
+    {
+        var tab = Kind switch { "subject" => 0, "service" => 1, "level" => 2, _ => -1 };
+        var route = $"/academy/{AcademyId}/catalog";
+        Navigation.NavigateTo(tab < 0 ? route : $"{route}?tab={tab}&edit={EntryId}", replace: true);
+    }
+}

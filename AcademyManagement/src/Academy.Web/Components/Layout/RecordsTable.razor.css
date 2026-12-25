@@ -1,0 +1,9 @@
+.records-sort { display: inline-flex; align-items: baseline; gap: .25rem; border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.records-sort:hover { color: var(--mud-palette-primary); }
+.records-page-buttons { display: flex; align-items: center; gap: .5rem; }
+.table-pager { flex-wrap: wrap; }
+.table-pager .records-page-size { display: flex; align-items: center; gap: .5rem; margin: 0; }
+.records-page-size select { width: auto; padding: 5px 8px; }
+.records-clear-search { margin: 0 16px 12px; padding: 6px 10px; border: 1px solid var(--mud-palette-divider); border-radius: 7px; background: white; color: var(--mud-palette-primary); }
+
+.records-expanded-row > td { background:var(--mud-palette-background); vertical-align:top; }

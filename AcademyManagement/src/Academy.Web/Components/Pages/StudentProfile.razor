@@ -1,0 +1,324 @@
+@page "/academy/{AcademyId:guid}/students/{StudentId:guid}"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@using System.Security.Claims
+@inject AcademyStore Store
+@inject ISnackbar Snackbar
+
+<PageTitle>Ficha del alumno</PageTitle>
+<NavigationLock ConfirmExternalNavigation="@HasUnsavedChanges" />
+<div class="student-notifications"><MudSnackbarProvider /></div>
+<ViewHeading Title="@(student is { } current ? $"{current.FirstName} {current.LastName}" : "Ficha del alumno")"
+             BackHref="@($"{Root}?resume=true")" BackText="Volver a alumnos">
+    @if (student is not null)
+    {
+        <MudButton Href="@($"/academy/{AcademyId}/enrollments/new?student={StudentId}&fromProfile=true")" Color="Color.Primary"
+                   Variant="Variant.Filled" Style="text-transform: none" data-enhance-nav="false">Nueva matrícula</MudButton>
+    }
+</ViewHeading>
+
+@if (message is not null)
+{
+    <MudAlert Severity="Severity.Error" role="alert">@message</MudAlert>
+}
+@if (student is { } row)
+{
+    <nav class="student-profile-links" aria-label="Consultas del alumno">
+        <MudButton Href="@($"/academy/{AcademyId}/enrollments?student={StudentId}")" Variant="Variant.Outlined" data-enhance-nav="false">Matrículas</MudButton>
+        <MudButton Href="@($"{Profile}/contacts")" Variant="Variant.Outlined" data-enhance-nav="false">Datos de contacto</MudButton>
+        <MudButton Href="@($"{Profile}/history")" Variant="Variant.Outlined" data-enhance-nav="false">Historial de nivel</MudButton>
+        <MudButton Href="@($"{Profile}/attendance?fromProfile=true")" Variant="Variant.Outlined" data-enhance-nav="false">Historial de asistencia</MudButton>
+    </nav>
+    <div class="student-profile-grid">
+        <section>
+            <h2>Datos personales</h2>
+            <dl class="student-profile-dates">
+                <dt>Fecha de alta</dt><dd>@row.JoinedOn.ToString("dd/MM/yyyy")</dd>
+                @if (row.LeftOn is DateOnly left)
+                {
+                    <dt>Fecha de baja</dt><dd>@left.ToString("dd/MM/yyyy")</dd>
+                }
+            </dl>
+            @if (editor == Editor.None)
+            {
+                <div class="student-profile-actions">
+                    <button type="button" disabled="@busy" @onclick="() => OpenEditor(Editor.Name)">Editar nombre</button>
+                    <button type="button" disabled="@busy" @onclick="() => OpenEditor(Editor.End)">@(row.LeftOn is null ? "Registrar baja" : "Actualizar fecha de baja")</button>
+                </div>
+            }
+            else if (confirmDiscard)
+            {
+                <MudAlert Severity="Severity.Warning">¿Descartar los cambios?</MudAlert>
+                <div class="student-profile-actions">
+                    <button type="button" @onclick="() => confirmDiscard = false">Seguir editando</button>
+                    <button type="button" @onclick="ResetEditor">Descartar</button>
+                </div>
+            }
+            else
+            {
+                <fieldset class="student-profile-editor" disabled="@busy">
+                    @if (editor == Editor.Name)
+                    {
+                        <legend>Editar nombre</legend>
+                        <div class="validated-field">
+                            <label>Nombre<input @ref="nameField" @attributes="errors.Attributes(nameof(first))" @bind="first"
+                                @bind:after="() => errors.Clear(nameof(first))" /></label>
+                            <FieldError Errors="errors" Field="@nameof(first)" />
+                        </div>
+                        <div class="validated-field">
+                            <label>Apellidos<input @ref="lastField" @attributes="errors.Attributes(nameof(last))" @bind="last"
+                                @bind:after="() => errors.Clear(nameof(last))" /></label>
+                            <FieldError Errors="errors" Field="@nameof(last)" />
+                        </div>
+                    }
+                    else
+                    {
+                        <legend>Baja de la ficha</legend>
+                        <div class="validated-field">
+                            <label>Fecha de baja (primer día inactivo)
+                                <input @ref="dateField" type="date" @attributes="errors.Attributes(nameof(endDate))" @bind="endDate"
+                                       @bind:after="() => errors.Clear(nameof(endDate))" />
+                            </label>
+                            <FieldError Errors="errors" Field="@nameof(endDate)" />
+                        </div>
+                        <p>La ficha y su historial seguirán disponibles.</p>
+                    }
+                    <div class="student-profile-actions">
+                        <button type="button" @onclick="CancelEditor">Cancelar</button>
+                        <button type="button" class="primary-action" @onclick="SaveEditor">
+                            @(editor == Editor.Name ? "Guardar nombre" : "Confirmar fecha de baja")
+                        </button>
+                    </div>
+                </fieldset>
+            }
+        </section>
+
+        <section>
+            <h2>Tutores vinculados</h2>
+            @if (row.Guardians.Count == 0) { <p>Todavía no hay tutores vinculados.</p> }
+            else
+            {
+                <ul>
+                    @foreach (var name in row.Guardians) { <li>@name</li> }
+                </ul>
+            }
+            <button type="button" disabled="@busy" @onclick="FindGuardians">Buscar tutores existentes</button>
+            @if (availableGuardians is { Count: 0 })
+            {
+                <p>No hay otros tutores disponibles.</p>
+            }
+            else if (availableGuardians is { Count: > 0 })
+            {
+                <label>Tutor existente
+                    <select @bind="guardianToLink" disabled="@busy">
+                        <option value="">Selecciona un tutor</option>
+                        @foreach (var option in availableGuardians)
+                        {
+                            <option value="@option.Id">@option.Name (@string.Join(", ", option.Students))</option>
+                        }
+                    </select>
+                </label>
+                <button type="button" disabled="@(busy || guardianToLink is null)" @onclick="LinkGuardian">Vincular tutor</button>
+            }
+        </section>
+    </div>
+}
+else if (message is null)
+{
+    <p role="status">Cargando ficha…</p>
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (canRetry)
+{
+    <button type="button" @onclick="Load">Reintentar</button>
+}
+
+@if (student is not null)
+{
+    <MudDialogProvider />
+    <CancellationCompensations AcademyId="AcademyId" StudentId="StudentId" />
+}
+
+@code {
+    private enum Editor { None, Name, End }
+
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid StudentId { get; set; }
+    [SupplyParameterFromQuery] public bool EnrollmentSaved { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+
+    private string Root => $"/academy/{AcademyId}/students";
+    private string Profile => $"{Root}/{StudentId}";
+    private readonly FieldErrors errors = new();
+    private StudentRow? student;
+    private List<GuardianOption>? availableGuardians;
+    private Guid? guardianToLink;
+    private string actor = "", first = "", last = "";
+    private string? message;
+    private DateOnly? endDate;
+    private Editor editor;
+    private bool busy, canRetry, confirmDiscard, focusEditor, enrollmentNoticeShown;
+    private ElementReference nameField, lastField, dateField;
+    private bool HasUnsavedChanges => student is { } row && (editor switch
+    {
+        Editor.Name => first != row.FirstName || last != row.LastName,
+        Editor.End => endDate != row.LeftOn,
+        _ => false
+    });
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!enrollmentNoticeShown && EnrollmentSaved && student is not null)
+        {
+            enrollmentNoticeShown = true;
+            Snackbar.Add("Matrícula guardada.", Severity.Success);
+        }
+
+        if (!focusEditor || editor == Editor.None || student is null || confirmDiscard) return;
+        focusEditor = false;
+        var field = editor == Editor.End ? dateField
+            : errors.Get(nameof(first)) is null && errors.Get(nameof(last)) is not null ? lastField : nameField;
+        try { await field.FocusAsync(); }
+        catch (JSException) { }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        student = null;
+        availableGuardians = null;
+        guardianToLink = null;
+        ResetEditor();
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        canRetry = false;
+        message = null;
+        try { student = await Store.StudentAsync(actor, AcademyId, StudentId, default); }
+        catch (UnauthorizedAccessException) { DenyAccess(); }
+        catch (Npgsql.NpgsqlException)
+        {
+            student = null;
+            canRetry = true;
+            message = "No se ha podido cargar la ficha.";
+        }
+    }
+
+    private void DenyAccess()
+    {
+        student = null;
+        message = "Ficha de alumno no disponible.";
+    }
+
+    private void OpenEditor(Editor kind)
+    {
+        if (student is not { } row) return;
+        errors.Clear();
+        message = null;
+        first = row.FirstName;
+        last = row.LastName;
+        endDate = row.LeftOn;
+        editor = kind;
+        focusEditor = true;
+    }
+
+    private void CancelEditor()
+    {
+        if (HasUnsavedChanges) confirmDiscard = true;
+        else ResetEditor();
+    }
+
+    private void ResetEditor()
+    {
+        editor = Editor.None;
+        confirmDiscard = false;
+        errors.Clear();
+        message = null;
+    }
+
+    private async Task SaveEditor()
+    {
+        if (student is not { } row || busy) return;
+        errors.Clear();
+        if (editor == Editor.Name)
+        {
+            if (string.IsNullOrWhiteSpace(first)) errors.Add(nameof(first), "Introduce el nombre.");
+            if (string.IsNullOrWhiteSpace(last)) errors.Add(nameof(last), "Introduce los apellidos.");
+            if (errors.Any)
+            {
+                focusEditor = true;
+                return;
+            }
+
+            await ApplyChange(() => Store.RenameStudentAsync(actor, AcademyId, row.Id, row.Version, first, last, default),
+                "Nombre guardado.", "Indica el nombre y los apellidos.", ResetEditor);
+        }
+        else if (editor == Editor.End)
+        {
+            if (endDate is not DateOnly date || date < row.JoinedOn)
+            {
+                errors.Add(nameof(endDate), "Indica una fecha de baja igual o posterior al alta.");
+                focusEditor = true;
+                return;
+            }
+            await ApplyChange(() => Store.EndStudentAsync(actor, AcademyId, row.Id, row.Version, date, default),
+                "Fecha de baja guardada.", "La fecha de baja debe ser igual o posterior al alta.", ResetEditor);
+        }
+    }
+
+    private async Task FindGuardians()
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        try
+        {
+            availableGuardians = await Store.AvailableGuardiansAsync(actor, AcademyId, StudentId, default);
+            guardianToLink = null;
+        }
+        catch (UnauthorizedAccessException) { DenyAccess(); }
+        catch (Npgsql.NpgsqlException) { message = "No se han podido consultar los tutores. Vuelve a intentarlo."; }
+        finally { busy = false; }
+    }
+
+    private Task LinkGuardian() => guardianToLink is Guid guardian
+        ? ApplyChange(() => Store.LinkGuardianAsync(actor, AcademyId, StudentId, guardian, default),
+            "Tutor vinculado.", "Selecciona un tutor válido.", () =>
+            {
+                availableGuardians = null;
+                guardianToLink = null;
+            })
+        : Task.CompletedTask;
+
+    private async Task ApplyChange(Func<Task> action, string success, string invalid, Action onSaved)
+    {
+        if (busy) return;
+        busy = true;
+        message = null;
+        try
+        {
+            await action();
+            onSaved();
+            await Load();
+            if (student is not null) Snackbar.Add(success, Severity.Success);
+        }
+        catch (EnrollmentValidationException ex) { message = ex.Message; }
+        catch (ArgumentException) { message = invalid; }
+        catch (UnauthorizedAccessException) { DenyAccess(); }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is Npgsql.PostgresException { SqlState: "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
+        {
+            await Load();
+            if (student is not null)
+                message = "La ficha cambió mientras guardabas. Revisa los datos actuales antes de volver a guardar.";
+        }
+        finally { busy = false; }
+    }
+}

@@ -62,3 +62,9 @@ Intervalos semiabiertos, claves de origen, OperationId, estado nullable de remun
 | Gastos generales | Recurrencia mensual con historial y fecha efectiva futura. Una ocurrencia por academia, regla y mes. Pago completo con los métodos de Caja y anulación motivada. Hangfire recupera ocurrencias vencidas. Los movimientos docentes conservan su fuente separada. | [ADR 012](adr/012-expenses-and-recurring-rules.md) |
 | Liquidaciones docentes | Redondeo por sesión a dos decimales, empates alejándose de cero. Ajustes motivados solo en borrador, revocación auditada sin pagos vigentes, pago completo en efectivo, transferencia o Bizum y anulación de errores sin devolución. El propietario puede habilitar la lectura de liquidaciones propias aprobadas. | [ADR 009](adr/009-teacher-settlement.md) |
 | Incidencias de recuperaciones | Tras una falta a la recuperación se puede rehabilitar o denegar definitivamente con motivo. Los cambios incompatibles del origen anulan la reserva futura y exigen confirmación del propietario si ya se realizó la recuperación. La plaza original solo puede recuperarse por la vía ordinaria antes del inicio. | [ADR 007](adr/007-recovery-and-capacity.md) |
+
+## Compensaciones por cancelación de clase
+
+Se aprobó aplicar íntegramente las compensaciones a cuotas posteriores del mismo alumno y academia, conservar obligaciones sin caducidad para bajas y alumnos sin cuota elegible y revisar antes de vincular ajustes anteriores. El flujo y el tratamiento del devengo están en el [ADR 017](adr/017-cancellation-compensations.md).
+
+Se aprobó el registro por el propietario de devoluciones externas íntegras con fecha efectiva, método, referencia opcional y motivo. Se mantienen aplazados los pagos parciales, las devoluciones generales y los saldos acreedores generales. [ADR 017](adr/017-cancellation-compensations.md)

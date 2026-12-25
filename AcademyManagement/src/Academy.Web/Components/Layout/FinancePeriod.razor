@@ -1,0 +1,19 @@
+<form class="finance-period" action="@Path" method="get" @key="Month.DayNumber">
+    <button type="button" disabled="@(Busy || Month.DayNumber == 0)" aria-label="Mes anterior"
+            @onclick="() => Selected.InvokeAsync(Month.AddMonths(-1))">‹</button>
+    <input aria-label="@Label" name="month" type="month" placeholder="AAAA-MM" pattern="[0-9]{4}-[0-9]{2}"
+           required value="@Month.ToString("yyyy-MM")" disabled="@Busy" />
+    <button type="button" disabled="@(Busy || Month.Year == 9999 && Month.Month >= 11)" aria-label="Mes siguiente"
+            @onclick="() => Selected.InvokeAsync(Month.AddMonths(1))">›</button>
+    <button type="submit" disabled="@Busy">Consultar mes</button>
+    <button type="button" disabled="@Busy" @onclick="() => Selected.InvokeAsync(Today)">Este mes</button>
+</form>
+
+@code {
+    [Parameter, EditorRequired] public string Path { get; set; } = "";
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+    [Parameter, EditorRequired] public DateOnly Month { get; set; }
+    [Parameter, EditorRequired] public DateOnly Today { get; set; }
+    [Parameter] public bool Busy { get; set; }
+    [Parameter, EditorRequired] public EventCallback<DateOnly> Selected { get; set; }
+}

@@ -1,0 +1,81 @@
+@using System.Globalization
+
+@if (Points.Any(p => p.First != 0m || (HasSecond && p.Second != 0m)))
+{
+    var visible = Points.TakeLast(12).ToArray();
+    var min = Math.Min(0m, visible.Min(p => Math.Min(p.First, p.Second)));
+    var max = Math.Max(0m, visible.Max(p => Math.Max(p.First, p.Second)));
+    <div class="trend-legend" aria-hidden="true">
+        <span class="trend-first">@FirstLabel</span>
+        @if (SignColors && visible.Any(p => p.First < 0m)) { <span class="trend-loss">Resultado negativo</span> }
+        @if (HasSecond) { <span class="trend-second">@SecondLabel</span> }
+    </div>
+    @if (Points.Count > 12)
+    {
+        <p>Gráfico de los últimos 12 meses seleccionados. El detalle incluye todo el periodo.</p>
+    }
+    <div class="trend-chart @(SignColors ? "signed-chart" : "")" aria-hidden="true">
+        @if (SignColors)
+        {
+            <div class="trend-month trend-axis">
+                <span></span>
+                <div class="trend-line">
+                    <div class="trend-axis-track"><span style="@ZeroStyle(min, max)">0</span></div>
+                    <span></span>
+                </div>
+            </div>
+        }
+        @foreach (var point in visible)
+        {
+            <div class="trend-month" @key="point.Month">
+                <span class="trend-label">@point.Month.ToString("MMM yyyy", Spanish)</span>
+                <div class="trend-pair">
+                    <div class="trend-line">
+                        <div class="trend-track">
+                            <div class="trend-zero @(SignColors ? "signed-zero" : "")" style="@ZeroStyle(min, max)"></div>
+                            <div class="trend-bar @(SignColors && point.First < 0m ? "trend-loss" : "trend-first")" style="@BarStyle(point.First, min, max)"></div>
+                        </div>
+                        <span>@Money(point.First)</span>
+                    </div>
+                    @if (HasSecond)
+                    {
+                        <div class="trend-line">
+                            <div class="trend-track">
+                                <div class="trend-zero" style="@ZeroStyle(min, max)"></div>
+                                <div class="trend-bar trend-second" style="@BarStyle(point.Second, min, max)"></div>
+                            </div>
+                            <span>@Money(point.Second)</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+    <p class="trend-caption">Valores exactos en la tabla de detalle mensual.</p>
+}
+else
+{
+    <p>@(WholeNumbers ? "Sin alumnos matriculados en el periodo." : "Sin importes registrados en estas series durante el periodo.")</p>
+}
+
+@code {
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
+    [Parameter, EditorRequired] public string FirstLabel { get; set; } = "";
+    [Parameter] public string SecondLabel { get; set; } = "";
+    [Parameter] public string Currency { get; set; } = "";
+    [Parameter, EditorRequired] public IReadOnlyList<(DateOnly Month, decimal First, decimal Second)> Points { get; set; } = [];
+
+    [Parameter] public bool SignColors { get; set; }
+    [Parameter] public bool WholeNumbers { get; set; }
+    private bool HasSecond => !string.IsNullOrEmpty(SecondLabel);
+    private string Money(decimal amount) => WholeNumbers ? amount.ToString("N0", Spanish) : amount.ToString("N2", Spanish) + " " + (Currency == "EUR" ? "€" : Currency);
+    private static string Percentage(decimal n) => n.ToString("0.####", CultureInfo.InvariantCulture) + "%";
+    private static decimal Position(decimal value, decimal min, decimal max) => max == min ? 0m : (value - min) / (max - min) * 100m;
+    private static string ZeroStyle(decimal min, decimal max) => "left:" + Percentage(Position(0m, min, max));
+    private static string BarStyle(decimal amount, decimal min, decimal max)
+    {
+        var zero = Position(0m, min, max);
+        var end = Position(amount, min, max);
+        return "left:" + Percentage(Math.Min(zero, end)) + ";width:" + Percentage(Math.Abs(end - zero));
+    }
+}

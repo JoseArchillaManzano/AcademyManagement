@@ -38,7 +38,7 @@ else
                         @if (!byDate.Contains(day)) { <p>Sin sesiones</p> }
                         @foreach (var session in byDate[day])
                         {
-                            <TeacherSessionCard AcademyId="AcademyId" Session="session" @key="session.Id" />
+                            <TeacherSessionCard AcademyId="AcademyId" Session="session" AgendaDate="agenda.From" Weekly="Weekly" @key="session.Id" />
                         }
                     </section>
                 }
@@ -59,7 +59,7 @@ else
                     <h2>Sesiones del día</h2>
                     @foreach (var session in agenda.Sessions)
                     {
-                        <TeacherSessionCard AcademyId="AcademyId" Session="session" @key="session.Id" />
+                        <TeacherSessionCard AcademyId="AcademyId" Session="session" AgendaDate="agenda.From" Weekly="Weekly" @key="session.Id" />
                     }
                 </section>
             }
@@ -78,6 +78,7 @@ else
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public bool Weekly { get; set; }
     [Parameter] public string? AcademyName { get; set; }
+    [Parameter] public DateOnly? InitialDate { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private TeacherAgendaView? view;
@@ -86,7 +87,7 @@ else
     private bool busy, canRetry;
     private string Title => Weekly ? "Mi horario" : "Mi jornada";
 
-    protected override Task OnParametersSetAsync() => Load(null);
+    protected override Task OnParametersSetAsync() => Load(InitialDate);
 
     private Task Move(int direction) => view is { } agenda
         ? Load(agenda.From.AddDays(direction * (Weekly ? 7 : 1)))

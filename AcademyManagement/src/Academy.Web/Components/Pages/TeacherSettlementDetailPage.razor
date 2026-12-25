@@ -22,7 +22,7 @@
     var summary = detail.Summary;
     var draft = summary.ApprovedAt is null;
     var monthEnded = detail.Month.AddMonths(1) <= detail.Today;
-    <p>@detail.Month.ToString("MM/yyyy") · <span class="status-chip">@TeacherSettlementText.Status(summary)</span></p>
+    <p>@detail.Month.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("es-ES")) · <span class="status-chip">@TeacherSettlementText.Status(summary)</span></p>
     <div class="metric-strip">
         <MetricCard Label="Horas programadas">@TeacherSettlementText.Duration(summary.PlannedMinutes)</MetricCard>
         <MetricCard Label="Horas remunerables">@TeacherSettlementText.Duration(summary.PayableMinutes)</MetricCard>
@@ -35,6 +35,78 @@
         <MetricCard Label="Abonado">@TeacherSettlementText.Money(summary.Paid, summary.Currency)</MetricCard>
     </div>
 
+    <div class="finance-actions">
+        @if (detail.IsOwner && pending is null)
+        {
+            @if (draft)
+            {
+                <MudButton Disabled="@busy" OnClick="RefreshDraft">Actualizar cálculo del mes</MudButton>
+                <MudButton Disabled="@(busy || summary.Total is null)" OnClick="() => Begin(ActionKind.Adjust)">Añadir ajuste</MudButton>
+                <MudButton Disabled="@(busy || !monthEnded || summary.Total is null or < 0)" Color="Color.Primary" Variant="Variant.Filled"
+                           OnClick="() => Begin(ActionKind.Approve)">Aprobar liquidación</MudButton>
+                @if (!monthEnded)
+                {
+                    <p>La aprobación estará disponible cuando termine el mes.</p>
+                }
+            }
+            else if (summary.Paid == 0)
+            {
+                @if (summary.Total > 0)
+                {
+                    <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled"
+                               OnClick="() => Begin(ActionKind.Pay)">Registrar pago completo</MudButton>
+                }
+                <MudButton Disabled="@busy" OnClick="() => Begin(ActionKind.Revoke)">Revocar aprobación</MudButton>
+            }
+        }
+    </div>
+    @if (detail.IsOwner && pending is { } action)
+    {
+        <fieldset disabled="@busy" @ref="confirmation" tabindex="-1">
+            <legend>@ActionLabel(action)</legend>
+            <p>@summary.Teacher · @detail.Month.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("es-ES"))</p>
+            @if (action == ActionKind.Approve)
+            {
+                <p>Vas a aprobar @TeacherSettlementText.Money(summary.Total, summary.Currency). El pago se registra por separado.</p>
+            }
+            @if (action == ActionKind.Decide)
+            {
+                <p>@selectedLine?.Group · @selectedLine?.Date.ToString("dd/MM/yyyy")</p>
+                <label>Remuneración
+                    <select @bind="payable">
+                        <option value="true">Remunerable</option>
+                        <option value="false">No remunerable</option>
+                    </select>
+                </label>
+            }
+            @if (action == ActionKind.Adjust)
+            {
+                <label>Importe del ajuste<input type="number" step="0.01" @bind="adjustment" /></label>
+            }
+            @if (action == ActionKind.Pay)
+            {
+                <p>Confirma únicamente un pago ya realizado por @TeacherSettlementText.Money(summary.Total, summary.Currency)</p>
+                <label>Fecha efectiva del pago<input type="date" @bind="paymentDate" max="@detail.Today.ToString("yyyy-MM-dd")" /></label>
+                <label>Método de pago
+                    <select @bind="paymentMethod">
+                        @foreach (var method in Enum.GetValues<PaymentMethod>())
+                        {
+                            <option value="@method">@PaymentMethodText.Label(method)</option>
+                        }
+                    </select>
+                </label>
+            }
+            @if (NeedsReason(action))
+            {
+                <label>Motivo (obligatorio)<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
+            }
+            <button type="button" class="primary-action" disabled="@(NeedsReason(action) && string.IsNullOrWhiteSpace(reason))"
+                    @onclick="Confirm">Confirmar</button>
+            <button type="button" @onclick="Clear">Cancelar</button>
+        </fieldset>
+    }
+
+    <h2>Clases del mes</h2>
     <RecordsTable TItem="TeacherSettlementLineView" Label="Desglose por sesión" Columns="@Columns" Items="detail.Lines"
                   EmptyText="No hay sesiones en el borrador.">
         <Row Context="line">
@@ -53,7 +125,7 @@
     </RecordsTable>
 
     <section class="recovery-card">
-        <h2>Ajustes y pagos</h2>
+        <h2>Historial de ajustes y pagos</h2>
         @if (detail.Adjustments.Count > 0)
         {
             <ul>
@@ -80,72 +152,11 @@
                 }
             </ul>
         }
-        @if (detail.IsOwner)
+        @if (detail.Payments.Count == 0 && detail.Adjustments.Count == 0)
         {
-            @if (draft)
-            {
-                <MudButton Disabled="@busy" OnClick="RefreshDraft">Actualizar borrador</MudButton>
-                <MudButton Disabled="@(busy || summary.Total is null)" OnClick="() => Begin(ActionKind.Adjust)">Añadir ajuste</MudButton>
-                <MudButton Disabled="@(busy || !monthEnded || summary.Total is null or < 0)" Color="Color.Primary" Variant="Variant.Filled"
-                           OnClick="() => Begin(ActionKind.Approve)">Aprobar liquidación</MudButton>
-                @if (!monthEnded)
-                {
-                    <p>La aprobación estará disponible cuando termine el mes.</p>
-                }
-            }
-            else if (summary.Paid == 0)
-            {
-                @if (summary.Total > 0)
-                {
-                    <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled"
-                               OnClick="() => Begin(ActionKind.Pay)">Registrar pago completo</MudButton>
-                }
-                <MudButton Disabled="@busy" OnClick="() => Begin(ActionKind.Revoke)">Revocar aprobación</MudButton>
-            }
+            <p>Sin ajustes ni pagos registrados.</p>
         }
     </section>
-
-    @if (detail.IsOwner && pending is { } action)
-    {
-        <fieldset disabled="@busy">
-            <legend>@ActionLabel(action)</legend>
-            @if (action == ActionKind.Decide)
-            {
-                <p>@selectedLine?.Group · @selectedLine?.Date.ToString("dd/MM/yyyy")</p>
-                <label>Remuneración
-                    <select @bind="payable">
-                        <option value="true">Remunerable</option>
-                        <option value="false">No remunerable</option>
-                    </select>
-                </label>
-            }
-            @if (action == ActionKind.Adjust)
-            {
-                <label>Importe del ajuste<input type="number" step="0.01" @bind="adjustment" /></label>
-            }
-            @if (action == ActionKind.Pay)
-            {
-                <p>Saldo a abonar: @TeacherSettlementText.Money(summary.Total, summary.Currency)</p>
-                <label>Fecha efectiva del pago<input type="date" @bind="paymentDate" max="@detail.Today.ToString("yyyy-MM-dd")" /></label>
-                <label>Método de pago
-                    <select @bind="paymentMethod">
-                        @foreach (var method in Enum.GetValues<PaymentMethod>())
-                        {
-                            <option value="@method">@PaymentMethodText.Label(method)</option>
-                        }
-                    </select>
-                </label>
-            }
-            @if (NeedsReason(action))
-            {
-                <label>Motivo (obligatorio)<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
-            }
-            <button type="button" class="primary-action" disabled="@(NeedsReason(action) && string.IsNullOrWhiteSpace(reason))"
-                    @onclick="Confirm">Confirmar</button>
-            <button type="button" @onclick="Clear">Cancelar</button>
-        </fieldset>
-    }
-
     @if (detail.IsOwner && (detail.Events.Count > 0 || detail.Decisions.Count > 0))
     {
         <section class="recovery-card">
@@ -179,6 +190,9 @@
     private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado"];
     private enum ActionKind { Decide, Adjust, Approve, Pay, VoidPayment, Revoke }
     [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "pay")] public string? PayQuery { get; set; }
+    private ElementReference confirmation;
+    private bool focusConfirmation;
     [Parameter] public Guid SettlementId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private TeacherSettlementDetail? view;
@@ -200,6 +214,8 @@
         Clear();
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Run(Read);
+        if (PayQuery == "true" && view is { IsOwner: true, Summary: { ApprovedAt: not null, Paid: 0, Total: > 0 } })
+            Begin(ActionKind.Pay);
     }
 
     private async Task Read() => view = await Store.TeacherSettlementAsync(actor, AcademyId, SettlementId, default);
@@ -210,12 +226,13 @@
         await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, view.Month, default);
         Clear();
         await Read();
-        message = "Borrador actualizado.";
+        message = "Cálculo actualizado.";
     });
 
     private void Begin(ActionKind kind, TeacherSettlementLineView? line = null, Guid paymentId = default)
     {
         pending = kind;
+        focusConfirmation = true;
         selectedLine = line;
         selectedPayment = paymentId;
         operation = Guid.NewGuid();
@@ -226,7 +243,20 @@
         reason = "";
     }
 
-    private void Clear() => pending = null;
+    private void Clear()
+    {
+        pending = null;
+        focusConfirmation = false;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (focusConfirmation && pending != null)
+        {
+            focusConfirmation = false;
+            await confirmation.FocusAsync();
+        }
+    }
 
     private Task Confirm() => Run(async () =>
     {

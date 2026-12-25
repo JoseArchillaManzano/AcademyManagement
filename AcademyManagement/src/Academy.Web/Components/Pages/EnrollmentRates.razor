@@ -8,7 +8,7 @@
 @inject AcademyStore Store
 
 <PageTitle>Tarifa personalizada</PageTitle>
-<ViewHeading Title="Tarifa personalizada" BackHref="@($"/academy/{AcademyId}/enrollments")" BackText="Volver a matrículas" />
+<ViewHeading Title="Tarifa personalizada" BackHref="@($"/academy/{AcademyId}/enrollments?resume=true{(StudentContext is Guid studentId ? $"&student={studentId}" : "")}")" BackText="Volver a matrículas" />
 <p role="status">@message</p>
 @if (overview is { } view)
 {
@@ -54,6 +54,7 @@ else if (message.Length == 0)
     private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid EnrollmentId { get; set; }
+    [SupplyParameterFromQuery(Name = "student")] public Guid? StudentContext { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
     private EnrollmentRateView? overview;
