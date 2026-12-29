@@ -63,21 +63,7 @@ public sealed partial class AcademyStore
     }
 
     private static async Task<int> CountMissingPeriodSessionsAsync(BusinessDb db, DateOnly month, DateOnly end,
-        CancellationToken token)
-    {
-        var schedules = await db.Set<ClassSchedule>().Where(s => s.ValidFrom < end && (s.ValidTo == null || s.ValidTo > month))
-            .Select(s => new { s.Id, s.DayOfWeek, s.ValidFrom, s.ValidTo }).ToListAsync(token);
-        var sessions = await db.Set<ClassSession>().Where(s => s.OriginDate >= month && s.OriginDate < end)
-            .Select(s => new { s.ClassScheduleId, s.OriginDate }).ToListAsync(token);
-        var materialized = sessions.Select(s => (s.ClassScheduleId, s.OriginDate)).ToHashSet();
-        var missing = 0;
-        for (var day = month; day < end; day = day.AddDays(1))
-        {
-            missing += schedules.Count(s => s.DayOfWeek == day.DayOfWeek && s.ValidFrom <= day &&
-                (s.ValidTo == null || day < s.ValidTo) && !materialized.Contains((s.Id, day)));
-        }
-        return missing;
-    }
+        CancellationToken token) => (await MissingAgendaRowsAsync(db, month, end, token)).Count;
 
     private static async Task<FinancialClosingSnapshot> ReadClosingSnapshotAsync(BusinessDb db, DateOnly month, DateOnly end,
         DateOnly today, CancellationToken token)

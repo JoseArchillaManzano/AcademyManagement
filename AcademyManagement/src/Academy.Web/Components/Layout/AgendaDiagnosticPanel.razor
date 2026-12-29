@@ -1,0 +1,67 @@
+@using Academy.Infrastructure.Persistence
+
+<div class="agenda-diagnostic">
+    @if (Diagnostic.Closed)
+    {
+        <p><strong>Periodo cerrado.</strong> No se pueden modificar sus clases ni importes. La resolución de un aviso sin discrepancias no requiere reabrirlo.</p>
+    }
+    <p><strong>Clases que faltan: @Diagnostic.Rows.Count(r => r.Reason == "missing") · Listas con discrepancias conocidas: @Diagnostic.Rows.Count(r => r.Reason == "roster")</strong></p>
+    @if (Diagnostic.Rows.Count == 0)
+    {
+        <p>No se han detectado clases que falten ni discrepancias de listas registradas en este periodo. No significa que todas las asistencias estén revisadas.</p>
+    }
+    else
+    {
+        <RecordsTable @key="Diagnostic.Month" TItem="AgendaDiagnosticRow" Label="Clases que requieren revisión"
+                      Columns="@(new[] { "Fecha y hora", "Clase", "Profesor y aula", "Incidencia", "Acción" })"
+                      Items="Diagnostic.Rows" SearchText="@(r => $"{r.Group} {r.Teacher} {r.Room} {r.Date:dd/MM/yyyy}")"
+                      SearchLabel="Buscar incidencia" IgnoreSearchDiacritics="true" ShowPaginationOptions="true">
+            <Row Context="r">
+                <td>@r.Date.ToString("dd/MM/yyyy") · @r.Start.ToString("HH:mm")</td><td><strong>@r.Group</strong></td>
+                <td>@r.Teacher<div>@(r.Room ?? "Sin aula")</div></td>
+                <td>@(r.Reason == "missing" ? "Clase sin generar" : "Lista pendiente de revisión")</td>
+                <td>
+                    @if (r.SessionId is Guid id)
+                    {
+                        <a href="@($"/academy/{AcademyId}/sessions/{id}/attendance?month={Diagnostic.Month:yyyy-MM-dd}&review=true")">Consultar lista</a>
+                    }
+                    else { <span>Revisar generación del mes</span> }
+                </td>
+            </Row>
+        </RecordsTable>
+    }
+    @if (Diagnostic.Rows.Any(r => r.Reason == "roster")) { <p>Consulta las listas afectadas y comprueba la matrícula original. No se reescriben automáticamente las listas de clases iniciadas.</p> }
+    @if (Diagnostic.Financial is { } f)
+    {
+        <h3>Obligaciones económicas del periodo</h3>
+        @if (!f.BlocksClosing) { <p>No se han detectado obligaciones bloqueantes.</p> }
+        else
+        {
+            <ul>
+                @if (f.UnissuedCharges > 0) { <li>@f.UnissuedCharges cuotas pendientes de emitir.</li> }
+                @if (f.PendingSupplementalCharges > 0) { <li>@f.PendingSupplementalCharges líneas suplementarias pendientes.</li> }
+                @if (f.ChargeTariffIssues > 0) { <li>@f.ChargeTariffIssues incidencias de tarifas de cuotas.</li> }
+                @if (f.UnapprovedSettlements > 0) { <li>@f.UnapprovedSettlements liquidaciones pendientes de aprobar.</li> }
+                @if (f.TeacherPayDecisions > 0) { <li>@f.TeacherPayDecisions decisiones de remuneración pendientes.</li> }
+                @if (f.TeacherRateIssues > 0) { <li>@f.TeacherRateIssues incidencias de tarifas docentes.</li> }
+                @if (f.RecurringExpenses > 0) { <li>@f.RecurringExpenses gastos recurrentes pendientes.</li> }
+                @if (f.InconsistentApprovedSessions > 0) { <li>@f.InconsistentApprovedSessions sesiones en liquidaciones aprobadas con discrepancias.</li> }
+                @if (f.CancellationReviews > 0) { <li>@f.CancellationReviews revisiones económicas de cancelación pendientes.</li> }
+                @if (f.MissingSessions > 0) { <li>@f.MissingSessions clases que faltan (detalladas arriba).</li> }
+            </ul>
+            <div class="form-actions">
+                <a href="@($"/academy/{AcademyId}/closing?month={Diagnostic.Month:yyyy-MM}")">Consultar cierre mensual</a>
+                @if (f.UnissuedCharges + f.PendingSupplementalCharges + f.ChargeTariffIssues + f.CancellationReviews > 0)
+                { <a href="@($"/academy/{AcademyId}/billing/preview?month={Diagnostic.Month:yyyy-MM-dd}")">Revisar cuotas</a> }
+                @if (f.UnapprovedSettlements + f.TeacherPayDecisions + f.TeacherRateIssues + f.InconsistentApprovedSessions > 0)
+                { <a href="@($"/academy/{AcademyId}/settlements?month={Diagnostic.Month:yyyy-MM}")">Revisar liquidaciones</a> }
+            </div>
+        }
+    }
+    @if (Diagnostic.CanComplete) { <p>No hay discrepancias pendientes. Puedes resolver este aviso sin generar sesiones, modificar importes ni reabrir el periodo.</p> }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AgendaDiagnostic Diagnostic { get; set; } = null!;
+    [Parameter, EditorRequired] public Guid AcademyId { get; set; }
+}

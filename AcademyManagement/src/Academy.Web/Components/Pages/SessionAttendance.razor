@@ -31,6 +31,11 @@
             <MetricCard Label="Sin registrar">@active[AttendanceStatus.Unrecorded].Count()</MetricCard>
         </div>
         @if (sheet.Participants.Count == 0) { <p>No hay alumnos previstos para esta sesión.</p> }
+        @if (suggestedPresent && HasChanges)
+        {
+            <p role="status">Los alumnos sin asistencia registrada se han preseleccionado como presentes. Revisa las ausencias y guarda la lista para confirmarla. Todavía no se ha guardado ningún cambio.</p>
+            <button type="button" disabled="@(busy || needsReload)" @onclick="DiscardSuggestions">Descartar cambios</button>
+        }
         @if (!sheet.CanEdit) { <p role="status">@ReadOnlyMessage(sheet)</p> }
         @if (sheet.Participants.Count > 0)
         {
@@ -117,6 +122,8 @@
     [Parameter] public Guid SessionId { get; set; }
     [SupplyParameterFromQuery] public string? AgendaReturn { get; set; }
     [SupplyParameterFromQuery] public string? Month { get; set; }
+    [SupplyParameterFromQuery(Name = "review")] public bool ReviewOnly { get; set; }
+    [SupplyParameterFromQuery(Name = "all")] public bool AllQuery { get; set; }
     [SupplyParameterFromQuery] public string? AgendaDate { get; set; }
     [SupplyParameterFromQuery] public bool Weekly { get; set; }
     [SupplyParameterFromQuery] public Guid? HistoryStudent { get; set; }
@@ -125,7 +132,7 @@
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private SessionAttendanceView? view;
     private readonly Dictionary<Guid, AttendanceStatus> edited = [];
-    private bool busy, canReload, ownerReview, needsReview, needsReload;
+    private bool busy, canReload, ownerReview, needsReview, needsReload, suggestedPresent;
     private Guid? pendingTransfer;
     private string? message, error;
     private string actor = "", search = "";
@@ -136,10 +143,10 @@
     private bool HasChanges => ChangeCount > 0;
     private bool FromAgenda => view?.IsOwner == true && AgendaReturn?.StartsWith($"/academy/{AcademyId}/agenda?", StringComparison.Ordinal) == true && !AgendaReturn.Contains('#');
     private string BackText => FromAgenda ? "Volver a la agenda" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
-        ? "Volver a sesiones" : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
+        ? (ReviewOnly ? "Volver a la revisión" : "Volver a sesiones") : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
     private string BackLink => FromAgenda ? AgendaReturn! : HistoryStudent is Guid student
         ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
-        : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}"
+        : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}{(ReviewOnly ? "&review=true" : "")}{(ReviewOnly && AllQuery ? "&all=true" : "")}"
         : $"/academy/{AcademyId}/teaching/{(Weekly ? "week" : "day")}?date={DateParameter(AgendaDate)}";
 
     private AttendanceStatus CurrentStatus(AttendanceParticipantView participant) =>
@@ -153,20 +160,33 @@
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         view = null;
         search = "";
-        await Load();
+        await Run(() => Read(suggestPresent: true));
     }
 
-    private Task Load() => Run(Read);
+    private Task Load() => Run(() => Read(suggestPresent: true));
 
-    private async Task Read()
+    private async Task Read(bool suggestPresent = false)
     {
         needsReview = ownerReview = false;
         pendingTransfer = null;
         view = await Store.SessionAttendanceAsync(actor, AcademyId, SessionId, default);
         needsReload = false;
         edited.Clear();
-        foreach (var participant in view.Participants.Where(p => p.Active)) edited.Add(participant.Id, participant.Status);
+        suggestedPresent = false;
+        foreach (var participant in view.Participants.Where(p => p.Active))
+        {
+            var suggest = suggestPresent && view.CanEdit && participant.Status == AttendanceStatus.Unrecorded && participant.Revision == 0 && !participant.ReleasedForRecovery;
+            edited.Add(participant.Id, suggest ? AttendanceStatus.Present : participant.Status);
+            suggestedPresent |= suggest;
+        }
         canReload = !view.CanEdit && view.Status == ClassSessionStatus.Scheduled;
+    }
+
+    private void DiscardSuggestions()
+    {
+        if (view is null) return;
+        foreach (var participant in view.Participants.Where(p => p.Active)) edited[participant.Id] = participant.Status;
+        suggestedPresent = false;
     }
 
     private async Task ClearSearch()

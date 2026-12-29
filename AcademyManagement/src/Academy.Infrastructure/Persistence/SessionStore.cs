@@ -69,7 +69,8 @@ public sealed partial class AcademyStore
             }, token);
 
     private static async Task<SessionGeneration> SynchronizeSessionsCoreAsync(BusinessDb db, Guid academy, DateOnly month,
-        bool reconcile, string actor, CancellationToken token, bool ownerReview = false, bool automatic = false)
+        bool reconcile, string actor, CancellationToken token, bool ownerReview = false, bool automatic = false,
+        bool deferSave = false, Action<DateOnly, Guid>? inspecting = null)
     {
         var now = db.Clock.GetUtcNow().UtcDateTime;
         var (from, to) = MonthRange(month);
@@ -116,6 +117,7 @@ public sealed partial class AcademyStore
                 if (found && (!reconcile || session!.CancelledAt != null || session.StartsAt <= now)) continue;
                 if (reconcile && day == today && schedule.StartTime <= TimeOnly.FromDateTime(localNow)) continue;
 
+                inspecting?.Invoke(day, schedule.Id);
                 var starts = ToSessionUtc(day, schedule.StartTime, zone);
                 var ends = ToSessionUtc(day, schedule.EndTime, zone);
                 if (reconcile && starts <= now) continue;
@@ -180,6 +182,7 @@ public sealed partial class AcademyStore
             foreach (var (key, session) in existing)
             {
                 if (expected.Contains(key) || session.CancelledAt != null || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
+                inspecting?.Invoke(session.OriginDate, session.ClassScheduleId);
                 if (approvedIds.Contains(session.Id)) throw ApprovedSessionChange();
                 if (issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
                 if (currentParticipants[session.Id].Any(p => p.EnrollmentId == null && p.IsActive))
@@ -195,7 +198,7 @@ public sealed partial class AcademyStore
             }
         }
 
-        if (db.ChangeTracker.HasChanges())
+        if (!deferSave && db.ChangeTracker.HasChanges())
         {
             if (to <= today) await RequireOpenFinancialPeriodAsync(db, from, token);
             await db.SaveChangesAsync(token);

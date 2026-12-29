@@ -6,3 +6,6 @@
     .closure-list ::deep td:last-child { width:7.5rem; }
     .closure-list ::deep td:last-child > button { white-space:nowrap; }
 }
+
+.closure-note { flex-basis:100%; color:var(--mud-palette-text-secondary); }
+.agenda-controls { margin-bottom:16px; }

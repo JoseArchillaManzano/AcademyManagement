@@ -1,0 +1,4 @@
+
+.maintenance-actions { flex:1 0 100%; padding:16px; background:#f7f9fc; border:1px solid var(--mud-palette-divider); border-radius:8px; min-width:0; }
+.maintenance-actions h3 { margin:0 0 8px; }
+.maintenance-actions p { margin:8px 0; }

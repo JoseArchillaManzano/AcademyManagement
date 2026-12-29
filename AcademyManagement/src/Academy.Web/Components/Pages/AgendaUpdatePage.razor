@@ -1,0 +1,116 @@
+@page "/academy/{AcademyId:guid}/agenda/update"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Globalization
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Revisar actualización</PageTitle>
+<ViewHeading Title="Revisar actualización" BackHref="@BackHref" BackText="Volver a la agenda" />
+@if (month is DateOnly selected)
+{
+    <h2>@selected.ToString("MMMM yyyy", CultureInfo.GetCultureInfo("es-ES"))</h2>
+}
+@if (message is not null) { <p role="status">@message</p> }
+@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+@if (preview is { } current)
+{
+    <section>
+        <AgendaChangePreviewPanel Preview="current" />
+        <div class="form-actions">
+            @if (current.CanConfirm)
+            {
+                <button class="primary-action" disabled="@busy" @onclick="Confirm">@(NoChanges(current) ? "Resolver aviso" : "Confirmar actualización")</button>
+            }
+            else
+            {
+                <a href="@ReviewHref">Revisar incidencia</a>
+                @if (current.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={current.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> }
+                @if (current.Issue == "settlement") { <a href="@($"{Root}/settlements?month={current.Month:yyyy-MM}")">Revisar liquidaciones</a> }
+                @if (current.Issue == "recovery") { <a href="@($"{Root}/recoveries")">Revisar recuperaciones</a> }
+                <button disabled="@busy" @onclick="Load">Volver a calcular</button>
+            }
+            <a class="quiet-action" href="@BackHref">Cancelar</a>
+        </div>
+    </section>
+}
+else if (!busy)
+{
+    <div class="form-actions">
+        <a class="action-link" href="@BackHref">Volver a la agenda</a>
+        @if ((error is not null || remaining) && month.HasValue) { <button @onclick="Load">Volver a calcular</button> }
+        @if (remaining) { <a href="@ReviewHref">Revisar incidencia</a> }
+    </div>
+}
+@if (busy) { <p role="status">Comprobando planificación…</p> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "returnTo")] public string? ReturnTo { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private string Root => $"/academy/{AcademyId}";
+    private string BackHref => ReturnTo?.StartsWith($"{Root}/agenda?", StringComparison.Ordinal) == true && !ReturnTo.Contains('#')
+        ? ReturnTo! : $"{Root}/agenda?date={month:yyyy-MM-dd}";
+    private string ReviewHref => $"{Root}/sessions?month={month:yyyy-MM-dd}&review=true";
+    private string actor = "";
+    private DateOnly? month;
+    private AgendaChangePreview? preview;
+    private string? error, message;
+    private bool busy, remaining;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        month = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var selected) && selected.Year is > 1 and < 9999
+            ? new DateOnly(selected.Year, selected.Month, 1) : null;
+        await Load();
+    }
+
+    private static bool NoChanges(AgendaChangePreview value) =>
+        value.Rows.Count == 0 && value.InvalidatedNotices == 0 && value.CancelledRecoveries == 0 &&
+        value.Totals == new SessionGeneration(0, 0);
+
+    private Task Load() => Run(async () =>
+    {
+        preview = null;
+        if (month is not DateOnly selected) { error = "Indica un mes válido."; return; }
+        preview = await Store.PreviewPendingAgendaUpdateAsync(actor, AcademyId, selected, default);
+    });
+
+    private Task Confirm() => Run(async () =>
+    {
+        if (preview is not { CanConfirm: true, Version: { } version } current) return;
+        preview = null;
+        if (NoChanges(current))
+        {
+            await Store.ResolveUnchangedAgendaUpdatesAsync(actor, AcademyId, default, current.Month, current.Month.AddMonths(1));
+            remaining = (await Store.AgendaUpdatesAsync(actor, AcademyId, default)).Any(x => x.Month == current.Month);
+            message = remaining ? "El aviso sigue pendiente. Revisa la incidencia o vuelve a calcular la vista previa." :
+                "Aviso resuelto. No se han modificado clases ni importes.";
+            return;
+        }
+        var result = await Store.ConfirmAgendaUpdateAsync(actor, AcademyId, current.Month, current.Revision, version, default);
+        remaining = (await Store.AgendaUpdatesAsync(actor, AcademyId, default)).Any(x => x.Month == current.Month);
+        message = $"Clases nuevas: {result.Sessions}. Actualizadas: {result.Updated}. Retiradas: {result.Withdrawn}. " +
+            $"Participantes añadidos: {result.Participants}. Retirados: {result.ParticipantsRemoved}. " +
+            (remaining ? "Queda una incidencia pendiente de revisar." : "No quedan actualizaciones pendientes para este mes.");
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        remaining = false;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { preview = null; error = "Acceso denegado."; }
+        catch (AgendaPreviewChangedException ex) { preview = null; error = ex.Message; }
+        catch (DbUpdateConcurrencyException) { preview = null; error = "La planificación ha cambiado. Vuelve a calcular."; }
+        catch (Npgsql.NpgsqlException) { preview = null; error = "No se pudo completar la comprobación. Vuelve a calcular y comprueba el estado antes de reintentar."; }
+        finally { busy = false; }
+    }
+}

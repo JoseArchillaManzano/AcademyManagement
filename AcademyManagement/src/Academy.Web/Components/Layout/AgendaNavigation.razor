@@ -1,0 +1,10 @@
+<nav class="expense-tabs agenda-tabs" aria-label="Secciones de la agenda" data-enhance-nav="false">
+    <a href="@AgendaHref" aria-current="@(Active == "agenda" ? "page" : null)">Agenda</a>
+    <a href="@ClosuresHref" aria-current="@(Active == "closures" ? "page" : null)">Festivos y cierres</a>
+</nav>
+
+@code {
+    [Parameter, EditorRequired] public string AgendaHref { get; set; } = "";
+    [Parameter, EditorRequired] public string ClosuresHref { get; set; } = "";
+    [Parameter, EditorRequired] public string Active { get; set; } = "";
+}
