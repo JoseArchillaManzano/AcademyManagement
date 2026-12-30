@@ -9,3 +9,5 @@
 
 .closure-note { flex-basis:100%; color:var(--mud-palette-text-secondary); }
 .agenda-controls { margin-bottom:16px; }
+
+.closure-impact-link { display:inline-block; margin:4px 12px 4px 0; font-weight:600; }

@@ -24,7 +24,15 @@
             </select>
         </label>
         <p>La política se aplica al registrar o corregir una ausencia. Los derechos ya registrados conservan su historial.</p>
-        <button class="primary-action" disabled="@(selected == policy.Policy)" @onclick="Save">Guardar política</button>
+        <p>@(selected switch {
+            RecoveryGrantPolicy.Manual => "Las ausencias justificadas y no justificadas requieren conceder el derecho expresamente desde la asistencia.",
+            RecoveryGrantPolicy.AutomaticForExcused => "Las ausencias justificadas generan un derecho; las no justificadas necesitan una autorización.",
+            _ => "Ambos tipos de ausencia generan derechos según las condiciones vigentes."
+        })</p>
+        <div class="form-actions">
+            <button class="primary-action" disabled="@(selected == policy.Policy)" @onclick="Save">Guardar política</button>
+            <button class="quiet-action" disabled="@(selected == policy.Policy)" @onclick="Discard">Descartar cambios</button>
+        </div>
     </fieldset>
 }
 else if (busy) { <p role="status">Cargando política…</p> }
@@ -47,6 +55,7 @@ else if (canReload) { <button @onclick="Load">Reintentar</button> }
     }
 
     private Task Load() => Run(Read);
+    private void Discard() { if (policy is { } current) selected = current.Policy; }
 
     private Task Save() => Run(async () =>
     {

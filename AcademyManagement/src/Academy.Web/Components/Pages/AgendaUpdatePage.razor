@@ -28,7 +28,7 @@
             else
             {
                 <a href="@ReviewHref">Revisar incidencia</a>
-                @if (current.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={current.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> }
+                @if (current.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={current.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> <a href="@($"{Root}/closures?date={current.Month:yyyy-MM-dd}")">Revisar festivos y cierres</a> }
                 @if (current.Issue == "settlement") { <a href="@($"{Root}/settlements?month={current.Month:yyyy-MM}")">Revisar liquidaciones</a> }
                 @if (current.Issue == "recovery") { <a href="@($"{Root}/recoveries")">Revisar recuperaciones</a> }
                 <button disabled="@busy" @onclick="Load">Volver a calcular</button>

@@ -84,6 +84,7 @@
         message = "";
         try { await action(); }
         catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { message = "Revisa el impacto del cierre en Festivos y cierres antes de preparar cargos."; }
         catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { message = ex.Message + " Revisa las sesiones futuras antes de reintentar."; }

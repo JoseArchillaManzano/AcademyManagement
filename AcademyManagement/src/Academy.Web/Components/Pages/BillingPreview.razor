@@ -113,6 +113,7 @@
                 <MetricCard Label="Por revisar">@problems</MetricCard>
                 <MetricCard Label="Total listo">@Money(view.Drafts.Where(x => x.Ready).Sum(x => x.Total!.Value)) @unit</MetricCard>
             </div>
+            <p>Preparar o recalcular guarda borradores según las clases facturables del mes. No emite cuotas ni registra cobros. Revisa las líneas antes de emitir; solo las cuotas emitidas aparecen en Cobros.</p>
             <div class="billing-note">
                 <div>
                     @if (problems > 0)
@@ -433,6 +434,7 @@ else if (!busy)
         message = "";
         try { await action(); }
         catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { message = "Hay clases con cuotas emitidas afectadas por un cierre. Revisa su impacto desde Festivos y cierres antes de continuar."; }
         catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
         catch (Npgsql.NpgsqlException) { message = "No se pudo completar la operación. Revisa las cuotas antes de reintentar."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }

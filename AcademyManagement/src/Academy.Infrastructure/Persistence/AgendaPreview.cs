@@ -85,7 +85,7 @@ public sealed partial class AcademyStore
             }
             var fresh = await DescribeAgendaChangesAsync(db, item, result, token);
             if (fresh.Version != version) throw new AgendaPreviewChangedException();
-            if (db.ChangeTracker.HasChanges()) await db.SaveChangesAsync(token);
+            if (db.ChangeTracker.HasChanges()) await SaveAgendaPlanAsync(db, academy, month, token);
             await FinishAgendaPeriodAsync(db, item, today, historical: false, token);
             return result;
         }, token);

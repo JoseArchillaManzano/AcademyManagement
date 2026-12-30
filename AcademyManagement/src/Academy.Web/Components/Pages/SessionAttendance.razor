@@ -129,6 +129,8 @@
     [SupplyParameterFromQuery] public Guid? HistoryStudent { get; set; }
     [SupplyParameterFromQuery] public string? HistoryMonth { get; set; }
     [SupplyParameterFromQuery] public bool FromProfile { get; set; }
+    [SupplyParameterFromQuery] public bool FromRecoveries { get; set; }
+    [SupplyParameterFromQuery] public string? RecoveryState { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private SessionAttendanceView? view;
     private readonly Dictionary<Guid, AttendanceStatus> edited = [];
@@ -142,9 +144,10 @@
     private int ChangeCount => view?.Participants.Count(p => p.Active && CurrentStatus(p) != p.Status) ?? 0;
     private bool HasChanges => ChangeCount > 0;
     private bool FromAgenda => view?.IsOwner == true && AgendaReturn?.StartsWith($"/academy/{AcademyId}/agenda?", StringComparison.Ordinal) == true && !AgendaReturn.Contains('#');
-    private string BackText => FromAgenda ? "Volver a la agenda" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
+    private string BackText => FromAgenda ? "Volver a la agenda" : FromRecoveries ? "Volver a recuperaciones" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
         ? (ReviewOnly ? "Volver a la revisión" : "Volver a sesiones") : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
-    private string BackLink => FromAgenda ? AgendaReturn! : HistoryStudent is Guid student
+    private string BackLink => FromAgenda ? AgendaReturn! : FromRecoveries
+        ? $"/academy/{AcademyId}/recoveries?state={Uri.EscapeDataString(RecoveryState ?? "")}" : HistoryStudent is Guid student
         ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
         : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}{(ReviewOnly ? "&review=true" : "")}{(ReviewOnly && AllQuery ? "&all=true" : "")}"
         : $"/academy/{AcademyId}/teaching/{(Weekly ? "week" : "day")}?date={DateParameter(AgendaDate)}";

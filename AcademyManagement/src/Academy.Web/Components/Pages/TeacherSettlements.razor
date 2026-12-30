@@ -188,6 +188,7 @@ else if (!busy)
         catch (UnauthorizedAccessException) { view = null; error = "Liquidaciones no disponibles."; }
         catch (FinancialPeriodClosedException ex) { error = ex.Message; }
         catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { error = "Hay clases con cuotas emitidas afectadas por un cierre. Revisa su impacto desde Festivos y cierres antes de continuar."; }
         catch (RecoveryBookingException ex) { error = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
         catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }

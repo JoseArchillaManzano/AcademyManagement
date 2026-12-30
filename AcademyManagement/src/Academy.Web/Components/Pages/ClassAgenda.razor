@@ -55,7 +55,7 @@
                             }
                             @if (update.Issue == "recovery") { <a href="@($"{Root}/recoveries")">Revisar recuperaciones</a> }
                             @if (update.Issue == "settlement") { <a href="@($"{Root}/settlements?month={update.Month:yyyy-MM}")">Revisar liquidaciones</a> }
-                            @if (update.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={update.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> }
+                            @if (update.Issue == "billing") { <a href="@($"{Root}/billing/preview?month={update.Month:yyyy-MM-dd}")">Revisar cuotas emitidas</a> <a href="@($"{Root}/closures?date={update.Month:yyyy-MM-dd}")">Revisar festivos y cierres</a> }
                             @if (update.Issue is "closed" or "historical-finance") { <a href="@($"{Root}/closing?month={update.Month:yyyy-MM}")">Consultar cierre mensual</a> }
                             @if (update.Issue == "historical-finance")
                             {

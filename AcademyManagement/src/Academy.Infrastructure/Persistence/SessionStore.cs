@@ -88,7 +88,7 @@ public sealed partial class AcademyStore
         var futureIds = reconcile ? existing.Values.Where(x => x.StartsAt > now).Select(x => x.Id).ToArray() : [];
         var approvedIds = futureIds.Length == 0 ? [] : (await SessionsInApprovedSettlements(db)
             .Where(s => futureIds.Contains(s.Id)).Select(s => s.Id).ToArrayAsync(token)).ToHashSet();
-        var issuedLines = !automatic || futureIds.Length == 0 ? [] : await db.Set<MonthlyCharge>()
+        var issuedLines = futureIds.Length == 0 ? [] : await db.Set<MonthlyCharge>()
             .Where(charge => charge.Status == MonthlyChargeStatus.Issued)
             .SelectMany(charge => charge.Lines)
             .Where(line => futureIds.Contains(line.ClassSessionId))
@@ -140,9 +140,10 @@ public sealed partial class AcademyStore
 
                 var current = currentParticipants[session!.Id].ToList();
                 if (found && issuedEnrollments.Contains(session.Id) &&
-                    (closed || !session.IsBillable || session.StartsAt != starts || session.EndsAt != ends ||
+                    (closed && session.Status != ClassSessionStatus.Cancelled ||
+                     automatic && (closed || !session.IsBillable || session.StartsAt != starts || session.EndsAt != ends ||
                      session.TeachingServiceId != schedule.Group.TeachingServiceId ||
-                     issuedEnrollments[session.Id].Any(enrollment => !participants.Any(plan => plan.EnrollmentId == enrollment))))
+                     issuedEnrollments[session.Id].Any(enrollment => !participants.Any(plan => plan.EnrollmentId == enrollment)))))
                     throw new AgendaIssuedChargeException();
                 if (found)
                 {
@@ -184,7 +185,7 @@ public sealed partial class AcademyStore
                 if (expected.Contains(key) || session.CancelledAt != null || session.StartsAt <= now || session.Status == ClassSessionStatus.Withdrawn) continue;
                 inspecting?.Invoke(session.OriginDate, session.ClassScheduleId);
                 if (approvedIds.Contains(session.Id)) throw ApprovedSessionChange();
-                if (issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
+                if (automatic && issuedEnrollments.Contains(session.Id)) throw new AgendaIssuedChargeException();
                 if (currentParticipants[session.Id].Any(p => p.EnrollmentId == null && p.IsActive))
                     throw new RecoveryBookingException("Reprograma o cancela las recuperaciones antes de retirar la sesión.");
                 if (currentParticipants[session.Id].Any(p => p.ReleasedForRecovery))
@@ -201,9 +202,29 @@ public sealed partial class AcademyStore
         if (!deferSave && db.ChangeTracker.HasChanges())
         {
             if (to <= today) await RequireOpenFinancialPeriodAsync(db, from, token);
-            await db.SaveChangesAsync(token);
+            await SaveAgendaPlanAsync(db, academy, month, token);
         }
         return result;
+    }
+
+    private static async Task SaveAgendaPlanAsync(BusinessDb db, Guid academy, DateOnly month, CancellationToken token)
+    {
+        var calendarChanges = db.ChangeTracker.Entries<ClassSession>()
+            .Where(e => e.State == EntityState.Modified && e.Entity.CancelledAt == null &&
+                e.Entity.Status != e.OriginalValues.GetValue<ClassSessionStatus>(nameof(ClassSession.Status)) &&
+                (e.Entity.Status == ClassSessionStatus.Cancelled ||
+                    e.OriginalValues.GetValue<ClassSessionStatus>(nameof(ClassSession.Status)) == ClassSessionStatus.Cancelled))
+            .Select(e => new { e.Entity.Id, e.Entity.TeacherId,
+                PreviousTeacher = e.OriginalValues.GetValue<Guid>(nameof(ClassSession.TeacherId)) }).ToArray();
+        if (calendarChanges.Length > 0) await RequireOpenFinancialPeriodAsync(db, month, token);
+        await db.SaveChangesAsync(token);
+        if (calendarChanges.Length == 0) return;
+        var ids = calendarChanges.Select(s => s.Id).ToArray();
+        var students = await db.Set<SessionParticipant>().Where(p => ids.Contains(p.ClassSessionId) && p.EnrollmentId != null)
+            .Select(p => p.StudentId).Distinct().ToArrayAsync(token);
+        if (students.Length > 0) await RefreshMonthlyDraftsAsync(db, academy, month, token, students);
+        foreach (var teacher in calendarChanges.SelectMany(s => new[] { s.TeacherId, s.PreviousTeacher }).Distinct().Order())
+            await RefreshTeacherSettlementDraftsAsync(db, academy, MonthRange(month).From, token, teacher);
     }
 
     private static IQueryable<ClassSession> SessionsInApprovedSettlements(BusinessDb db) =>

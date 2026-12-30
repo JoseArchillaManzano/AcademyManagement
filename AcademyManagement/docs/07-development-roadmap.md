@@ -143,3 +143,5 @@ La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.
 
 
 **Entrega 10.2 — resolución de avisos y asistencia.** Preparada sobre 10.1 (86 pruebas verificadas). Pendiente de compilación, pruebas específicas, regresión y aceptación visual. [Guía de aceptación](21-agenda-resolucion-aceptacion.md).
+
+**Entrega 12 — usabilidad general.** Preparada sobre la base integrada de la entrega 11: recuperaciones, historial de nivel, contactos, configuración y textos de operaciones económicas. Sin migraciones ni cambios en reglas de negocio. Pendiente de verificación técnica y aceptación del propietario (también pendiente la aceptación visual de la 11). [Guía de aceptación](23-usabilidad-aceptacion.md).

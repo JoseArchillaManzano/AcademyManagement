@@ -1,0 +1,93 @@
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+
+@{
+    var affected = Impact.Rows.Where(r => !r.Started && r.Status == ClassSessionStatus.Scheduled).ToArray();
+    var issued = affected.Where(r => r.RequiresIssuedCancellation).ToArray();
+    var pending = Impact.Rows.Count(r => r.Status == ClassSessionStatus.Cancelled && r.Payable == null);
+}
+@if (ShowSummary)
+{
+<div class="metric-strip">
+    <MetricCard Label="Clases futuras por cancelar">@affected.Length</MetricCard>
+    <MetricCard Label="Clases aún sin generar">@Impact.Unmaterialized</MetricCard>
+    <MetricCard Label="Remuneraciones sin decidir">@pending</MetricCard>
+    <MetricCard Label="Clases con cuotas emitidas">@issued.Length</MetricCard>
+</div>
+@if (Impact.BeyondHorizon)
+{
+    <p>Parte del cierre queda fuera del horizonte de generación. No se estiman importes de clases que todavía no existen.</p>
+}
+@if (Impact.Rows.Any(r => r.Started && r.Status == ClassSessionStatus.Scheduled))
+{
+    <p>Las clases ya iniciadas o celebradas se muestran como consulta; no se cancelarán mediante este proceso.</p>
+}
+<div class="metric-strip">
+    <MetricCard Label="Cuotas sin emitir (estimación)">@Money(affected.Sum(r => r.UnissuedEstimate))</MetricCard>
+    <MetricCard Label="Líneas guardadas en borrador">@Money(affected.Sum(r => r.DraftAmount))</MetricCard>
+    <MetricCard Label="Importe emitido afectado">@Money(issued.Sum(r => r.IssuedAmount))</MetricCard>
+    <MetricCard Label="Coste docente si se remunera">@Money(affected.Sum(r => r.PotentialTeacherCost ?? 0m))</MetricCard>
+</div>
+@if (affected.Any(r => r.UnknownRateLines > 0 || r.PotentialTeacherCost is null))
+{
+    <p>Hay tarifas pendientes o duraciones no válidas. Las estimaciones solo suman importes conocidos.</p>
+}
+<p>La estimación sin emitir no se suma a los borradores. Los borradores son importes ya guardados; no son cobros.
+    El coste docente muestra únicamente las clases futuras por cancelar si se decidiera remunerarlas.</p>
+@if (issued.Length > 0)
+{
+    <div class="closure-estimates">
+        <h3>Tratamiento previsto de las líneas emitidas</h3>
+        <p>Reducción de deuda: <strong>@Money(issued.Sum(r => r.DebtEstimate))</strong> · Compensación pendiente: <strong>@Money(issued.Sum(r => r.CompensationEstimate))</strong> · Revisión económica: <strong>@Money(issued.Sum(r => r.ReviewEstimate))</strong>.</p>
+        <p>Según los saldos actuales y el orden de cancelación. Se volverá a comprobar al confirmar. No se anulan cobros ni se realizan devoluciones.</p>
+    </div>
+}
+@if (Impact.Rows.Any(r => r.Blocker != null && !r.Started))
+{
+    <p role="status">Hay clases con bloqueos. Consulta la columna Estado y resuelve las incidencias antes de aplicar cambios.</p>
+}
+@if (affected.Sum(r => r.ReservedRecoveries + r.AdvanceNotices) > 0)
+{
+    <p>Reservas de recuperación afectadas: @affected.Sum(r => r.ReservedRecoveries) · Avisos previos afectados: @affected.Sum(r => r.AdvanceNotices).
+        Se mantienen las protecciones de recuperación existentes.</p>
+}
+
+}
+@if (ShowTable)
+{
+    <RecordsTable @key="Impact.Version" TItem="ClosureImpactRow" Label="Clases del cierre"
+                  Columns="@(Actions is null ? new[] { "Fecha y clase", "Profesor", "Estado", "Cuotas", "Remuneración" } : new[] { "Fecha y clase", "Profesor", "Estado", "Cuotas", "Remuneración", "Decisión" })"
+                  Items="Impact.Rows" SearchLabel="Buscar por grupo o profesor" SearchText="@(r => $"{r.Group} {r.Teacher} {r.Date:dd/MM/yyyy}")"
+                  IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="No hay clases materializadas en estas fechas.">
+        <Row Context="r">
+            <td>@r.Date.ToString("dd/MM/yyyy") · @r.Start.ToString("HH:mm")–@r.End.ToString("HH:mm")<div><strong>@r.Group</strong></div></td>
+            <td>@r.Teacher</td>
+            <td><span class="status-chip">@(r.Status == ClassSessionStatus.Cancelled ? "Cancelada" : r.Started ? "Iniciada o celebrada" : Impact.Closure?.Cancelled == true ? "Programada" : "Por cancelar")</span>
+                @if (r.ExplicitCancellation) { <div>Cancelación individual registrada</div> }
+                @if (r.Blocker is not null) { <div>@r.Blocker</div> }
+                @if (r.RequiresIssuedCancellation) { <div>Requiere corrección económica</div> }
+            </td>
+            <td>@if (r.Status == ClassSessionStatus.Scheduled && !r.Started)
+                {
+                    <div>@Money(r.UnissuedEstimate) sin emitir</div>
+                    @if (r.UnknownRateLines > 0) { <div>@r.UnknownRateLines líneas sin importe</div> }
+                }
+                @if (r.IssuedLines > 0) { <div>@Money(r.IssuedAmount) emitidos</div> }
+                @if (r.DraftLines > 0) { <div>@Money(r.DraftAmount) en borrador</div> }
+                @if (r.Status == ClassSessionStatus.Cancelled && r.IssuedLines > 0) { <div>Consulta las correcciones en Cuotas</div> }
+            </td>
+            <td>@(r.Payable is null ? "Pendiente" : r.Payable.Value ? "Remunerable" : "No remunerable")
+                <div>@(r.PotentialTeacherCost is decimal cost ? $"{Money(cost)} si se remunera" : "Tarifa o duración pendiente")</div>
+            </td>
+            @if (Actions is not null) { <td>@Actions(r)</td> }
+        </Row>
+    </RecordsTable>
+}
+
+@code {
+    [Parameter, EditorRequired] public ClosureImpact Impact { get; set; } = null!;
+    [Parameter] public bool ShowSummary { get; set; } = true;
+    [Parameter] public bool ShowTable { get; set; } = true;
+    [Parameter] public RenderFragment<ClosureImpactRow>? Actions { get; set; }
+    private string Money(decimal amount) => TeacherSettlementText.Money(amount, Impact.Currency);
+}

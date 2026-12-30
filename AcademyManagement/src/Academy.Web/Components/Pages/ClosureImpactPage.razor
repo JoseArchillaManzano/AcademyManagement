@@ -1,0 +1,187 @@
+@page "/academy/{AcademyId:guid}/closures/{ClosureId:guid}/impact"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@inject AcademyStore Store
+
+<PageTitle>Impacto del cierre</PageTitle>
+<ViewHeading Title="Impacto del cierre" BackHref="@BackHref" BackText="Volver a festivos y cierres" />
+@if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (impact is { Closure: { } closure } current)
+{
+    <h2>@closure.Reason · @current.From.ToString("dd/MM/yyyy") – @current.Through.ToString("dd/MM/yyyy")</h2>
+    <p><span class="status-chip">@(closure.Cancelled ? "Anulado" : "Vigente")</span></p>
+    @if (closure.Cancelled)
+    {
+        <p>Consulta el historial. Las cancelaciones individuales no se restauran automáticamente al anular el cierre: abre la clase futura desde la agenda y revisa sus efectos económicos.</p>
+    }
+    else
+    {
+        <section>
+            <h2>Aplicación del cierre</h2>
+            <ClosureImpactPanel Impact="current" ShowTable="false" />
+            @if (IssuedRows.Count > 0)
+            {
+                <h3>Clases con cuotas emitidas</h3>
+                <p>Cancela conjuntamente las @IssuedRows.Count clases futuras con líneas emitidas mediante las correcciones económicas ya previstas. Estas cancelaciones se registran individualmente y su restauración requiere una revisión expresa.</p>
+                @if (IssuedRows.Any(r => r.Blocker != null))
+                {
+                    <p>Hay clases bloqueadas; no se puede confirmar este conjunto hasta resolver sus incidencias.</p>
+                }
+                else if (pendingAction == "issued")
+                {
+                    <p><strong>Confirma la cancelación económica de @IssuedRows.Count clases.</strong> Se conservarán las cuotas y cobros originales y se registrarán las correcciones correspondientes. La remuneración quedará pendiente.</p>
+                    <div class="form-actions">
+                        <button class="danger-confirm" disabled="@busy" @onclick="CancelIssued">Confirmar cancelaciones</button>
+                        <button disabled="@busy" @onclick="ClearConfirmation">Volver</button>
+                    </div>
+                }
+                else
+                {
+                    <button class="danger-action" disabled="@(busy || pendingAction is not null || Choices.Count > 0)" @onclick='() => pendingAction = "issued"'>Revisar cancelación económica</button>
+                }
+            }
+            <div class="form-actions">
+                @foreach (var month in current.Rows.Where(r => !r.Started && r.Status == ClassSessionStatus.Scheduled).Select(r => new DateOnly(r.Date.Year, r.Date.Month, 1)).Append(new DateOnly(current.From.Year, current.From.Month, 1)).Distinct().Order())
+                {
+                    <a href="@($"{Root}/agenda?date={month:yyyy-MM-dd}")">Actualizar agenda · @month.ToString("MM/yyyy")</a>
+                }
+                <button disabled="@(busy || Choices.Count > 0 || pendingAction is not null)" @onclick="Load">Actualizar revisión</button>
+                <a href="@($"{Root}/billing/preview?month={current.From:yyyy-MM-dd}")">Consultar cuotas y compensaciones</a>
+            </div>
+            <p>Las demás clases se cancelan al aplicar los cambios pendientes en la agenda. Vuelve a esta revisión para decidir su remuneración una vez estén canceladas.</p>
+        </section>
+        @if (current.Rows.Any(r => r.CanDecide))
+        {
+            <section>
+                <h2>Remuneración del profesorado</h2>
+                <p>Decide las clases canceladas de estas fechas, incluidas las canceladas individualmente antes del cierre. Las decisiones existentes se conservan salvo que selecciones expresamente otra opción en la fila.</p>
+                <div class="form-actions">
+                    <button disabled="@(busy || pendingAction is not null || !current.Rows.Any(r => r.CanDecide && r.Payable is null))" @onclick="() => SelectPending(true)">Remunerar todas las pendientes</button>
+                    <button disabled="@(busy || pendingAction is not null || !current.Rows.Any(r => r.CanDecide && r.Payable is null))" @onclick="() => SelectPending(false)">No remunerar las pendientes</button>
+                    <button disabled="@(busy || Choices.Count == 0)" @onclick="ClearChoices">Limpiar selección</button>
+                </div>
+                @if (Choices.Count > 0)
+                {
+                    <p role="status">@Choices.Count decisiones seleccionadas · @Choices.Count(c => c.Value) remunerables · @Choices.Count(c => !c.Value) no remunerables.</p>
+                    <label>Motivo de las decisiones<input maxlength="500" @bind="reason" @bind:event="oninput" disabled="@(busy || pendingAction is not null)" /></label>
+                    @if (pendingAction == "pay")
+                    {
+                        <p>Se guardará una decisión auditada por clase y se actualizarán las liquidaciones en borrador afectadas. No se aprobarán liquidaciones ni se registrará ningún pago.</p>
+                        <div class="form-actions">
+                            <button class="primary-action" disabled="@busy" @onclick="SavePay">Confirmar decisiones</button>
+                            <button disabled="@busy" @onclick="ClearConfirmation">Volver</button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button class="primary-action" disabled="@(busy || string.IsNullOrWhiteSpace(reason) || pendingAction is not null)" @onclick='() => pendingAction = "pay"'>Revisar decisiones</button>
+                    }
+                }
+            </section>
+        }
+    }
+    <h2>Clases del cierre</h2>
+    <ClosureImpactPanel Impact="current" ShowSummary="false">
+        <Actions Context="row">
+            @if (current.Active && row.CanDecide)
+            {
+                <select aria-label="@($"Remuneración {row.Group} {row.Date:dd/MM/yyyy} {row.Start:HH:mm}")"
+                        disabled="@(busy || pendingAction is not null)" value="@PayValue(row.SessionId)" @onchange="e => ChangePay(row, e.Value?.ToString())">
+                    <option value="">Sin cambios</option>
+                    <option value="yes">Remunerar</option>
+                    <option value="no">No remunerar</option>
+                </select>
+            }
+            else
+            {
+                <a href="@($"{Root}/agenda?date={row.Date:yyyy-MM-dd}")">Ver agenda</a>
+            }
+        </Actions>
+    </ClosureImpactPanel>
+}
+else if (!busy)
+{
+    <button @onclick="Load">Volver a consultar</button>
+}
+@if (busy) { <p role="status">Comprobando impacto del cierre…</p> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [Parameter] public Guid ClosureId { get; set; }
+    [SupplyParameterFromQuery(Name = "returnTo")] public string? ReturnTo { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private string Root => $"/academy/{AcademyId}";
+    private string BackHref => ReturnTo?.StartsWith($"{Root}/closures?", StringComparison.Ordinal) == true && !ReturnTo.Contains('#')
+        ? ReturnTo! : $"{Root}/closures?date={impact?.From:yyyy-MM-dd}";
+    private ClosureImpact? impact;
+    private readonly Dictionary<Guid, bool> Choices = [];
+    private List<ClosureImpactRow> IssuedRows => impact?.Rows.Where(r => r.RequiresIssuedCancellation).ToList() ?? [];
+    private string actor = "", reason = "";
+    private string? pendingAction, error, message;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private void ClearConfirmation() => pendingAction = null;
+    private void ClearChoices() { Choices.Clear(); pendingAction = null; }
+    private string PayValue(Guid id) => Choices.TryGetValue(id, out var value) ? value ? "yes" : "no" : "";
+    private void ChangePay(ClosureImpactRow row, string? value)
+    {
+        if (busy || pendingAction is not null || !row.CanDecide) return;
+        if (value is not ("yes" or "no") || row.Payable == (value == "yes")) Choices.Remove(row.SessionId);
+        else Choices[row.SessionId] = value == "yes";
+    }
+    private void SelectPending(bool payable)
+    {
+        if (impact is null || busy || pendingAction is not null) return;
+        foreach (var row in impact.Rows.Where(r => r.CanDecide && r.Payable is null)) Choices[row.SessionId] = payable;
+    }
+    private async Task Read()
+    {
+        impact = await Store.CalendarClosureImpactAsync(actor, AcademyId, ClosureId, default);
+        ClearChoices();
+        reason = impact.Closure?.Reason ?? "";
+    }
+    private Task Load() => Run(Read);
+    private Task CancelIssued() => Run(async () =>
+    {
+        if (impact is not { } expected || pendingAction != "issued") return;
+        var count = await Store.CancelClosureIssuedSessionsAsync(actor, AcademyId, ClosureId, expected.Version, default);
+        await Read();
+        message = $"Cancelaciones económicas registradas: {count}. Revisa las correcciones y las decisiones de remuneración.";
+    });
+    private Task SavePay() => Run(async () =>
+    {
+        if (impact is not { } expected || pendingAction != "pay" || Choices.Count == 0) return;
+        var count = await Store.DecideClosureTeacherPayAsync(actor, AcademyId, ClosureId, expected.Version,
+            Choices.Select(c => new ClosurePayChoice(c.Key, c.Value)).ToArray(), reason, default);
+        await Read();
+        message = $"Decisiones de remuneración guardadas: {count}.";
+    });
+
+    private async Task Run(Func<Task> action)
+    {
+        if (busy) return;
+        busy = true;
+        error = message = null;
+        try { await action(); }
+        catch (UnauthorizedAccessException) { impact = null; error = "Acceso denegado."; }
+        catch (ClosureImpactChangedException ex) { error = ex.Message; impact = null; ClearChoices(); }
+        catch (DbUpdateConcurrencyException) { error = "Los datos han cambiado. Consulta de nuevo el impacto."; impact = null; ClearChoices(); }
+        catch (Npgsql.NpgsqlException) { error = "No se pudo completar la operación. Consulta de nuevo antes de reintentar."; impact = null; ClearChoices(); }
+        catch (Exception ex) when (ex is SessionCancellationException or FinancialPeriodClosedException or TeacherSettlementException or RecoveryReviewRequiredException or RecoveryBookingException)
+        { error = ex.Message; ClearConfirmation(); }
+        catch (ArgumentException) { error = "Revisa las decisiones y su motivo."; ClearConfirmation(); }
+        finally { busy = false; }
+    }
+}

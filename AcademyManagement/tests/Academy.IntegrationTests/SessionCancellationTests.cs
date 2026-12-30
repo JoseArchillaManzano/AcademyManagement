@@ -344,6 +344,110 @@ public sealed class SessionCancellationTests
         await Assert.ThrowsAsync<SessionCancellationException>(() => Refund(scenario.Owner, scenario.Today, Guid.NewGuid()));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ClosureImpactBatchPreservesIssuedChargesAndDecidesTeacherPay(bool paid)
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var (day, _) = await PrepareMonthAsync(scenario);
+        await store.GenerateTeacherSettlementDraftsAsync(scenario.Owner, scenario.Academy, day, default);
+        await using var db = scenario.Data();
+        var audits = await db.Audit.CountAsync();
+        var preview = await store.PreviewCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day.AddDays(7), default);
+        Assert.Equal(2, preview.Rows.Count);
+        Assert.Equal(24m, preview.Rows.Sum(r => r.DraftAmount));
+        Assert.Equal(24m, preview.Rows.Sum(r => r.UnissuedEstimate));
+        Assert.Equal(80m, preview.Rows.Sum(r => r.PotentialTeacherCost ?? 0m));
+        Assert.Equal(preview.Version, (await store.PreviewCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day.AddDays(7), default)).Version);
+        Assert.Equal(audits, await db.Audit.CountAsync());
+        var draft = Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Drafts);
+        Assert.Equal(1, (await store.IssueMonthlyDraftsAsync(scenario.Owner, scenario.Academy, day, day,
+            [new(draft.Id, draft.Version)], default)).Issued);
+        await Assert.ThrowsAsync<ClosureImpactChangedException>(() =>
+            store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day.AddDays(7),
+                CalendarExceptionType.Holiday, "Festivo", default, impactVersion: preview.Version));
+        if (paid)
+            await store.RecordFullPaymentAsync(scenario.Owner, scenario.Academy, draft.Id, Guid.NewGuid(), PaymentMethod.Cash, scenario.Today, 24m, default);
+        preview = await store.PreviewCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day.AddDays(7), default);
+        Assert.Equal(24m, preview.Rows.Sum(r => r.IssuedAmount));
+        Assert.Equal(0m, preview.Rows.Sum(r => r.UnissuedEstimate));
+        Assert.Equal(paid ? 0m : 24m, preview.Rows.Sum(r => r.DebtEstimate));
+        Assert.Equal(paid ? 24m : 0m, preview.Rows.Sum(r => r.CompensationEstimate));
+        var closure = await store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day.AddDays(7),
+            CalendarExceptionType.Holiday, "Festivo", default, impactVersion: preview.Version);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.CalendarClosureImpactAsync(scenario.ForeignOwner, scenario.Academy, closure, default));
+        await Assert.ThrowsAsync<AcademyStore.AgendaIssuedChargeException>(() =>
+            store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, day, default));
+        var impact = await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.CancelClosureIssuedSessionsAsync(scenario.ForeignOwner, scenario.Academy, closure, impact.Version, default));
+        await Assert.ThrowsAsync<ClosureImpactChangedException>(() =>
+            store.CancelClosureIssuedSessionsAsync(scenario.Owner, scenario.Academy, closure, "stale", default));
+        Assert.Equal(2, await store.CancelClosureIssuedSessionsAsync(scenario.Owner, scenario.Academy, closure, impact.Version, default));
+        await Assert.ThrowsAsync<ClosureImpactChangedException>(() =>
+            store.CancelClosureIssuedSessionsAsync(scenario.Owner, scenario.Academy, closure, impact.Version, default));
+        impact = await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default);
+        Assert.All(impact.Rows, r =>
+        {
+            Assert.True(r.ExplicitCancellation);
+            Assert.Equal(ClassSessionStatus.Cancelled, r.Status);
+            Assert.Null(r.Payable);
+        });
+        Assert.Equal(0, await store.CancelClosureIssuedSessionsAsync(scenario.Owner, scenario.Academy, closure, impact.Version, default));
+        var corrections = await db.Set<CancellationCorrection>().AsNoTracking().ToListAsync();
+        Assert.Equal(2, corrections.Count);
+        Assert.All(corrections, c => Assert.Equal(paid ? CancellationCorrectionKind.Compensation : CancellationCorrectionKind.DebtAdjustment, c.Kind));
+        Assert.Equal(24m, corrections.Sum(c => c.Amount));
+        Assert.Equal(24m, Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Issued).Total);
+        var choices = new[] { new ClosurePayChoice(impact.Rows[0].SessionId, true), new ClosurePayChoice(impact.Rows[1].SessionId, false) };
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            store.DecideClosureTeacherPayAsync(scenario.ForeignOwner, scenario.Academy, closure, impact.Version, choices, "Motivo", default));
+        await Assert.ThrowsAsync<TeacherSettlementException>(() =>
+            store.DecideClosureTeacherPayAsync(scenario.Owner, scenario.Academy, closure, impact.Version, [new(Guid.NewGuid(), true)], "Motivo", default));
+        Assert.Equal(2, await store.DecideClosureTeacherPayAsync(scenario.Owner, scenario.Academy, closure, impact.Version, choices, "Motivo", default));
+        Assert.Equal(2, await db.Set<TeacherSessionPayDecision>().CountAsync());
+        Assert.Equal(40m, await db.Set<TeacherSettlementLine>().SumAsync(l => l.Amount));
+        Assert.Empty(await db.Set<TeacherPayment>().ToListAsync());
+        Assert.True(await store.CancelCalendarClosureAsync(scenario.Owner, scenario.Academy, closure, default));
+        await store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, day, default);
+        Assert.All((await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default)).Rows,
+            r => Assert.Equal(ClassSessionStatus.Cancelled, r.Status));
+    }
+
+    [Fact]
+    public async Task OrdinaryClosureRefreshesDraftsAndRequiresReviewBeforeIssuing()
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var (day, _) = await PrepareMonthAsync(scenario);
+        var draft = Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Drafts);
+        await store.GenerateTeacherSettlementDraftsAsync(scenario.Owner, scenario.Academy, day, default);
+        var preview = await store.PreviewCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day, default);
+        Assert.Equal(12m, Assert.Single(preview.Rows).DraftAmount);
+        var closure = await store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, day, day,
+            CalendarExceptionType.Holiday, "Festivo", default, impactVersion: preview.Version);
+        var issue = await store.IssueMonthlyDraftsAsync(scenario.Owner, scenario.Academy, day, day,
+            [new(draft.Id, draft.Version)], default);
+        Assert.Equal(0, issue.Issued);
+        Assert.Equal(1, issue.RequiresReview);
+        var revised = Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Drafts);
+        Assert.Equal(12m, revised.Total);
+        Assert.False(revised.Outdated);
+        var impact = await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default);
+        var cancelled = Assert.Single(impact.Rows);
+        Assert.True(cancelled.CanDecide);
+        Assert.Null(cancelled.Payable);
+        Assert.Equal(1, await store.DecideClosureTeacherPayAsync(scenario.Owner, scenario.Academy, closure, impact.Version,
+            [new(cancelled.SessionId, false)], "Festivo", default));
+        Assert.True(await store.CancelCalendarClosureAsync(scenario.Owner, scenario.Academy, closure, default));
+        await store.ReconcileSessionsAsync(scenario.Owner, scenario.Academy, day, default);
+        Assert.Equal(24m, Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Drafts).Total);
+        Assert.Equal(ClassSessionStatus.Scheduled, Assert.Single((await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default)).Rows).Status);
+    }
+
     private static async Task<(DateOnly Day, Guid Slot)> PrepareMonthAsync(OwnerDashboardTests.Scenario scenario)
     {
         var store = scenario.Store;

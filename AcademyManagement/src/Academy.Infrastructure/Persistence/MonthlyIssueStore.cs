@@ -39,6 +39,15 @@ public sealed partial class AcademyStore
             var issued = 0;
             foreach (var draft in eligible)
             {
+                // Reconciliation can refresh or remove a previously reviewed draft.
+                // Never issue a new version that the owner has not reviewed.
+                var entry = db.Entry(draft);
+                if (entry.State == EntityState.Detached || draft.RequiresReview ||
+                    entry.Property<uint>("Version").CurrentValue != versions[draft.Id])
+                {
+                    requiresReview++;
+                    continue;
+                }
                 if (!current.TryGetValue(draft.StudentId, out var calculated) || !MatchesDraft(draft.Lines, calculated))
                 {
                     draft.RequiresReview = true;

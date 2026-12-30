@@ -67,7 +67,7 @@
             <p>@summary.Teacher · @detail.Month.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("es-ES"))</p>
             @if (action == ActionKind.Approve)
             {
-                <p>Vas a aprobar @TeacherSettlementText.Money(summary.Total, summary.Currency). El pago se registra por separado.</p>
+                <p>Vas a confirmar las horas remunerables, las tarifas y los ajustes de este mes por @TeacherSettlementText.Money(summary.Total, summary.Currency). El pago se registra por separado.</p>
             }
             @if (action == ActionKind.Decide)
             {
@@ -315,6 +315,7 @@
         catch (UnauthorizedAccessException) { view = null; error = "Liquidación no disponible."; }
         catch (FinancialPeriodClosedException ex) { error = ex.Message; }
         catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { error = "Hay clases con cuotas emitidas afectadas por un cierre. Revisa su impacto desde Festivos y cierres antes de continuar."; }
         catch (RecoveryBookingException ex) { error = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
         catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }

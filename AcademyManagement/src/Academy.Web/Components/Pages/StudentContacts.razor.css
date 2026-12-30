@@ -1,0 +1,8 @@
+.contact-summary dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(220px,100%),1fr)); gap: 12px; }
+.contact-summary dl div { min-width: 0; }
+.contact-summary dt { color: var(--mud-palette-text-secondary); }
+.contact-summary dd { margin: 4px 0 0; overflow-wrap: anywhere; font-weight: 600; }
+.contact-section-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 20px; }
+.contact-section-heading h2 { margin: 0; }
+.contact-editor { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; border: 0; padding: 0; }
+.contact-editor label { width: 100%; }

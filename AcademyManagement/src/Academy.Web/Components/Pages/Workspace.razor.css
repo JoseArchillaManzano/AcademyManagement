@@ -1,0 +1,2 @@
+.workspace-setting-links { display: flex; flex-direction: column; align-items: start; gap: 10px; }
+#settings h3, #users h3 { margin-top: 18px; }

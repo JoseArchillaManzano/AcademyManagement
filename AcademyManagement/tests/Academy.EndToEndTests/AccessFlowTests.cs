@@ -476,21 +476,38 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Tutor de prueba", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Datos de contacto" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Editar tutor Tutor de prueba" }).ClickAsync();
-            await page.GetByLabel("Correo de contacto").FillAsync("tutor@example.invalid");
+            var contactDialog = page.GetByRole(AriaRole.Dialog);
+            await contactDialog.GetByLabel("Correo de contacto").FillAsync("correo-invalido");
+            await contactDialog.GetByRole(AriaRole.Button, new() { Name = "Guardar contacto" }).ClickAsync();
+            await Assertions.Expect(contactDialog.GetByLabel("Correo de contacto")).ToHaveAttributeAsync("aria-invalid", "true");
+            await contactDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar edición" }).ClickAsync();
+            await contactDialog.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Editar tutor Tutor de prueba" }).ClickAsync();
+            await contactDialog.GetByLabel("Correo de contacto").FillAsync("tutor@example.invalid");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar contacto" }).ClickAsync();
             await page.GetByText("tutor@example.invalid", new() { Exact = true }).WaitForAsync();
+            var contactsUrl = page.Url;
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Historial de nivel" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo curso académico" }).ClickAsync();
+            var historyDialog = page.GetByRole(AriaRole.Dialog);
+            await historyDialog.GetByRole(AriaRole.Button, new() { Name = "Añadir curso" }).ClickAsync();
+            await Assertions.Expect(historyDialog.GetByLabel("Nombre del curso")).ToHaveAttributeAsync("aria-invalid", "true");
             await page.GetByLabel("Nombre del curso").FillAsync("Curso de prueba");
             await page.GetByLabel("Fecha de inicio").FillAsync("2026-09-01");
             await page.GetByLabel("Fecha de fin (exclusiva)").FillAsync("2027-07-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Añadir curso" }).ClickAsync();
             await page.GetByText("Curso añadido.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Nuevo nivel", Exact = true }).ClickAsync();
             await page.GetByLabel("Nombre del nivel").FillAsync("Nivel ficticio");
             await page.GetByRole(AriaRole.Button, new() { Name = "Añadir nivel" }).ClickAsync();
             await page.GetByText("Nivel añadido.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nivel" }).ClickAsync();
-            await page.GetByText("Curso de prueba · Nivel ficticio (Escolar)", new() { Exact = true }).WaitForAsync();
+            var recordedLevel = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Curso de prueba" });
+            await recordedLevel.GetByText("Nivel ficticio (Escolar)", new() { Exact = true }).WaitForAsync();
+            var levelHistoryUrl = page.Url;
+            await recordedLevel.GetByRole(AriaRole.Button, new() { Name = "Corregir nivel" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Guardar nivel" })).ToBeDisabledAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).ClickAsync();
             foreach (var width in new[] { 390, 768, 1024, 1440 })
             {
@@ -596,12 +613,19 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByLabel("Último día del cierre (incluido)").FillAsync("2026-09-07");
             await page.GetByLabel("Tipo de cierre").SelectOptionAsync("Holiday");
             await page.GetByLabel("Motivo del cierre").FillAsync("Festivo de prueba");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Revisar impacto" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Registrar cierre" }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Registrar cierre" }).ClickAsync();
             await page.GetByText("Cierre registrado.", new() { Exact = true }).WaitForAsync();
             var agendaScreenshots = Environment.GetEnvironmentVariable("ACADEMY_AGENDA_SCREENSHOTS");
             var closureRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Festivo de prueba" });
             await closureRow.GetByText("07/09/2026 · Vigente", new() { Exact = true }).WaitForAsync();
             await page.GetByText("Cierre registrado.", new() { Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await closureRow.GetByRole(AriaRole.Link, new() { Name = "Ver impacto" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Impacto del cierre", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a festivos y cierres" }).ClickAsync();
+            await closureRow.GetByText("07/09/2026 · Vigente", new() { Exact = true }).WaitForAsync();
+
             if (agendaScreenshots is not null)
                 await page.ScreenshotAsync(new() { Path = Path.Combine(agendaScreenshots, "agenda-festivos-390.png"), FullPage = true });
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la agenda" }).ClickAsync();
@@ -748,7 +772,16 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Recuperaciones", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Recuperaciones", Exact = true }).WaitForAsync();
-            await page.GetByRole(AriaRole.Heading, new() { Name = "Luis Prueba" }).WaitForAsync();
+            var recoveryRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" });
+            await recoveryRow.WaitForAsync();
+            var recoverySearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno o grupo" });
+            await recoverySearch.FillAsync("sin coincidencias 9283");
+            await page.GetByText("No hay coincidencias.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Limpiar búsqueda" }).ClickAsync();
+            await recoveryRow.WaitForAsync();
+            await page.GetByLabel("Estado del derecho").SelectOptionAsync("Available");
+            await recoveryRow.WaitForAsync();
+            await page.GetByLabel("Estado del derecho").SelectOptionAsync("All");
             await using (var teachingContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } }))
             {
                 var teaching = await teachingContext.NewPageAsync();
@@ -779,7 +812,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await saveAttendance.PressAsync("Enter");
                 await teaching.GetByText("Historial de cambios (4)", new() { Exact = true }).WaitForAsync();
 
-                await teachingNav.GetByRole(AriaRole.Link, new() { Name = "Recuperaciones" }).ClickAsync();
+                await teaching.GetByRole(AriaRole.Link, new() { Name = "Volver a recuperaciones", Exact = true }).ClickAsync();
+                await Assertions.Expect(teaching.GetByLabel("Estado del derecho")).ToHaveValueAsync("All");
                 await teaching.GetByRole(AriaRole.Button, new() { Name = "Buscar sesiones" }).ClickAsync();
                 var compatible = teaching.GetByLabel("Sesión de recuperación");
                 await compatible.WaitForAsync();
@@ -794,12 +828,15 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await confirmBooking.PressAsync("Enter");
                 await teaching.GetByText("Recuperación reservada.", new() { Exact = true }).WaitForAsync();
                 await teaching.GetByRole(AriaRole.Button, new() { Name = "Cancelar reserva" }).ClickAsync();
-                await teaching.GetByRole(AriaRole.Button, new() { Name = "Confirmar", Exact = true }).PressAsync("Enter");
+                await teaching.GetByRole(AriaRole.Dialog).GetByRole(AriaRole.Button, new() { Name = "Confirmar cancelación", Exact = true }).PressAsync("Enter");
                 await teaching.GetByText("Reserva cancelada.", new() { Exact = true }).WaitForAsync();
             }
             await page.ReloadAsync();
-            await page.GetByText("Historial de reservas (1)", new() { Exact = true }).ClickAsync();
-            await page.GetByText("Cancelada", new() { Exact = false }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Historial de reservas (1)", Exact = true }).ClickAsync();
+            var recoveryHistory = page.GetByRole(AriaRole.Dialog);
+            await recoveryHistory.GetByText("Cancelada", new() { Exact = true }).WaitForAsync();
+            await recoveryHistory.GetByRole(AriaRole.Button, new() { Name = "Cerrar", Exact = true }).ClickAsync();
+            await recoveryHistory.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await page.GetByRole(AriaRole.Link, new() { Name = "Pagos a profesores", Exact = true }).ClickAsync();
             await PickMonthAsync(page, "Mes de liquidaciones", new(2026, 9, 1));
             await page.GetByRole(AriaRole.Button, new() { Name = "Consultar mes", Exact = true }).ClickAsync();
@@ -1045,11 +1082,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Link, new() { Name = "Control anual", Exact = true }).ClickAsync();
             await PickMonthAsync(page, "Fecha del mes inicial", new(2026, 9, 1));
             await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar 12 meses" }).ClickAsync();
+            await page.WaitForURLAsync("**/billing/annual?start=2026-09&**");
             var annualPaid = page.GetByRole(AriaRole.Link, new() { Name = "Luis Prueba, septiembre 2026: Pagada" });
             await Assertions.Expect(annualPaid).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("annualStart=2026-09-01"));
             await page.GetByLabel("Cuotas del periodo").SelectOptionAsync("settled");
             await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar alumno" }).FillAsync("Luís Prueba");
-            await annualPaid.WaitForAsync();
+            await Assertions.Expect(annualPaid).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("annualDebt=settled"));
             await CaptureBillingSectionAsync(page, "anual-saldadas");
             await annualPaid.ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a Control anual" }).ClickAsync();
@@ -1204,7 +1242,9 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await page.SetViewportSizeAsync(width, 900);
                 Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
             }
-            await page.GetByRole(AriaRole.Button, new() { Name = "Reabrir periodo", Exact = true }).ClickAsync();
+            var reopenPeriod = page.GetByRole(AriaRole.Button, new() { Name = "Reabrir periodo", Exact = true });
+            await Assertions.Expect(reopenPeriod).ToBeEnabledAsync();
+            await reopenPeriod.PressAsync("Enter");
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar reapertura" }).ClickAsync();
             await Assertions.Expect(page.GetByText("Indica el motivo de la reapertura.", new() { Exact = true })).ToBeVisibleAsync();
             await page.GetByLabel("Motivo obligatorio").FillAsync("Revisión auditada");
@@ -1218,6 +1258,30 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await using var firefox = await playwright.Firefox.LaunchAsync();
                 await using var firefoxContext = await firefox.NewContextAsync(new() { StorageState = await page.Context.StorageStateAsync() });
                 var firefoxPage = await firefoxContext.NewPageAsync();
+                await firefoxPage.GotoAsync(contactsUrl);
+                await firefoxPage.GetByText("tutor@example.invalid", new() { Exact = true }).WaitForAsync();
+                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Editar tutor Tutor de prueba" }).ClickAsync();
+                var firefoxContact = firefoxPage.GetByRole(AriaRole.Dialog);
+                await firefoxContact.GetByLabel("Correo de contacto").FillAsync("correo-invalido");
+                await firefoxContact.GetByRole(AriaRole.Button, new() { Name = "Guardar contacto" }).ClickAsync();
+                await Assertions.Expect(firefoxContact.GetByLabel("Correo de contacto")).ToHaveAttributeAsync("aria-invalid", "true");
+                await firefoxContact.GetByRole(AriaRole.Button, new() { Name = "Cancelar edición" }).ClickAsync();
+                await firefoxContact.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+
+                await firefoxPage.GotoAsync(levelHistoryUrl);
+                var firefoxLevel = firefoxPage.GetByRole(AriaRole.Row).Filter(new() { HasText = "Curso de prueba" });
+                await Assertions.Expect(firefoxLevel.GetByText("Nivel ficticio (Escolar)", new() { Exact = true })).ToBeVisibleAsync();
+                await firefoxLevel.GetByRole(AriaRole.Button, new() { Name = "Corregir nivel" }).ClickAsync();
+                await Assertions.Expect(firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Guardar nivel" })).ToBeDisabledAsync();
+
+                await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/recoveries");
+                var firefoxSearch = firefoxPage.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno o grupo" });
+                await firefoxSearch.FillAsync("Sin coincidencias sintéticas");
+                await firefoxPage.GetByText("No hay coincidencias.", new() { Exact = true }).WaitForAsync();
+                await firefoxPage.GetByRole(AriaRole.Button, new() { Name = "Limpiar búsqueda" }).ClickAsync();
+                await firefoxPage.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" }).First.WaitForAsync();
+
+
                 await firefoxPage.GotoAsync($"{url}/academy/{north.Id}/billing/preview?month=2026-09-01");
                 await ExpectMonthAsync(firefoxPage, "Mes de cuotas", new(2026, 9, 1));
                 await PickMonthAsync(firefoxPage, "Mes de cuotas", new(2029, 3, 1));

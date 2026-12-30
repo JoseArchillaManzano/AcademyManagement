@@ -1,0 +1,19 @@
+.recovery-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.recovery-actions button { white-space: normal; }
+.recovery-dialog-summary { border: 1px solid var(--mud-palette-divider); border-radius: 10px; padding: 14px; margin-bottom: 16px; }
+.recovery-dialog-summary h2 { margin: 0 0 6px; }
+.recovery-dialog-summary p { margin: 0 0 8px; }
+.recovery-mobile { display: none; }
+@media (max-width: 700px) {
+    .recovery-mobile { display: block; margin-top: 6px; overflow-wrap: anywhere; }
+    .recovery-directory ::deep .records-table :is(th,td):nth-child(2),
+    .recovery-directory ::deep .records-table :is(th,td):nth-child(3),
+    .recovery-directory ::deep .records-table :is(th,td):nth-child(4) { display: none; }
+    .recovery-directory ::deep .records-table td { min-width: 0; vertical-align: top; }
+    .recovery-directory ::deep .records-table td:last-child { width: 38%; }
+    .recovery-actions { flex-direction: column; align-items: stretch; }
+    .recovery-actions button { padding: 8px; overflow-wrap: anywhere; }
+    .recovery-mobile button { padding-inline: 0; white-space: normal; text-align: left; }
+    .recovery-directory ::deep .empty-records { display: table-cell !important; }
+}
+.recovery-option-select { width: 100%; max-width: 100%; min-width: 0; }
