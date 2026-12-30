@@ -55,22 +55,25 @@
 }
 else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
 
-<MudDialog Visible="editorOpen" Options="Options">
+<MudDialog Visible="editorOpen" Options="@(pending is not null ? CancellationOptions : Options)">
     <TitleContent>@(pending is null ? "Nuevo cierre" : "Anular cierre")</TitleContent>
     <DialogContent>
-        <fieldset disabled="@busy" aria-label="Datos del cierre">
+        <fieldset class="review-form" disabled="@busy" aria-label="Datos del cierre">
             @if (editorError is not null) { <MudAlert Severity="Severity.Error" role="alert">@editorError</MudAlert> }
             @if (pending is { } entry)
             {
-                <p>@TypeLabel(entry.Type) · @entry.Reason · @entry.From.ToString("dd/MM/yyyy") – @entry.To.AddDays(-1).ToString("dd/MM/yyyy")</p>
-                <p>Al anular el cierre, las clases futuras canceladas por la agenda podrán volver a programarse al actualizar las sesiones. Las cancelaciones individuales con correcciones económicas deben restaurarse por separado desde la agenda. No se revierten automáticamente compensaciones, cobros, asistencias ni reservas. El cierre anulado seguirá en el historial.</p>
-
+                <div class="review-context"><strong>@entry.Reason</strong><span>@TypeLabel(entry.Type) · @entry.From.ToString("dd/MM/yyyy") – @entry.To.AddDays(-1).ToString("dd/MM/yyyy")</span></div>
+                <div class="review-notice"><strong>El cierre quedará anulado</strong><p>Las clases futuras canceladas por la agenda podrán volver a programarse al actualizar las sesiones.</p></div>
+                <div class="closure-cancel-effects">
+                    <h3>Requiere revisión posterior</h3>
+                    <ul><li>Las cancelaciones individuales con correcciones económicas deben restaurarse por separado desde la agenda.</li><li>No se revierten automáticamente compensaciones, cobros, asistencias ni reservas.</li><li>El cierre anulado seguirá en el historial.</li></ul>
+                </div>
             }
             else if (impact is { } preview)
             {
                 <h2>Impacto del cierre</h2>
-                <p>@preview.From.ToString("dd/MM/yyyy") – @preview.Through.ToString("dd/MM/yyyy") · @TypeLabel(type) · @reason</p>
-                <ClosureImpactPanel Impact="preview" ShowTable="false" />
+                <div class="review-context"><strong>@reason</strong><span>@preview.From.ToString("dd/MM/yyyy") – @preview.Through.ToString("dd/MM/yyyy") · @TypeLabel(type)</span></div>
+                <div class="closure-preview"><ClosureImpactPanel Impact="preview" ShowTable="false" /></div>
                 <details><summary>Consultar clases afectadas</summary>
                     <ClosureImpactPanel Impact="preview" ShowSummary="false" />
                 </details>
@@ -141,6 +144,8 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
     private static readonly string[] Columns = ["Fechas", "Tipo y motivo", "Estado", "Acciones"];
     private static readonly DialogOptions Options = new()
         { FullWidth = true, MaxWidth = MaxWidth.Large, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly DialogOptions CancellationOptions = new()
+        { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     private readonly FieldErrors fieldErrors = new();
     private List<CalendarClosure>? closures;
     private CalendarClosure? pending;

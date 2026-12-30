@@ -38,13 +38,14 @@
     <MudDialog Visible="adjustmentOpen" Options="AdjustmentOptions">
         <TitleContent>Nuevo ajuste</TitleContent>
         <DialogContent>
-            <fieldset disabled="@busy" aria-label="Datos del ajuste">
+            <fieldset class="review-form" disabled="@busy" aria-label="Datos del ajuste">
                 @if (message.Length > 0) { <p role="alert">@message</p> }
+                <div class="review-context"><strong>@view.Student</strong><span>Cuota de @view.Month.ToString("MMMM yyyy", Spanish)</span></div>
                 @if (pending is { } candidate)
                 {
-                    <p>Importe @Signed(candidate.Amount) @view.Currency. Motivo: @candidate.Reason.</p>
-                    <button class="primary-action" @onclick="Save">Confirmar ajuste</button>
-                    <button @onclick="() => pending = null">Volver a editar</button>
+                    <div class="review-grid"><div><span>Cuota actual</span><strong>@Money(view.Adjusted) @view.Currency</strong></div><div><span>Ajuste</span><strong>@Signed(candidate.Amount) @view.Currency</strong></div><div><span>Cuota resultante (prevista)</span><strong>@Money(view.Adjusted + candidate.Amount) @view.Currency</strong></div></div>
+                    <div class="review-notice"><strong>Motivo</strong><p>@candidate.Reason</p></div>
+                    <div class="form-actions detail-actions"><button class="primary-action" @onclick="Save">Confirmar ajuste</button><button @onclick="() => pending = null">Volver a editar</button><button class="quiet-action" @onclick="CloseAdjustment">Cancelar ajuste</button></div>
                 }
                 else
                 {
@@ -57,9 +58,8 @@
                         <label>Motivo del ajuste<input maxlength="200" @attributes="fieldErrors.Attributes(nameof(reason))" @bind="reason" @bind:after="() => fieldErrors.Clear(nameof(reason))" /></label>
                         <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
                     </div>
-                    <button class="primary-action" @onclick="Prepare">Revisar ajuste</button>
+                    <div class="form-actions detail-actions"><button class="primary-action" @onclick="Prepare">Revisar ajuste</button><button class="quiet-action" @onclick="CloseAdjustment">Cancelar ajuste</button></div>
                 }
-                <button class="quiet-action" @onclick="CloseAdjustment">Cancelar ajuste</button>
             </fieldset>
         </DialogContent>
     </MudDialog>

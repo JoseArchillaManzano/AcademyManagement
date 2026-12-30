@@ -8,7 +8,7 @@
 }
 @if (ShowSummary)
 {
-<div class="metric-strip">
+<div class="closure-metrics">
     <MetricCard Label="Clases futuras por cancelar">@affected.Length</MetricCard>
     <MetricCard Label="Clases aún sin generar">@Impact.Unmaterialized</MetricCard>
     <MetricCard Label="Remuneraciones sin decidir">@pending</MetricCard>
@@ -20,9 +20,9 @@
 }
 @if (Impact.Rows.Any(r => r.Started && r.Status == ClassSessionStatus.Scheduled))
 {
-    <p>Las clases ya iniciadas o celebradas se muestran como consulta; no se cancelarán mediante este proceso.</p>
+    <div class="review-notice"><strong>@Impact.Rows.Count(r => r.Started && r.Status == ClassSessionStatus.Scheduled) clases iniciadas o celebradas</strong><p>Se muestran solo como consulta. No se cancelarán mediante este proceso.</p></div>
 }
-<div class="metric-strip">
+<div class="closure-metrics">
     <MetricCard Label="Cuotas sin emitir (estimación)">@Money(affected.Sum(r => r.UnissuedEstimate))</MetricCard>
     <MetricCard Label="Líneas guardadas en borrador">@Money(affected.Sum(r => r.DraftAmount))</MetricCard>
     <MetricCard Label="Importe emitido afectado">@Money(issued.Sum(r => r.IssuedAmount))</MetricCard>
@@ -38,7 +38,11 @@
 {
     <div class="closure-estimates">
         <h3>Tratamiento previsto de las líneas emitidas</h3>
-        <p>Reducción de deuda: <strong>@Money(issued.Sum(r => r.DebtEstimate))</strong> · Compensación pendiente: <strong>@Money(issued.Sum(r => r.CompensationEstimate))</strong> · Revisión económica: <strong>@Money(issued.Sum(r => r.ReviewEstimate))</strong>.</p>
+        <div class="review-grid">
+            <div><span>Reducción de deuda</span><strong>@Money(issued.Sum(r => r.DebtEstimate))</strong></div>
+            <div><span>Compensación pendiente</span><strong>@Money(issued.Sum(r => r.CompensationEstimate))</strong></div>
+            <div><span>Revisión económica</span><strong>@Money(issued.Sum(r => r.ReviewEstimate))</strong></div>
+        </div>
         <p>Según los saldos actuales y el orden de cancelación. Se volverá a comprobar al confirmar. No se anulan cobros ni se realizan devoluciones.</p>
     </div>
 }

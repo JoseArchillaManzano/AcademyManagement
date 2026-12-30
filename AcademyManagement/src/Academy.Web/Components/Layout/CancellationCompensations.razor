@@ -50,7 +50,12 @@
     <DialogContent>
         @if (selected is { } item)
         {
-            <p>@item.Student · @item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency) · @Status(item)</p>
+            <div class="review-context"><strong>@item.Student</strong><span>Clase del @item.SessionDate.ToString("dd/MM/yyyy")</span></div>
+            <div class="review-grid compensation-summary">
+                <div><span>Importe afectado</span><strong>@item.Amount.ToString("N2") @TeacherSettlementText.Unit(item.Currency)</strong></div>
+                <div><span>Estado</span><strong>@Status(item)</strong></div>
+            </div>
+            <p class="detail-note">@Resolution(item)</p>
             @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
             @if (!item.Restored && item.Kind == CancellationCorrectionKind.Review)
             {
@@ -66,7 +71,7 @@
                     </select>
                 </label>
                 <label>Motivo de la revisión<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
-                <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Review">Confirmar revisión económica</MudButton>
+                <MudButton Color="Color.Primary" Variant="Variant.Filled" Style="text-transform:none" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Review">Confirmar revisión económica</MudButton>
             }
             @if (!refunding && !item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
             {
@@ -83,7 +88,7 @@
                             }
                         </select>
                     </label>
-                    <MudButton Color="Color.Primary" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Apply">Confirmar aplicación íntegra</MudButton>
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Style="text-transform:none" Disabled="@(busy || string.IsNullOrEmpty(choice))" OnClick="Apply">Confirmar aplicación íntegra</MudButton>
                 }
             }
             @if (!item.Restored && item.Kind == CancellationCorrectionKind.Compensation && item.Applications.All(a => a.Reversed))
@@ -102,7 +107,7 @@
                     </label>
                     <label>Referencia (opcional)<input @bind="refundReference" maxlength="120" disabled="@busy" /></label>
                     <label>Motivo de la devolución<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
-                    <MudButton Color="Color.Primary" Disabled="@busy" OnClick="Refund">Confirmar devolución realizada</MudButton>
+                    <MudButton Color="Color.Primary" Variant="Variant.Filled" Style="text-transform:none" Disabled="@busy" OnClick="Refund">Confirmar devolución realizada</MudButton>
                     <MudButton Disabled="@busy" OnClick="() => Open(item)">Volver al detalle</MudButton>
                 }
                 else { <MudButton Disabled="@busy" OnClick="() => StartRefund(item)">Registrar devolución externa</MudButton> }
@@ -125,12 +130,12 @@
                     @if (reversing == application.Id)
                     {
                         <label>Motivo de la anulación<input @bind="reason" maxlength="200" required disabled="@busy" /></label>
-                        <MudButton Color="Color.Error" Disabled="@busy" OnClick="Reverse">@(application.RefundMethod.HasValue ? "Confirmar anulación de la devolución" : "Confirmar anulación de la aplicación")</MudButton>
+                        <MudButton Color="Color.Error" Variant="Variant.Filled" Style="text-transform:none" Disabled="@busy" OnClick="Reverse">@(application.RefundMethod.HasValue ? "Confirmar anulación de la devolución" : "Confirmar anulación de la aplicación")</MudButton>
                     }
                     else { <MudButton Disabled="@busy" OnClick="() => StartReversal(application.Id)">@(application.RefundMethod.HasValue ? "Anular devolución registrada por error" : "Anular aplicación errónea")</MudButton> }
                 }
             }
-            <MudButton Disabled="@busy" OnClick="() => selected = null">Cerrar</MudButton>
+            <div class="form-actions detail-actions"><MudButton Disabled="@busy" OnClick="() => selected = null">Cerrar</MudButton></div>
         }
     </DialogContent>
 </MudDialog>

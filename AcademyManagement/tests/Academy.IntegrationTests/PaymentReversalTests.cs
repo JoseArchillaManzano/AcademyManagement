@@ -112,6 +112,9 @@ public sealed class PaymentReversalTests
         Assert.Equal(reason, proof.Reversal?.Reason);
         Assert.Equal(originalDate, proof.Date);
         Assert.Equal(45m, proof.Amount);
+        var allocation = Assert.Single(proof.Allocations);
+        Assert.Equal(charge.Id, allocation.ChargeId);
+        Assert.Equal(45m, allocation.Amount);
 
         await using (var data = AcademyStore.ForTenant(directory, academy.Id))
         {

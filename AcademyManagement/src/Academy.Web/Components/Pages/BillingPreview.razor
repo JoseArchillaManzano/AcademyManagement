@@ -49,7 +49,7 @@
                     <MetricCard Label="Pendiente">@Money(view.Issued.Sum(x => x.Balance)) @unit</MetricCard>
                 </div>
             <RecordsTable @key="view.Month" TItem="IssuedMonthlyCharge" Label="Cuotas emitidas" Columns="@ChargeColumns"
-                          Items="@Filtered(view)" @ref="issuedTable" InitialState="@InitialIssuedState" IsExpanded="@(r => expandedIssued == r.Id)" ResetExpansion="() => expandedIssued = null" ResetPageToken="@status" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
+                          Items="@Filtered(view)" @ref="issuedTable" InitialState="@InitialIssuedState" ResetPageToken="@status" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
                           AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="Ninguna cuota coincide con el filtro.">
                 <FilterContent>
                 <label class="balance-filter">Estado de cobro
@@ -62,8 +62,8 @@
                 </label>
                 </FilterContent>
                 <Row Context="issued">
-                <td><button type="button" class="billing-expand" aria-label="@issued.Student" aria-expanded="@(expandedIssued == issued.Id ? "true" : "false")"
-                            @onclick="() => expandedIssued = expandedIssued == issued.Id ? null : issued.Id">@issued.Student</button></td>
+                <td><button type="button" class="billing-detail-link" aria-label="@issued.Student" aria-haspopup="dialog"
+                            @onclick="() => detailIssued = issued">@issued.Student</button></td>
                 <td class="amount">@Money(issued.AdjustedTotal) @unit</td>
                 <td class="amount">@Money(issued.Compensated) @unit</td>
                 <td><span class="status-chip @(issued.Balance == 0 ? "charge-settled" : issued.DueOn < view.Today ? "charge-overdue" : "charge-due")">@(issued.Balance == 0 ? "Saldada" : issued.DueOn < view.Today ? "Vencida" : "Pendiente")</span></td>
@@ -72,27 +72,7 @@
                     <a class="@(issued.Balance > 0 ? "collect" : "")" href="@(ChargeLink(issued.Id, "payments", issued.Balance > 0))" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
                 </td>
                 </Row>
-                <ExpandedContent Context="issued">
-                    <div class="billing-expanded">
-                        <strong>Detalle de @issued.Student</strong>
-                    <p>Emitida el @Date(issued.IssuedOn) · Vence el @Date(issued.DueOn)</p>
-                    <p>Importe original: @Money(issued.Total) @unit</p>
-                    <p>Cobrado: @Money(issued.Paid) @unit · Compensado: @Money(issued.Compensated) @unit</p>
-                    <p>Saldo pendiente: @Money(issued.Balance) @unit</p>
 
-                    <a href="@(ChargeLink(issued.Id, "adjustments"))" data-enhance-nav="false">Ajustes de cuota</a>
-                    @if (issued.AdditionalTotal != 0) { <p>Cargos por altas posteriores: @Money(issued.AdditionalTotal) @unit</p> }
-                    <a href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Cargos por altas posteriores</a>
-                    <ul>
-                        @foreach (var line in issued.Lines)
-                        {
-                            <li>@Date(line.Date) · @line.Description · @line.Minutes min · @Money(line.Amount) @unit
-                                @if (line.SupplementalAt.HasValue) { <span> · Alta posterior</span> }
-                            </li>
-                        }
-                    </ul>
-                    </div>
-                </ExpandedContent>
             </RecordsTable>
             }
             else
@@ -106,45 +86,46 @@
         else
         {
             var rows = preparation;
-            var problems = rows.Count(x => x.State is "Desactualizada" or "Revisar");
+            var problems = rows.Count(NeedsReview);
             <div class="metric-strip preparation-totals">
                 <MetricCard Label="Alumnos">@rows.Count</MetricCard>
                 <MetricCard Label="Listas para emitir">@readyCount</MetricCard>
                 <MetricCard Label="Por revisar">@problems</MetricCard>
                 <MetricCard Label="Total listo">@Money(view.Drafts.Where(x => x.Ready).Sum(x => x.Total!.Value)) @unit</MetricCard>
             </div>
-            <p>Preparar o recalcular guarda borradores según las clases facturables del mes. No emite cuotas ni registra cobros. Revisa las líneas antes de emitir; solo las cuotas emitidas aparecen en Cobros.</p>
-            <div class="billing-note">
-                <div>
+            <div class="billing-workflow">
+                <div class="billing-workflow-step">
+                    <h3>Preparar y revisar</h3>
                     @if (problems > 0)
                     {
-                        <strong role="status">Hay cuotas que requieren revisión. Quedan fuera de la emisión.</strong>
-                        <p>Comprueba las clases y tarifas. Después recalcula las cuotas.</p>
+                        <p><strong class="finance-warning">@problems cuotas requieren revisión.</strong> Quedan fuera de la emisión.</p>
+                        <p>Abre el detalle para comprobar los cambios o las tarifas pendientes. Recalcula después.</p>
+                        <button disabled="@busy" @onclick="ShowReview">Ver @problems por revisar</button>
                     }
-                    else if (readyCount > 0)
-                    {
-                        <strong>Se incluirán todas las cuotas listas del mes, aunque filtres la tabla.</strong>
-                    }
-                    else
-                    {
-                        <p>Prepara las cuotas para comprobar los importes antes de emitirlas.</p>
-                    }
+                    else { <p>Guarda borradores a partir de las clases facturables del mes. No registra cobros.</p> }
+                    <button disabled="@busy" class="@(readyCount == 0 ? "primary-action" : "")" @onclick="SaveDrafts">@(view.Drafts.Count == 0 ? "Preparar cuotas del mes" : "Recalcular cuotas")</button>
                 </div>
-                <button disabled="@busy" class="@(readyCount == 0 ? "primary-action" : "")" @onclick="SaveDrafts">@(view.Drafts.Count == 0 ? "Preparar cuotas del mes" : "Recalcular cuotas")</button>
-                @if (readyCount > 0)
-                {
-                    <button class="primary-action" disabled="@busy" @onclick="OpenIssue">Revisar y emitir (@readyCount)</button>
-                }
+                <div class="billing-workflow-step billing-ready">
+                    <h3>Emitir cuotas listas</h3>
+                    <p><strong>@readyCount</strong> listas para emitir · <strong>@Money(view.Drafts.Where(d => d.Ready).Sum(d => d.Total!.Value)) @unit</strong></p>
+                    <p>Se incluyen todas las listas del mes, aunque filtres la tabla.</p>
+                    @if (readyCount > 0)
+                    {
+                        <button class="primary-action" disabled="@busy" @onclick="OpenIssue">Emitir @readyCount @(readyCount == 1 ? "cuota lista" : "cuotas listas")</button>
+                    }
+                    else { <span>No hay cuotas listas.</span> }
+                </div>
             </div>
-            <RecordsTable TItem="PreparationRow" @key="view.Month" Label="Preparación por alumno"
-                Items="@(rows.Where(x => preparationFilter == "" || x.State == preparationFilter).ToList())"
-                ResetPageToken="@preparationFilter" Columns="@CalculationColumns" IsExpanded="@(r => expandedPreparation == r.Id)" ResetExpansion="() => expandedPreparation = null"
+            <RecordsTable TItem="PreparationRow" @key="(view.Month, reviewNavigation)" Label="Preparación por alumno"
+                Items="@(rows.Where(x => preparationFilter == "" || (preparationFilter == "review" ? NeedsReview(x) : x.State == preparationFilter)).ToList())"
+                ResetPageToken="@preparationFilter" Columns="@CalculationColumns"
                 SearchLabel="Buscar por alumno" SearchText="@(x => x.Student)" IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
                 EmptyText="@(rows.Count == 0 ? "Sin cuotas. Prepara el mes para actualizar las clases." : "Sin resultados para este estado.")">
                 <FilterContent>
                     <label>Estado de la cuota
                         <select @bind="preparationFilter">
                             <option value="">Todos</option>
+                            <option value="review">Por revisar (todos)</option>
                             @foreach (var state in PreparationStates)
                             {
                                 <option value="@state">@state</option>
@@ -153,23 +134,91 @@
                     </label>
                 </FilterContent>
                 <Row Context="row">
-                    <td><button type="button" class="billing-expand" aria-label="@row.Student" aria-expanded="@(expandedPreparation == row.Id ? "true" : "false")"
-                                @onclick="() => expandedPreparation = expandedPreparation == row.Id ? null : row.Id">@row.Student</button></td>
+                    <td><button type="button" class="billing-detail-link" aria-label="@row.Student" aria-haspopup="dialog"
+                                @onclick="() => detailPreparation = row">@row.Student</button></td>
                     <td>@(row.Calculation?.Lines.Count ?? 0)</td>
                     <td class="amount">@(row.Calculation?.Total is decimal predicted ? $"{Money(predicted)} {unit}" : "—")</td>
                     <td class="amount">@(row.Draft?.Total is decimal saved ? $"{Money(saved)} {unit}" : "—")</td>
                     <td><span class="status-chip @row.Color">@row.State</span></td>
                 </Row>
-                <ExpandedContent Context="row">
-                    <div class="billing-expanded">
-                        <strong>Desglose de @row.Student</strong>
-                    @if (row.State == "Desactualizada")
+
+            </RecordsTable>
+        }
+    }
+        <MudDialog Visible="@(detailIssued is not null || detailPreparation is not null)" Options="DetailOptions">
+            <TitleContent>@(detailIssued is { } bill ? $"Cuota · {bill.Student}" : $"Preparación · {detailPreparation?.Student}")</TitleContent>
+            <DialogContent>
+                <div class="billing-detail">
+                    @if (detailIssued is { } issued)
                     {
-                        <p>Las clases, tarifas o descripciones difieren del borrador, aunque el total pueda coincidir. Recalcula antes de emitir.</p>
+                        <div class="detail-heading">
+                            <span>@view.Month.ToString("MMMM yyyy", Spanish) · Emitida el @Date(issued.IssuedOn) · Vence el @Date(issued.DueOn)</span>
+                            <span class="status-chip @(issued.Balance == 0 ? "charge-settled" : issued.DueOn < view.Today ? "charge-overdue" : "charge-due")">@(issued.Balance == 0 ? "Saldada" : issued.DueOn < view.Today ? "Vencida" : "Pendiente")</span>
+                        </div>
+                        <div class="billing-detail-summary">
+                            <div class="amount-breakdown" aria-label="Composición de la cuota">
+                                <h3>Composición de la cuota</h3>
+                                <dl>
+                                    <div><dt>Importe original</dt><dd>@Money(issued.Total) @unit</dd></div>
+                                    <div><dt>Altas posteriores</dt><dd>@Signed(issued.AdditionalTotal) @unit</dd></div>
+                                    <div><dt>Ajustes netos</dt><dd>@Signed(issued.AdjustedTotal - issued.Total - issued.AdditionalTotal) @unit</dd></div>
+                                    <div class="total-row"><dt>Cuota ajustada</dt><dd>@Money(issued.AdjustedTotal) @unit</dd></div>
+                                </dl>
+                            </div>
+                            <div class="amount-breakdown" aria-label="Saldo de la cuota">
+                                <h3>Saldo de la cuota</h3>
+                                <dl>
+                                    <div><dt>Cuota ajustada</dt><dd>@Money(issued.AdjustedTotal) @unit</dd></div>
+                                    <div><dt>Cobrado</dt><dd>@Signed(-issued.Paid) @unit</dd></div>
+                                    <div><dt>Compensado</dt><dd>@Signed(-issued.Compensated) @unit</dd></div>
+                                    <div class="total-row"><dt>Saldo pendiente</dt><dd>@Money(issued.Balance) @unit</dd></div>
+                                </dl>
+                            </div>
+                        </div>
+                        <h3>Líneas registradas de la cuota (@issued.Lines.Count)</h3>
+                        <p class="detail-note">Estas líneas conservan el importe registrado. Las correcciones posteriores se reflejan en los ajustes netos.</p>
+                        <div class="lines-scroll" tabindex="0" aria-label="Detalle de líneas">
+                            <table aria-label="Líneas de cuota emitida">
+                                <thead><tr><th>Fecha</th><th>Clase</th><th>Duración</th><th>Tarifa/h</th><th>Importe</th></tr></thead>
+                                <tbody>
+                                    @foreach (var line in issued.Lines)
+                                    {
+                                        <tr class="@(line.HasActiveCancellation ? "cancelled-charge-line" : "")">
+                                            <td>@Date(line.Date)</td><td>@line.Description
+                                                @if (line.SupplementalAt.HasValue) { <span class="status-chip">Alta posterior</span> }
+                                                @if (line.HasActiveCancellation) { <span class="status-chip charge-due">Clase cancelada</span> }
+                                            </td><td>@line.Minutes min</td><td>@Money(line.HourlyRate) @unit</td><td>@Money(line.Amount) @unit</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="form-actions detail-actions">
+                            <a class="action-link" href="@(ChargeLink(issued.Id, "payments", issued.Balance > 0))" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
+                            <a class="secondary-link" href="@(ChargeLink(issued.Id, "adjustments"))" data-enhance-nav="false">Ajustes de cuota</a>
+                            <a class="secondary-link" href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Cargos por altas posteriores</a>
+                            <button class="quiet-action" @onclick="CloseDetail">Cerrar</button>
+                        </div>
                     }
-                    @if (row.Calculation is { } entry)
+                    else if (detailPreparation is { } row)
                     {
-                        <p>Clases actuales del mes. El importe emitido se consulta en Cobros.</p>
+                        <div class="detail-heading"><span>@view.Month.ToString("MMMM yyyy", Spanish)</span><span class="status-chip @row.Color">@row.State</span></div>
+                        <div class="review-grid">
+                            <div><span>Cálculo actual</span><strong>@(row.Calculation?.Total is decimal predicted ? $"{Money(predicted)} {unit}" : "—")</strong></div>
+                            <div><span>Borrador guardado</span><strong>@(row.Draft?.Total is decimal saved ? $"{Money(saved)} {unit}" : "—")</strong></div>
+                            <div><span>Diferencia</span><strong>@(row.Calculation?.Total is decimal current && row.Draft?.Total is decimal previous ? $"{Signed(current - previous)} {unit}" : "—")</strong></div>
+                        </div>
+                        @if (row.State == "Desactualizada")
+                        {
+                            <div class="review-notice"><strong>Borrador desactualizado</strong><p>Las clases, tarifas o descripciones difieren, aunque el total coincida. Comprueba las líneas actuales y recalcula las cuotas.</p></div>
+                        }
+                        else if (row.State == "Revisar")
+                        {
+                            <div class="review-notice"><strong>Revisión necesaria</strong><p>Comprueba las líneas sin importe o con tarifas pendientes y corrige su origen antes de recalcular. Si no hay incidencias visibles, vuelve a calcular el mes.</p></div>
+                        }
+                        @if (row.Calculation is { } entry)
+                        {
+                            <h3>Clases actuales del mes (@entry.Lines.Count)</h3>
             <div class="lines-scroll" tabindex="0" aria-label="Detalle de líneas"><table>
                 <thead><tr><th>Fecha</th><th>Grupo y servicio</th><th>Minutos</th><th>Tarifa por hora</th><th>Importe provisional</th></tr></thead>
                 <tbody>
@@ -193,39 +242,45 @@
                     }
                 </tbody>
             </table></div>
+                        }
+                        else { <p>El cálculo actual no contiene clases facturables para este alumno.</p> }
+                        <div class="form-actions detail-actions"><button class="quiet-action" @onclick="CloseDetail">Cerrar</button></div>
                     }
-                    else { <p>El cálculo actual no contiene clases facturables para este alumno.</p> }
-                    </div>
-                </ExpandedContent>
-            </RecordsTable>
-        }
-    }
+                </div>
+            </DialogContent>
+        </MudDialog>
         <MudDialog Visible="issueOpen" Options="IssueOptions" @ref="issueDialog">
             <TitleContent>Emitir cuotas</TitleContent>
             <DialogContent>
-                <fieldset disabled="@busy" aria-label="Datos de la emisión">
+                <fieldset class="review-form" disabled="@busy" aria-label="Datos de la emisión">
                     @if (message.Length > 0) { <p role="alert">@message</p> }
-                    <div class="validated-field">
-                        <label>Vencimiento común<input type="date" min="@view.Today.ToString("yyyy-MM-dd")"
-                            @attributes="fieldErrors.Attributes(nameof(dueDate))" @bind="dueDate" @bind:after="ResetConfirmation" /></label>
-                        <FieldError Errors="fieldErrors" Field="@nameof(dueDate)" />
+                    <div class="review-context"><strong>@view.Month.ToString("MMMM yyyy", Spanish)</strong><span>@(confirmIssue ? "Confirmación de emisión" : "Cuotas listas del mes")</span></div>
+                    <div class="review-grid">
+                        <div><span>Cuotas a emitir</span><strong>@readyCount</strong></div>
+                        <div><span>Total de emisión</span><strong>@Money(view.Drafts.Where(d => d.Ready).Sum(d => d.Total!.Value)) @unit</strong></div>
+                        <div><span>Requieren revisión (excluidas)</span><strong>@preparation.Count(NeedsReview)</strong></div>
                     </div>
-                    <p>La emisión incluye todas las cuotas listas del mes, también las ocultas por filtros o paginación.</p>
-                    @if (confirmIssue)
+                    @if (!confirmIssue)
                     {
-                        var ready = view.Drafts.Where(draft => draft.Ready).ToArray();
-                        <p>@ready.Length @(ready.Length == 1 ? "borrador listo" : "borradores listos") de @view.Month.ToString("MMMM yyyy", Spanish) · @Money(ready.Sum(draft => draft.Total!.Value)) @unit</p>
-                        <p>Vencimiento común: @(dueDate is { } reviewedDue ? Date(reviewedDue) : ""). Se emitirán los borradores que sigan coincidiendo con el cálculo vigente.</p>
+                        <div class="validated-field">
+                            <label>Vencimiento común<input type="date" min="@view.Today.ToString("yyyy-MM-dd")"
+                                @attributes="fieldErrors.Attributes(nameof(dueDate))" @bind="dueDate" @bind:after="ResetConfirmation" /></label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(dueDate)" />
+                        </div>
+                        <p>Fecha límite de pago, no el mes de la cuota. Propuesta: último día del mes o hoy si ya ha pasado.</p>
+                        <p>Se incluyen todas las cuotas listas del mes, también las ocultas por filtros o paginación.</p>
                     }
-                    <div class="form-actions">
+                    else
+                    {
+                        <div class="review-notice"><strong>Vencimiento: @(dueDate is { } reviewedDue ? Date(reviewedDue) : "—")</strong><p>Se emitirán los borradores que sigan coincidiendo con el cálculo vigente. Aparecerán en Cobros del mes. No se registrará ningún cobro.</p></div>
+                    }
+                    <div class="form-actions detail-actions">
                         @if (confirmIssue)
                         {
                             <button class="primary-action" @onclick="IssueDrafts">Confirmar emisión</button>
+                            <button @onclick="ResetConfirmation">Volver a editar</button>
                         }
-                        else
-                        {
-                            <button class="primary-action" @onclick="PrepareIssue">Revisar emisión</button>
-                        }
+                        else { <button class="primary-action" @onclick="PrepareIssue">Revisar emisión</button> }
                         <button class="quiet-action" @onclick="CloseIssue">Cancelar emisión</button>
                     </div>
                 </fieldset>
@@ -261,8 +316,10 @@ else if (!busy)
     private readonly FieldErrors fieldErrors = new();
     private MonthlyBillingPreview? overview;
     private DateOnly? date, dueDate;
-    private static readonly DialogOptions IssueOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly DialogOptions IssueOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
     private string preparationFilter = "";
+    private int reviewNavigation;
+    private void ShowReview() { preparationFilter = "review"; reviewNavigation++; }
     private static readonly string[] PreparationStates = ["Desactualizada", "Revisar", "Sin preparar", "Lista", "Emitida"];
     private sealed record PreparationRow(Guid Id, string Student, StudentMonthlyPreview? Calculation,
         SavedMonthlyDraft? Draft, string State, string Color);
@@ -323,7 +380,7 @@ else if (!busy)
         preparationFilter = "";
         status = StatusQuery is "due" or "late" or "done" ? StatusQuery : "all";
         InitialIssuedState = new("", Math.Max(0, PageQuery ?? 0), SizeQuery is 10 or 20 or 50 ? SizeQuery.GetValueOrDefault(10) : 10, null, false);
-        expandedIssued = expandedPreparation = null;
+        CloseDetail();
         overview = null;
         dueDate = null;
         issueOpen = false;
@@ -341,7 +398,12 @@ else if (!busy)
 
     private enum Area { Payments, Preparation, Credits }
     private Area area;
-    private Guid? expandedIssued, expandedPreparation;
+    private IssuedMonthlyCharge? detailIssued;
+    private PreparationRow? detailPreparation;
+    private void CloseDetail() { detailIssued = null; detailPreparation = null; }
+    private static string Signed(decimal amount) => amount > 0 ? $"+{Money(amount)}" : Money(amount);
+    private static bool NeedsReview(PreparationRow row) => row.State is "Desactualizada" or "Revisar";
+    private static readonly DialogOptions DetailOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Large, BackdropClick = false, CloseOnEscapeKey = false };
     private string status = "all";
     private static readonly string[] CalculationColumns = ["Alumno y desglose", "Clases", "Cálculo actual", "Borrador", "Estado"];
     private List<IssuedMonthlyCharge> Filtered(MonthlyBillingPreview data) =>
@@ -368,7 +430,7 @@ else if (!busy)
     private Task SelectMonth(DateOnly value) => Run(async () =>
     {
         date = value;
-        expandedIssued = expandedPreparation = null;
+        CloseDetail();
         overview = null;
         CloseIssue();
         var next = await Store.PreviewBillingAsync(actor, AcademyId, value, default);
@@ -400,7 +462,11 @@ else if (!busy)
 
     private void OpenIssue()
     {
+        if (overview is not { } view) return;
         message = "";
+        var endOfMonth = new DateOnly(view.Month.Year, view.Month.Month, DateTime.DaysInMonth(view.Month.Year, view.Month.Month));
+        dueDate = endOfMonth < view.Today ? view.Today : endOfMonth;
+        ResetConfirmation();
         issueOpen = true;
     }
 

@@ -10,3 +10,7 @@
 | Configuración de academia | Agrupar datos, usuarios, políticas y acciones operativas. Cada bloque tiene su propio guardado. Identificar cuándo se aplica un cambio y quién puede hacerlo. | Agrupar por destino en la navegación. Mostrar diferencias entre configuración habitual y operaciones sensibles. En móvil, una columna y acceso directo a la sección correspondiente. |
 
 Para flujos concretos por rol, textos aprobados y navegación de cada área, consultar [Diseño de interfaz y navegación](../06-ui-design.md).
+
+## Detalle económico de una fila (entrega 12.2, pendiente de aceptación)
+
+Para un listado económico con desglose de muchas líneas, abrir un diálogo de detalle de ancho amplio mediante el nombre del alumno. No expandir el alto de la fila. Mantener el listado y sus filtros/página al cerrar. En el detalle disponer primero contexto, estados y resumen de importes; después tabla con desplazamiento interno y pie de acciones. Usar dos columnas de importes en ancho suficiente y una en móvil. El diálogo se reutiliza para preparación y cuota emitida, sin duplicar operaciones. Las confirmaciones de escritura conservan su propio caso de uso y muestran el antes, movimiento y resultado previsto. Si el desglose histórico incluye una clase cancelada no eliminar su línea ni mostrarla como si fuera el importe actual. La aceptación visual comprueba también foco de retorno y tamaño de diálogo.

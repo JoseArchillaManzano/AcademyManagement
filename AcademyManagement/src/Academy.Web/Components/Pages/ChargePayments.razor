@@ -37,14 +37,25 @@
     <MudDialog Visible="paymentOpen" Options="ReviewOptions">
         <TitleContent>Registrar cobro completo</TitleContent>
         <DialogContent>
-            <fieldset disabled="@busy" aria-label="Datos del cobro">
+            <fieldset class="review-form" disabled="@busy" aria-label="Datos del cobro">
                 @if (message.Length > 0) { <p role="alert">@message</p> }
-                <p>@view.Student · Saldo pendiente: @Money(view.Balance) @view.Currency</p>
+                <div class="review-context"><strong>@view.Student</strong><span>Cuota de @view.Month.ToString("MMMM yyyy", Spanish)</span></div>
+                <div class="payment-amount-panel"><span>Importe a cobrar</span><strong>@Money(pending?.Amount ?? view.Balance) @view.Currency</strong></div>
                 @if (pending is { } review)
                 {
-                    <p>@Money(review.Amount) @view.Currency · @PaymentMethodText.Label(review.Method) · @Date(review.Date)</p>
-                    <button class="primary-action" @onclick="Save">Confirmar cobro</button>
-                    <button @onclick="() => pending = null">Volver a editar</button>
+                    <div class="review-grid">
+                        <div><span>Método de cobro</span><strong>@PaymentMethodText.Label(review.Method)</strong></div>
+                        <div><span>Fecha del cobro</span><strong>@Date(review.Date)</strong></div>
+                    </div>
+                    <div class="amount-breakdown">
+                        <dl><div><dt>Saldo actual</dt><dd>@Money(view.Balance) @view.Currency</dd></div>
+                            <div><dt>Cobro a registrar</dt><dd>−@Money(review.Amount) @view.Currency</dd></div>
+                            <div class="total-row"><dt>Saldo tras el cobro</dt><dd>@Money(view.Balance - review.Amount) @view.Currency</dd></div></dl>
+                    </div>
+                    <p>Se registrará el cobro en caja el día indicado y se generará su justificante.</p>
+                    <div class="form-actions detail-actions"><button class="primary-action" @onclick="Save">Confirmar cobro</button>
+                        <button @onclick="() => pending = null">Volver a editar</button>
+                        <button class="quiet-action" disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button></div>
                 }
                 else
                 {
@@ -63,9 +74,9 @@
                     </label>
                         <FieldError Errors="fieldErrors" Field="@nameof(method)" />
                     </div>
-                    <button class="primary-action" @onclick="Prepare">Revisar cobro</button>
+                    <div class="form-actions detail-actions"><button class="primary-action" @onclick="Prepare">Revisar cobro</button>
+                        <button class="quiet-action" disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button></div>
                 }
-                <button class="quiet-action" disabled="@busy" @onclick="ClosePayment">Cancelar cobro</button>
             </fieldset>
         </DialogContent>
     </MudDialog>
@@ -98,9 +109,10 @@
         <DialogContent>
             @if (view.Payments.FirstOrDefault(item => item.Id == pendingReversal?.PaymentId) is { } item)
             {
-                        <fieldset disabled="@busy" aria-label="Datos de la anulación">
+                        <fieldset class="review-form" disabled="@busy" aria-label="Datos de la anulación">
                             @if (message.Length > 0) { <p role="alert">@message</p> }
-                            <p>@view.Student · @Money(item.Amount) @view.Currency · @PaymentMethodText.Label(item.Method) · @Date(item.Date)</p>
+                            <div class="review-context"><strong>@view.Student</strong><span>@PaymentMethodText.Label(item.Method) · @Date(item.Date)</span></div>
+                            <div class="review-grid"><div><span>Cobro a anular</span><strong>@Money(item.Amount) @view.Currency</strong></div><div><span>Saldo después de anular</span><strong>@Money(view.Balance + item.Amount) @view.Currency</strong></div></div>
                             <p>La cuota volverá a tener pendiente el importe aplicado. Usa esta acción para corregir un registro erróneo.</p>
                             <div class="validated-field">
                                 <label>Motivo de la anulación
@@ -109,8 +121,8 @@
                                 </label>
                                 <FieldError Errors="fieldErrors" Field="@nameof(reason)" />
                             </div>
-                            <button class="danger-confirm" @onclick="ConfirmReversal">Confirmar anulación</button>
-                            <button class="quiet-action" @onclick="ClearReversal">Cancelar</button>
+                            <div class="form-actions detail-actions"><button class="danger-confirm" @onclick="ConfirmReversal">Confirmar anulación</button>
+                            <button class="quiet-action" @onclick="ClearReversal">Cancelar</button></div>
                         </fieldset>
             }
         </DialogContent>

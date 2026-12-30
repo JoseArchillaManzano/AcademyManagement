@@ -46,52 +46,46 @@
                     <button class="danger-action" disabled="@(busy || pendingAction is not null || Choices.Count > 0)" @onclick='() => pendingAction = "issued"'>Revisar cancelación económica</button>
                 }
             }
-            <div class="form-actions">
-                @foreach (var month in current.Rows.Where(r => !r.Started && r.Status == ClassSessionStatus.Scheduled).Select(r => new DateOnly(r.Date.Year, r.Date.Month, 1)).Append(new DateOnly(current.From.Year, current.From.Month, 1)).Distinct().Order())
-                {
-                    <a href="@($"{Root}/agenda?date={month:yyyy-MM-dd}")">Actualizar agenda · @month.ToString("MM/yyyy")</a>
-                }
-                <button disabled="@(busy || Choices.Count > 0 || pendingAction is not null)" @onclick="Load">Actualizar revisión</button>
-                <a href="@BillingLink(current.From)" data-enhance-nav="false">Consultar cuotas y compensaciones</a>
-            </div>
-            <p>Las demás clases se cancelan al aplicar los cambios pendientes en la agenda. Vuelve a esta revisión para decidir su remuneración una vez estén canceladas.</p>
-        </section>
-        @if (current.Rows.Any(r => r.CanDecide))
-        {
-            <section>
-                <h2>Remuneración del profesorado</h2>
-                <p>Decide las clases canceladas de estas fechas, incluidas las canceladas individualmente antes del cierre. Las decisiones existentes se conservan salvo que selecciones expresamente otra opción en la fila.</p>
-                <div class="form-actions">
-                    <button disabled="@(busy || pendingAction is not null || !current.Rows.Any(r => r.CanDecide && r.Payable is null))" @onclick="() => SelectPending(true)">Remunerar todas las pendientes</button>
-                    <button disabled="@(busy || pendingAction is not null || !current.Rows.Any(r => r.CanDecide && r.Payable is null))" @onclick="() => SelectPending(false)">No remunerar las pendientes</button>
-                    <button disabled="@(busy || Choices.Count == 0)" @onclick="ClearChoices">Limpiar selección</button>
+            <div class="closure-next-steps">
+                <div>
+                    <h3>Agenda</h3>
+                    <p>Aplica los cambios pendientes para cancelar las demás clases. Regresa después a esta revisión.</p>
+                    <div class="form-actions">
+                        @foreach (var month in current.Rows.Where(r => !r.Started && r.Status == ClassSessionStatus.Scheduled).Select(r => new DateOnly(r.Date.Year, r.Date.Month, 1)).Append(new DateOnly(current.From.Year, current.From.Month, 1)).Distinct().Order())
+                        {
+                            <a class="secondary-link" href="@($"{Root}/agenda?date={month:yyyy-MM-dd}")">Actualizar agenda · @month.ToString("MM/yyyy")</a>
+                        }
+                    </div>
                 </div>
-                @if (Choices.Count > 0)
-                {
-                    <p role="status">@Choices.Count decisiones seleccionadas · @Choices.Count(c => c.Value) remunerables · @Choices.Count(c => !c.Value) no remunerables.</p>
-                    <label>Motivo de las decisiones<input maxlength="500" @bind="reason" @bind:event="oninput" disabled="@(busy || pendingAction is not null)" /></label>
-                    @if (pendingAction == "pay")
-                    {
-                        <p>Se guardará una decisión auditada por clase y se actualizarán las liquidaciones en borrador afectadas. No se aprobarán liquidaciones ni se registrará ningún pago.</p>
-                        <div class="form-actions">
-                            <button class="primary-action" disabled="@busy" @onclick="SavePay">Confirmar decisiones</button>
-                            <button disabled="@busy" @onclick="ClearConfirmation">Volver</button>
-                        </div>
-                    }
-                    else
-                    {
-                        <button class="primary-action" disabled="@(busy || string.IsNullOrWhiteSpace(reason) || pendingAction is not null)" @onclick='() => pendingAction = "pay"'>Revisar decisiones</button>
-                    }
-                }
-            </section>
-        }
+                <div>
+                    <h3>Cuotas y compensaciones</h3>
+                    <p>Consulta las correcciones y su estado económico.</p>
+                    <a class="secondary-link" href="@BillingLink(current.From)" data-enhance-nav="false">Consultar cuotas y compensaciones</a>
+                </div>
+            </div>
+            <div class="form-actions closure-refresh"><button class="quiet-action" disabled="@(busy || Choices.Count > 0 || pendingAction is not null)" @onclick="Load">Actualizar revisión</button></div>
+        </section>
     }
-    <h2>Clases del cierre</h2>
+    <section class="closure-class-workspace">
+        <h2>Clases del cierre</h2>
+        @if (current.Active && current.Rows.Any(r => r.CanDecide))
+        {
+            var pendingCount = current.Rows.Count(r => r.CanDecide && r.Payable is null);
+            <div class="closure-pay-toolbar">
+                <div><h3>Remuneración del profesorado</h3><span>@pendingCount pendientes de decidir · @Choices.Count cambios sin guardar</span></div>
+                <div class="form-actions">
+                    <button disabled="@(busy || pendingAction is not null || pendingCount == 0)" @onclick="() => SelectPending(true)">Remunerar todas las pendientes (@pendingCount)</button>
+                    <button disabled="@(busy || pendingAction is not null || pendingCount == 0)" @onclick="() => SelectPending(false)">No remunerar las pendientes (@pendingCount)</button>
+                    <button class="quiet-action" disabled="@(busy || Choices.Count == 0 || pendingAction is not null)" @onclick="ClearChoices">Limpiar selección</button>
+                </div>
+                <p>Las acciones conjuntas afectan a todas las pendientes del cierre, incluso fuera de la página o búsqueda. Reemplazan la selección provisional de esas filas; puedes cambiar cada decisión en la tabla. Las ya guardadas no se cambian automáticamente.</p>
+            </div>
+        }
     <ClosureImpactPanel Impact="current" ShowSummary="false">
         <Actions Context="row">
             @if (current.Active && row.CanDecide)
             {
-                <select aria-label="@($"Remuneración {row.Group} {row.Date:dd/MM/yyyy} {row.Start:HH:mm}")"
+                <select class="@(Choices.ContainsKey(row.SessionId) ? "pay-choice-changed" : "")" aria-label="@($"Remuneración {row.Group} {row.Date:dd/MM/yyyy} {row.Start:HH:mm}")"
                         disabled="@(busy || pendingAction is not null)" value="@PayValue(row.SessionId)" @onchange="e => ChangePay(row, e.Value?.ToString())">
                     <option value="">Sin cambios</option>
                     <option value="yes">Remunerar</option>
@@ -104,6 +98,28 @@
             }
         </Actions>
     </ClosureImpactPanel>
+        @if (current.Active && Choices.Count > 0)
+        {
+            <div class="closure-pay-footer">
+                <h3>Decisiones sin guardar</h3>
+                <div class="review-grid" role="status">
+                    <div><span>Clases seleccionadas</span><strong>@Choices.Count</strong></div>
+                    <div><span>Remunerar</span><strong>@Choices.Count(c => c.Value)</strong></div>
+                    <div><span>No remunerar</span><strong>@Choices.Count(c => !c.Value)</strong></div>
+                </div>
+                <label>Motivo de las decisiones<input maxlength="500" @bind="reason" @bind:event="oninput" disabled="@(busy || pendingAction is not null)" /></label>
+                @if (pendingAction == "pay")
+                {
+                    <div class="review-notice"><strong>Confirmar cambios en @Choices.Count clases</strong><p>Se guardará una decisión auditada por clase y se actualizarán las liquidaciones en borrador afectadas. No se aprobarán liquidaciones ni se registrará ningún pago.</p></div>
+                    <div class="form-actions"><button class="primary-action" disabled="@busy" @onclick="SavePay">Confirmar decisiones</button><button disabled="@busy" @onclick="ClearConfirmation">Volver</button></div>
+                }
+                else
+                {
+                    <div class="form-actions"><button class="primary-action" disabled="@(busy || string.IsNullOrWhiteSpace(reason) || pendingAction is not null)" @onclick='() => pendingAction = "pay"'>Revisar decisiones</button></div>
+                }
+            </div>
+        }
+    </section>
 }
 else if (!busy)
 {

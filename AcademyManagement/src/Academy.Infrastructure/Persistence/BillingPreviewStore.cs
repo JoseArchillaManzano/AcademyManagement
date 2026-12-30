@@ -14,7 +14,7 @@ public sealed record SavedMonthlyDraft(Guid StudentId, string Student, bool Requ
     public bool Outdated { get; init; }
     public bool Ready => !Outdated && !RequiresReview && Total.HasValue;
 }
-public sealed record IssuedChargeLine(DateOnly Date, string Description, int Minutes, decimal HourlyRate, decimal Amount, DateTimeOffset? SupplementalAt);
+public sealed record IssuedChargeLine(DateOnly Date, string Description, int Minutes, decimal HourlyRate, decimal Amount, DateTimeOffset? SupplementalAt, bool HasActiveCancellation);
 public sealed record IssuedMonthlyCharge(string Student, DateOnly IssuedOn, DateOnly DueOn, decimal Total,
     List<IssuedChargeLine> Lines, Guid Id, decimal AdjustedTotal, decimal AdditionalTotal, decimal Paid, decimal Compensated = 0m)
 {
@@ -130,7 +130,8 @@ public sealed partial class AcademyStore
             .OrderBy(x => x.Student.LastName).ThenBy(x => x.Student.FirstName).ThenBy(x => x.Id)
             .Select(x => new IssuedMonthlyCharge(x.Student.FirstName + " " + x.Student.LastName, x.IssueDate!.Value,
                 x.DueDate!.Value, x.Lines.Where(l => l.SupplementalAt == null).Sum(l => l.Amount), x.Lines.OrderBy(l => l.SessionDate).ThenBy(l => l.Description)
-                    .Select(l => new IssuedChargeLine(l.SessionDate, l.Description, l.BillableMinutes, l.HourlyRate, l.Amount, l.SupplementalAt))
+                    .Select(l => new IssuedChargeLine(l.SessionDate, l.Description, l.BillableMinutes, l.HourlyRate, l.Amount, l.SupplementalAt,
+                        x.CancellationCorrections.Any(c => c.LineId == l.Id && c.Cancellation.RestoredAt == null)))
                     .ToList(), x.Id, x.Lines.Sum(l => l.Amount) + x.Adjustments.Sum(a => a.Amount)
                         - x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.DebtAdjustment && c.Cancellation.RestoredAt == null).Sum(c => c.Amount)
                         + x.CancellationCorrections.Where(c => c.Kind == CancellationCorrectionKind.LinkedAdjustment && c.Cancellation.RestoredAt != null).Sum(c => c.Amount),

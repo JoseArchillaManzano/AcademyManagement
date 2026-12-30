@@ -510,6 +510,11 @@ public class TenantTests
         Assert.Equal(paymentDate, proof.Date);
         Assert.Equal(10.01m, proof.Amount);
         Assert.Equal("EUR", proof.Currency);
+        var allocation = Assert.Single(proof.Allocations);
+        Assert.Equal(currentDraft.Id, allocation.ChargeId);
+        Assert.Equal(monday.Year, allocation.Year);
+        Assert.Equal(monday.Month, allocation.Month);
+        Assert.Equal(10.01m, allocation.Amount);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             access.PaymentReceiptAsync(ownerB, b.Id, receipt.Id, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>

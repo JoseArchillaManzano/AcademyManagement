@@ -93,10 +93,13 @@ public sealed class SessionCancellationTests
         var charge = Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Issued);
         Assert.Equal(24m, charge.Total);
         Assert.Equal(12m, charge.Balance);
+        Assert.Equal(day, Assert.Single(charge.Lines, line => line.HasActiveCancellation).Date);
         var cancelled = Assert.Single((await store.SessionsAsync(scenario.Owner, scenario.Academy, day, default)).Sessions, x => x.Id == session.Id);
         Assert.True(await store.RestoreCancelledSessionAsync(scenario.Owner, scenario.Academy, session.Id, cancelled.CancelledAt!.Value, "Error", default));
         Assert.False(await store.RestoreCancelledSessionAsync(scenario.Owner, scenario.Academy, session.Id, cancelled.CancelledAt.Value, "Error", default));
         Assert.Equal(24m, (await store.ChargePaymentsAsync(scenario.Owner, scenario.Academy, draft.Id, default)).Balance);
+        Assert.All(Assert.Single((await store.PreviewBillingAsync(scenario.Owner, scenario.Academy, day, default)).Issued).Lines,
+            line => Assert.False(line.HasActiveCancellation));
     }
 
     [Fact]
