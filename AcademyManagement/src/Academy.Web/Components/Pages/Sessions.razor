@@ -8,23 +8,87 @@
 @using System.Security.Claims
 @inject AcademyStore Store
 
-<PageTitle>Sesiones del mes</PageTitle>
-<ViewHeading Title="Sesiones del mes" BackHref="@($"/academy/{AcademyId}/agenda?date={overview?.Month:yyyy-MM-dd}&list=true")" BackText="Volver a la agenda" />
+<PageTitle>Mantenimiento de clases</PageTitle>
+<ViewHeading Title="Mantenimiento de clases" BackHref="@($"/academy/{AcademyId}/agenda?date={overview?.Month:yyyy-MM-dd}&list=true")" BackText="Volver a la agenda" />
+<p>Usa esta sección para revisar incidencias o recuperar clases que falten. Para cambios habituales, utiliza la Agenda.</p>
 <p role="status">@message</p>
+@if (ReviewOnly && overview is { } selected)
+{
+    <fieldset disabled="@busy">
+        <legend>Consultar un periodo</legend>
+        <StatisticsMonthPicker Label="Mes de revisión" Value="@(date ?? selected.Month)" ValueChanged="ChangeReviewMonth" Max="@(selected.Today.AddYears(2))" Disabled="@busy" />
+        <button class="primary-action" @onclick="Refresh">Consultar mes</button>
+    </fieldset>
+    <div class="form-actions" role="group" aria-label="Contenido del mes">
+        <button type="button" aria-pressed="@(!showAll ? "true" : "false")" class="@(!showAll ? "primary-action" : "")" @onclick="() => showAll = false">Incidencias</button>
+        <button type="button" aria-pressed="@(showAll ? "true" : "false")" class="@(showAll ? "primary-action" : "")" @onclick="() => showAll = true">Todas las clases</button>
+    </div>
+}
+@if (overview is { } reviewed && agendaIssue is { } issue && (!ReviewOnly || !showAll))
+{
+    <section aria-label="Incidencia de planificación">
+        <h2>Incidencia de @reviewed.Month.ToString("MMMM yyyy", Spanish)</h2>
+        <p>@(issue.Month < new DateOnly(reviewed.Today.Year, reviewed.Today.Month, 1) && issue.Issue is null
+            ? "Periodo histórico pendiente de revisión. Comprueba si faltan clases y revisa sus obligaciones económicas antes de generar."
+            : AgendaUpdateText.Describe(issue.Issue))</p>
+        @if (diagnostic is { } diagnosis)
+        {
+            <AgendaDiagnosticPanel Diagnostic="diagnosis" AcademyId="AcademyId" />
+            @if (diagnosis.CanComplete)
+            {
+                <button class="primary-action" disabled="@(busy || date != reviewed.Month)" @onclick="CompleteDiagnostic">Resolver aviso</button>
+            }
+        }
+        @if (blockedPreview is { } blocked)
+        {
+            <AgendaChangePreviewPanel Preview="blocked" />
+            @if (blocked.CanConfirm) { <p>Vuelve a la agenda para confirmar la actualización de este mes.</p> }
+        }
+        <div class="form-actions">
+            @if (issue.Issue is "billing" or "historical-finance") { <a href="@($"/academy/{AcademyId}/billing/preview?month={issue.Month:yyyy-MM-dd}")">Revisar cuotas</a> }
+            @if (issue.Issue is "closed" or "historical-finance" or "review") { <a href="@($"/academy/{AcademyId}/closing?month={issue.Month:yyyy-MM}")">Consultar cierre mensual</a> }
+            @if (issue.Issue == "settlement") { <a href="@($"/academy/{AcademyId}/settlements?month={issue.Month:yyyy-MM}")">Revisar liquidaciones</a> }
+            @if (issue.Issue == "recovery" || issue.RosterReview) { <a href="@($"/academy/{AcademyId}/recoveries")">Revisar recuperaciones</a> }
+        </div>
+    </section>
+}
+@if (ReviewOnly && !showAll && overview is not null && agendaIssue is null) { <section><h2>@overview.Month.ToString("MMMM yyyy", Spanish)</h2><p role="status">No hay una incidencia de planificación pendiente para este periodo.</p></section> }
 @if (reviewRequired)
 {
     <label><input type="checkbox" @bind="ownerReview" /> Confirmo que he revisado las recuperaciones afectadas</label>
 }
 @if (overview is { } view)
 {
+    @if (!ReviewOnly || !showAll && diagnostic is { Historical: true, Closed: false } d && d.Rows.Any(r => r.Reason == "missing"))
+    {
     <fieldset disabled="@busy">
-        <legend>Consultar o generar sesiones</legend>
-        <label>Fecha del mes<input type="date" @bind="date" /></label>
-        <button class="primary-action" @onclick="Refresh">Mostrar mes</button>
-        <button class="primary-action" @onclick="Generate">Generar sesiones</button>
-        <button @onclick="Reconcile">Actualizar sesiones futuras</button>
-        <p>Generar añade las sesiones que falten. Actualizar incorpora cambios de horario, matrículas y cierres a las sesiones futuras del mes.</p>
+        <legend>@(ReviewOnly ? "Recuperar clases que faltan" : "Consultar un periodo")</legend>
+        @if (!ReviewOnly) { <label>Fecha del mes<input type="date" @bind="date" @bind:after="ClearMaintenance" /></label>
+        <button class="primary-action" @onclick="Refresh">Mostrar mes</button> }
+        @if (!ReviewOnly || diagnostic is { Historical: true, Closed: false } historical && historical.Rows.Any(r => r.Reason == "missing"))
+        {
+        <div class="maintenance-actions">
+            <h3>Operaciones de mantenimiento</h3>
+            <p>Generar añade clases que falten, también de meses pasados. Actualizar incorpora cambios a clases futuras. Revisa las cuotas y las incidencias antes de operar sobre periodos históricos.</p>
+            <div class="form-actions">
+                <button type="button" @onclick="@(() => BeginMaintenance("generate"))">Generar sesiones</button>
+                @if (!ReviewOnly) { <button type="button" @onclick="@(() => BeginMaintenance("reconcile"))">Actualizar sesiones futuras</button> }
+            </div>
+            @if (pendingOperation is not null)
+            {
+                <p><strong>@(date?.ToString("MMMM yyyy", Spanish))</strong></p>
+                <p>@(pendingOperation == "generate" ? "Se crearán las clases que falten del mes elegido, incluso las pasadas. No se cambiarán las existentes." : "Se incorporarán cambios de horarios, matrículas y cierres a las clases futuras. Las cuotas ya emitidas requieren revisión económica.")</p>
+                <div class="form-actions">
+                    <button type="button" class="primary-action" @onclick="ConfirmMaintenance">Confirmar @(pendingOperation == "generate" ? "generación" : "actualización")</button>
+                    <button type="button" class="quiet-action" @onclick="() => pendingOperation = null">Cancelar</button>
+                </div>
+            }
+        </div>
+        }
     </fieldset>
+    }
+    @if (!ReviewOnly || showAll)
+    {
     <h2>@view.Month.ToString("MMMM yyyy", Spanish)</h2>
     <RecordsTable TItem="SessionRow" Label="Sesiones del mes" Columns="@(new[] { "Fecha y hora", "Grupo", "Profesor y aula", "Sesión" })"
                   Items="view.Sessions" EmptyText="Todavía no hay sesiones guardadas para este mes." SearchText="@(s => $"{s.Group} {s.Teacher} {s.Room}")" SearchLabel="Buscar por grupo, profesor o aula"
@@ -39,16 +103,17 @@
                             }
                             else if (entry.Status == ClassSessionStatus.Cancelled)
                             {
-                                <div>Cancelada por cierre · No facturable · @(entry.TeacherPayable == null ? "Remuneración pendiente" : "Remuneración decidida")</div>
+                                <div>Cancelada · No facturable · @(entry.TeacherPayable == null ? "Remuneración pendiente" : "Remuneración decidida")</div>
                             }
                             else
                             {
                                 <div>@entry.Participants participantes previstos</div>
                             }
-                <a href="@($"/academy/{AcademyId}/sessions/{entry.Id}/attendance?month={view.Month:yyyy-MM-dd}")" data-enhance-nav="false">Ver asistencia</a>
+                <a href="@($"/academy/{AcademyId}/sessions/{entry.Id}/attendance?month={view.Month:yyyy-MM-dd}{(ReviewOnly ? "&review=true&all=true" : "")}")" data-enhance-nav="false">Ver asistencia</a>
             </td>
         </Row>
     </RecordsTable>
+    }
 }
 else if (message.Length == 0)
 {
@@ -58,22 +123,60 @@ else if (message.Length == 0)
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "review")] public bool ReviewOnly { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
     private SessionMonth? overview;
+    private AgendaUpdate? agendaIssue;
+    private AgendaDiagnostic? diagnostic;
+    private AgendaChangePreview? blockedPreview;
+    private bool showAll;
+    [SupplyParameterFromQuery(Name = "all")] public bool AllQuery { get; set; }
     private DateOnly? date;
     private bool busy, reviewRequired, ownerReview;
+    private string? pendingOperation;
+    private void ClearMaintenance() => pendingOperation = null;
+    private void BeginMaintenance(string operation)
+    {
+        if (ReviewOnly && (diagnostic is not { Historical: true, Closed: false } current ||
+            date is not DateOnly selected || selected.Year != current.Month.Year || selected.Month != current.Month.Month ||
+            operation != "generate" || !current.Rows.Any(r => r.Reason == "missing")))
+        {
+            message = "Consulta primero el diagnóstico del mes elegido.";
+            return;
+        }
+        pendingOperation = operation;
+    }
+    private Task ConfirmMaintenance()
+    {
+        var operation = pendingOperation;
+        pendingOperation = null;
+        return operation == "generate" ? Generate() : operation == "reconcile" ? Reconcile() : Task.CompletedTask;
+    }
     private string actor = "", message = "";
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
+        showAll = AllQuery;
+        agendaIssue = null;
+        pendingOperation = null;
         date = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var month) ? month : null;
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Run(Load);
     }
 
-    private Task Refresh() => Run(Load);
+    private void ChangeReviewMonth(DateOnly month) { date = month; pendingOperation = null; }
+
+    private Task Refresh() { pendingOperation = null; return Run(Load); }
+
+    private Task CompleteDiagnostic() => Run(async () =>
+    {
+        if (diagnostic is not { CanComplete: true } current) return;
+        var completed = await Store.CompleteHistoricAgendaReviewAsync(actor, AcademyId, current.Month, default);
+        await Load();
+        message = completed ? "Revisión completada sin modificar clases ni importes." : "El periodo sigue teniendo incidencias. Revisa el diagnóstico actualizado.";
+    });
 
     private Task Generate() => Run(async () =>
     {
@@ -108,7 +211,16 @@ else if (message.Length == 0)
     private async Task Load()
     {
         overview = await Store.SessionsAsync(actor, AcademyId, date, default);
-        date ??= overview.Month;
+        date = overview.Month;
+        agendaIssue = (await Store.AgendaUpdatesAsync(actor, AcademyId, default)).FirstOrDefault(x => x.Month == overview.Month);
+        diagnostic = null;
+        blockedPreview = null;
+        if (agendaIssue is not null && ReviewOnly)
+        {
+            diagnostic = await Store.DiagnoseAgendaAsync(actor, AcademyId, overview.Month, default);
+            if (!diagnostic.Historical)
+                blockedPreview = await Store.PreviewPendingAgendaUpdateAsync(actor, AcademyId, overview.Month, default);
+        }
     }
 
     private async Task Run(Func<Task> action)
@@ -120,6 +232,7 @@ else if (message.Length == 0)
         catch (RecoveryReviewRequiredException ex) { reviewRequired = true; ownerReview = false; message = ex.Message; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException ex) { message = ex.Message; }
         catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
         catch (RecoveryBookingException ex) { message = ex.Message; }
         catch (SessionLocalTimeException ex)

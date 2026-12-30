@@ -84,12 +84,15 @@ public sealed partial class AcademyStore
         }, token);
 
     public Task<Guid> AddCalendarClosureAsync(string actor, Guid academy, DateOnly from, DateOnly through,
-        CalendarExceptionType type, string reason, CancellationToken token, bool ownerReview = false) =>
+        CalendarExceptionType type, string reason, CancellationToken token, bool ownerReview = false, string? impactVersion = null) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, true, async db =>
         {
             reason = reason.Trim();
             if (through < from || through == DateOnly.MaxValue || !Enum.IsDefined(type) || reason.Length is < 1 or > 200)
                 throw new ArgumentException("Invalid calendar closure.");
+            if (impactVersion is not null &&
+                (await CalculateClosureImpactAsync(db, from, through, null, token)).Version != impactVersion)
+                throw new ClosureImpactChangedException();
             var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Scheduled && s.OriginDate >= from && s.OriginDate <= through, token))

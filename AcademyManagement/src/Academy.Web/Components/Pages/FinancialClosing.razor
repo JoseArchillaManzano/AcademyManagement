@@ -63,8 +63,9 @@
                     <p>@(reopening
                         ? "El periodo volverá a admitir cambios autorizados. Se conserva el historial y un nuevo cierre exigirá otra confirmación."
                         : "Se conservará una fotografía de devengo, caja y saldos. Los cambios de devengo del mes quedarán bloqueados hasta reabrirlo.")</p>
-                    <MudTextField @ref="reasonField" T="string" Label="Motivo obligatorio" @bind-Value="reason" MaxLength="500" Lines="2"
-                                  Required="true" Error="@reasonError" ErrorText="Indica un motivo de entre 1 y 500 caracteres." Disabled="@busy" />
+                    <MudTextField @ref="reasonField" T="string" Label="@(reopening ? "Motivo obligatorio" : "Observaciones (opcional)")" @bind-Value="reason" MaxLength="500" Lines="2"
+                                  Required="@reopening" RequiredError="Indica el motivo de la reapertura." Error="@reasonError"
+                                  ErrorText="@(reopening ? "Indica el motivo de la reapertura." : "Máximo 500 caracteres.")" Disabled="@busy" />
                     <div class="form-actions">
                         <button class="@(reopening ? "danger-confirm" : "primary-action")" disabled="@busy" @onclick="Confirm">
                             @(reopening ? "Confirmar reapertura" : "Confirmar cierre")
@@ -260,7 +261,7 @@
     {
         if (reviewRequired || view is not { } current || reopen is not bool reopening) return;
         var justification = reason?.Trim() ?? "";
-        reasonError = justification.Length is < 1 or > 500;
+        reasonError = justification.Length > 500 || (reopening && justification.Length == 0);
         if (reasonError) { focusReason = true; return; }
         if (reopening)
             await Store.ReopenFinancialPeriodAsync(actor, AcademyId, current.Month, current.Version, operation, justification, default);

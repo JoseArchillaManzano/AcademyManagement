@@ -68,7 +68,7 @@
         <RecordsTable @key="month.Month" TItem="TeacherSettlementSummary" Label="Liquidaciones del mes" Columns="@Columns"
             Items="@(month.Rows.Where(x => filter == "" || State(x, ended) == filter).OrderByDescending(NeedsReview).ToList())"
             SearchText="@(x => x.Teacher)" SearchLabel="Buscar profesor" IgnoreSearchDiacritics="true" AllowClearSearch="true"
-            ResetPageToken="@filter" EmptyText="No hay profesores que coincidan con los filtros.">
+            ResetPageToken="@filter" ShowPaginationOptions="true" EmptyText="No hay profesores que coincidan con los filtros.">
             <FilterContent>
                 <label>Estado de la liquidación
                     <select @bind="filter">
@@ -188,6 +188,7 @@ else if (!busy)
         catch (UnauthorizedAccessException) { view = null; error = "Liquidaciones no disponibles."; }
         catch (FinancialPeriodClosedException ex) { error = ex.Message; }
         catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { error = "Hay clases con cuotas emitidas afectadas por un cierre. Revisa su impacto desde Festivos y cierres antes de continuar."; }
         catch (RecoveryBookingException ex) { error = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
         catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }

@@ -39,7 +39,10 @@
                         <label>Nombre y apellidos<input maxlength="160" autocomplete="name" required @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
                         <FieldError Errors="fieldErrors" Field="@nameof(name)" />
                     </div>
-                    <label>Teléfono<input type="tel" maxlength="40" autocomplete="tel" @bind="phone" /></label>
+                    <div class="validated-field">
+                        <label>Teléfono<input type="tel" maxlength="40" autocomplete="tel" @attributes="fieldErrors.Attributes(nameof(phone))" @bind="phone" @bind:after="() => fieldErrors.Clear(nameof(phone))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(phone)" />
+                    </div>
                     <div class="validated-field">
                         <label>Correo de contacto<input type="email" maxlength="256" autocomplete="email" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
                         <FieldError Errors="fieldErrors" Field="@nameof(email)" />
@@ -112,7 +115,10 @@
                             <label>Nombre del profesor<input maxlength="160" autocomplete="name" @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
                             <FieldError Errors="fieldErrors" Field="@nameof(name)" />
                         </div>
-                        <label>Teléfono de contacto<input type="tel" maxlength="40" autocomplete="tel" @bind="phone" /></label>
+                        <div class="validated-field">
+                            <label>Teléfono de contacto<input type="tel" maxlength="40" autocomplete="tel" @attributes="fieldErrors.Attributes(nameof(phone))" @bind="phone" @bind:after="() => fieldErrors.Clear(nameof(phone))" /></label>
+                            <FieldError Errors="fieldErrors" Field="@nameof(phone)" />
+                        </div>
                         <div class="validated-field">
                             <label>Correo de contacto<input type="email" maxlength="256" autocomplete="email" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
                             <FieldError Errors="fieldErrors" Field="@nameof(email)" />
@@ -256,6 +262,8 @@
         if (string.IsNullOrWhiteSpace(name)) fieldErrors.Add(nameof(name), "Introduce el nombre del profesor.");
         if (!string.IsNullOrWhiteSpace(email) && !new EmailAddressAttribute().IsValid(email.Trim()))
             fieldErrors.Add(nameof(email), "Introduce un correo de contacto válido.");
+        if (!Academy.Domain.ContactPhone.IsValid(phone))
+            fieldErrors.Add(nameof(phone), "Introduce un teléfono válido (puede incluir prefijo internacional).");
         if (fieldErrors.Any && !IsNew) return;
         if (teacher is { } current)
         {

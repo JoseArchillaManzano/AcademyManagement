@@ -140,3 +140,10 @@ Portal familias, avisos WhatsApp/email, pagos online/banca, bonos, descuentos co
 ### Revisión final de Agenda
 
 La revisión de Agenda incorpora el parche de dependencias de ASP.NET Core 10.0.16 y las correcciones de matrículas de última hora y seguimiento histórico. Se incorporan los ajustes vinculados, la aplicación de compensaciones a mensualidades posteriores, la revisión de ajustes anteriores y la restauración auditada. Las compensaciones sin cuota elegible siguen pendientes. Se incorpora el registro auditado en Caja de devoluciones externas íntegras y su anulación administrativa. [ADR 017](adr/017-cancellation-compensations.md)
+
+
+**Entrega 10.2 — resolución de avisos y asistencia.** Preparada sobre 10.1 (86 pruebas verificadas). Pendiente de compilación, pruebas específicas, regresión y aceptación visual. [Guía de aceptación](21-agenda-resolucion-aceptacion.md).
+
+**Entrega 12 — usabilidad general.** Preparada sobre la base integrada de la entrega 11: recuperaciones, historial de nivel, contactos, configuración y textos de operaciones económicas. Sin migraciones ni cambios en reglas de negocio. Pendiente de verificación técnica y aceptación del propietario (también pendiente la aceptación visual de la 11). [Guía de aceptación](23-usabilidad-aceptacion.md).
+
+**Entrega 12.1 — correcciones de aceptación, bloque 1.** Preparada sobre `AcademyManagement-Source(10).zip`: estabilidad de periodo, selección explícita de remuneración, validación de teléfonos y navegación contextual entre impacto de cierre, cuotas y justificantes. Sin migraciones ni modificación de reglas económicas. Compilación y pruebas pendientes en el equipo de integración; [aceptación](24-correcciones-aceptacion.md). Los rediseños de detalle, configuración y recuperaciones, y cualquier corrección histórica, quedan para los siguientes bloques.

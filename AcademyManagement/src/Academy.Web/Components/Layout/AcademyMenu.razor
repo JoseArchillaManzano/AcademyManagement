@@ -16,6 +16,7 @@
             <MudNavLink Href="@($"{Root}/catalog")" Icon="@Icons.Material.Filled.MenuBook">Catálogos</MudNavLink>
             <MudNavLink Href="@($"{Root}/groups")" Icon="@Icons.Material.Filled.Groups">Grupos y aulas</MudNavLink>
             <MudNavLink Href="@($"{Root}/enrollments")" Icon="@Icons.Material.Filled.Assignment">Matrículas</MudNavLink>
+            <MudNavLink Href="@($"{Root}/recoveries")" Icon="@Icons.Material.Filled.EventRepeat">Recuperaciones</MudNavLink>
             <p>Económica</p>
             <MudNavLink Href="@($"{Root}/billing/preview")" Icon="@Icons.Material.Filled.Receipt">Cuotas y cobros</MudNavLink>
             <MudNavLink Href="@($"{Root}/billing/annual")" Icon="@Icons.Material.Filled.CalendarMonth">Control anual</MudNavLink>
@@ -28,7 +29,7 @@
             <MudNavLink Href="@($"{Root}#settings")" Icon="@Icons.Material.Filled.Settings">Configuración</MudNavLink>
             <MudNavLink Href="@($"{Root}#users")" Icon="@Icons.Material.Filled.ManageAccounts">Usuarios</MudNavLink>
         }
-        @if (CanManage || CanTeach)
+        @if (!CanManage && CanTeach)
         {
             <MudNavLink Href="@($"{Root}/recoveries")" Icon="@Icons.Material.Filled.EventRepeat">Recuperaciones</MudNavLink>
         }

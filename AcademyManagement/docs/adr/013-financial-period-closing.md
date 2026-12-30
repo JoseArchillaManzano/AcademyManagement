@@ -4,7 +4,7 @@ Estado: aprobado para el bloque 5.5.
 
 ## Periodo y autorización
 
-El propietario puede cerrar un mes que ya haya terminado en la zona horaria de la academia. El propietario puede reabrirlo indicando el motivo. Ambas acciones requieren confirmación explícita, se auditan con actor, instante y motivo, y son idempotentes por academia y clave de operación. Tras reabrir y corregir, el siguiente cierre requiere una confirmación nueva.
+El propietario puede cerrar un mes que ya haya terminado en la zona horaria de la academia. El propietario puede reabrirlo indicando el motivo. Ambas acciones requieren confirmación explícita, se auditan con actor, instante y motivo, y son idempotentes por academia y clave de operación. Tras reabrir y corregir, el siguiente cierre requiere una confirmación nueva. En un cierre ordinario o posterior las observaciones son opcionales; si no se indican, se registra el texto de auditoría «Cierre mensual (sin observaciones)» antes de comprobar la idempotencia. La reapertura mantiene motivo obligatorio. No cambia el esquema ni la inmutabilidad de las fotografías.
 
 ## Validación antes de cerrar
 

@@ -3,6 +3,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using Academy.Domain.Academic
 @using Academy.Domain.Billing
+@using Academy.Domain.Teachers
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
@@ -13,7 +14,7 @@
 
 <PageTitle>Detalle de liquidación</PageTitle>
 <ViewHeading Title="@(view is null ? "Detalle de liquidación" : $"Liquidación · {view.Summary.Teacher}")"
-             BackHref="@BackLink" BackText="Volver a liquidaciones" />
+             BackHref="@BackLink" BackText="@(view?.IsOwner == false ? "Volver a Mis liquidaciones" : "Volver a pagos a profesores")" />
 @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
 @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando liquidación" /> }
@@ -40,10 +41,10 @@
         {
             @if (draft)
             {
-                <MudButton Disabled="@busy" OnClick="RefreshDraft">Actualizar cálculo del mes</MudButton>
-                <MudButton Disabled="@(busy || summary.Total is null)" OnClick="() => Begin(ActionKind.Adjust)">Añadir ajuste</MudButton>
-                <MudButton Disabled="@(busy || !monthEnded || summary.Total is null or < 0)" Color="Color.Primary" Variant="Variant.Filled"
-                           OnClick="() => Begin(ActionKind.Approve)">Aprobar liquidación</MudButton>
+                <button type="button" disabled="@busy" @onclick="RefreshDraft">Actualizar cálculo del mes</button>
+                <button type="button" disabled="@(busy || summary.Total is null)" @onclick="() => Begin(ActionKind.Adjust)">Añadir ajuste económico</button>
+                <button type="button" class="primary-action" disabled="@(busy || !monthEnded || summary.Total is null or < 0)"
+                           @onclick="() => Begin(ActionKind.Approve)">Aprobar liquidación</button>
                 @if (!monthEnded)
                 {
                     <p>La aprobación estará disponible cuando termine el mes.</p>
@@ -53,10 +54,10 @@
             {
                 @if (summary.Total > 0)
                 {
-                    <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled"
-                               OnClick="() => Begin(ActionKind.Pay)">Registrar pago completo</MudButton>
+                    <button type="button" class="primary-action" disabled="@busy"
+                               @onclick="() => Begin(ActionKind.Pay)">Registrar pago completo</button>
                 }
-                <MudButton Disabled="@busy" OnClick="() => Begin(ActionKind.Revoke)">Revocar aprobación</MudButton>
+                <button type="button" class="danger-action" disabled="@busy" @onclick="() => Begin(ActionKind.Revoke)">Revocar aprobación</button>
             }
         }
     </div>
@@ -67,21 +68,39 @@
             <p>@summary.Teacher · @detail.Month.ToString("MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("es-ES"))</p>
             @if (action == ActionKind.Approve)
             {
-                <p>Vas a aprobar @TeacherSettlementText.Money(summary.Total, summary.Currency). El pago se registra por separado.</p>
+                <p>Vas a confirmar las horas remunerables, las tarifas y los ajustes de este mes por @TeacherSettlementText.Money(summary.Total, summary.Currency). El pago se registra por separado.</p>
             }
             @if (action == ActionKind.Decide)
             {
                 <p>@selectedLine?.Group · @selectedLine?.Date.ToString("dd/MM/yyyy")</p>
+                @if (selectedLine is { } selected)
+                {
+                    <p>Clase cancelada · @(detail.CancellationReasons.GetValueOrDefault(selected.SessionId) ?? "Motivo no disponible en el registro")</p>
+                    <p>Si la remuneración está pendiente, debes decidir si se abona al profesor. Esta decisión no registra ningún pago.</p>
+                }
                 <label>Remuneración
-                    <select @bind="payable">
-                        <option value="true">Remunerable</option>
-                        <option value="false">No remunerable</option>
+                    <select @bind="payChoice">
+                        <option value="">Selecciona una decisión</option>
+                        <option value="yes">Remunerar</option>
+                        <option value="no">No remunerar</option>
                     </select>
                 </label>
             }
             @if (action == ActionKind.Adjust)
             {
-                <label>Importe del ajuste<input type="number" step="0.01" @bind="adjustment" /></label>
+                <p>Modifica excepcionalmente el importe de esta liquidación sin cambiar las horas ni las tarifas. No registra ningún pago. Usa un importe positivo para aumentar la remuneración o negativo para reducirla.</p>
+                <div class="settlement-adjustment">
+                    <div class="settlement-adjustment-values">
+                        <span>Importe actual <strong>@TeacherSettlementText.Money(summary.Total, summary.Currency)</strong></span>
+                        <label>Importe del ajuste (@TeacherSettlementText.Unit(summary.Currency))
+                            <input type="number" step="0.01" @bind="adjustment" @bind:event="oninput" aria-describedby="adjustment-help" />
+                        </label>
+                        <span>Importe resultante <strong aria-live="polite">@(adjustment is null ? TeacherSettlementText.Money(summary.Total, summary.Currency) : AdjustedTotal(summary.Total) is decimal result ? TeacherSettlementText.Money(result, summary.Currency) : "No válido")</strong></span>
+                    </div>
+                    <p id="adjustment-help">@(adjustment.HasValue && AdjustedTotal(summary.Total) is null
+                        ? "Introduce un importe distinto de cero, con hasta dos decimales, que deje un total válido no negativo."
+                        : "Indica el motivo de la corrección antes de confirmar.")</p>
+                </div>
             }
             @if (action == ActionKind.Pay)
             {
@@ -100,15 +119,18 @@
             {
                 <label>Motivo (obligatorio)<textarea maxlength="500" @bind="reason" @bind:event="oninput"></textarea></label>
             }
-            <button type="button" class="primary-action" disabled="@(NeedsReason(action) && string.IsNullOrWhiteSpace(reason))"
-                    @onclick="Confirm">Confirmar</button>
-            <button type="button" @onclick="Clear">Cancelar</button>
+            <div class="form-actions">
+                <button type="button" class="@(action is ActionKind.VoidPayment or ActionKind.Revoke ? "danger-confirm" : "primary-action")"
+                        disabled="@((NeedsReason(action) && string.IsNullOrWhiteSpace(reason)) || (action == ActionKind.Adjust && AdjustedTotal(summary.Total) is null) || (action == ActionKind.Decide && payChoice is not ("yes" or "no")))"
+                        @onclick="Confirm">Confirmar</button>
+                <button type="button" class="quiet-action" @onclick="Clear">Cancelar</button>
+            </div>
         </fieldset>
     }
 
     <h2>Clases del mes</h2>
     <RecordsTable TItem="TeacherSettlementLineView" Label="Desglose por sesión" Columns="@Columns" Items="detail.Lines"
-                  EmptyText="No hay sesiones en el borrador.">
+                  ShowPaginationOptions="true" EmptyText="No hay sesiones en la liquidación.">
         <Row Context="line">
             <td>@line.Date.ToString("dd/MM/yyyy") · @line.Group</td>
             <td>@TeacherSettlementText.Duration(line.Minutes)</td>
@@ -116,6 +138,16 @@
             <td>@TeacherSettlementText.Money(line.Amount, summary.Currency)</td>
             <td>
                 @TeacherSettlementText.LineStatus(line)
+                @if (line.Issue == TeacherSettlementIssue.PendingDecision && line.SessionStatus == ClassSessionStatus.Cancelled)
+                {
+                    <div class="finance-warning">Clase cancelada</div>
+                    @if (detail.IsOwner)
+                    {
+                        <div>@(detail.CancellationReasons.GetValueOrDefault(line.SessionId) ?? "Motivo no disponible")</div>
+                    }
+                }
+            </td>
+            <td>
                 @if (detail.IsOwner && draft && line.SessionStatus == ClassSessionStatus.Cancelled)
                 {
                     <button disabled="@busy" @onclick="() => Begin(ActionKind.Decide, line: line)">Decidir remuneración</button>
@@ -146,7 +178,7 @@
                         @if (detail.IsOwner && payment.Reversal is { } reversal) { <p>@reversal.Reason</p> }
                         @if (detail.IsOwner && payment.Status == PaymentStatus.Posted)
                         {
-                            <button disabled="@busy" @onclick="() => Begin(ActionKind.VoidPayment, paymentId: payment.Id)">Anular pago erróneo</button>
+                            <button class="danger-action" disabled="@busy" @onclick="() => Begin(ActionKind.VoidPayment, paymentId: payment.Id)">Anular pago erróneo</button>
                         }
                     </li>
                 }
@@ -187,7 +219,7 @@
 }
 
 @code {
-    private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado"];
+    private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado", "Acciones"];
     private enum ActionKind { Decide, Adjust, Approve, Pay, VoidPayment, Revoke }
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "pay")] public string? PayQuery { get; set; }
@@ -202,7 +234,8 @@
     private PaymentMethod paymentMethod;
     private DateOnly? paymentDate;
     private decimal? adjustment;
-    private bool payable, busy;
+    private bool busy;
+    private string payChoice = "";
     private string actor = "", reason = "";
     private string? error, message;
     private string BackLink => $"/academy/{AcademyId}/settlements" +
@@ -236,7 +269,7 @@
         selectedLine = line;
         selectedPayment = paymentId;
         operation = Guid.NewGuid();
-        payable = line?.Payable ?? true;
+        payChoice = line?.Payable switch { true => "yes", false => "no", _ => "" };
         paymentDate = view?.Today;
         paymentMethod = PaymentMethod.BankTransfer;
         adjustment = null;
@@ -264,11 +297,12 @@
         switch (action)
         {
             case ActionKind.Decide when selectedLine is { } line:
-                await Store.DecideTeacherSessionPayAsync(actor, AcademyId, line.SessionId, line.Payable, payable, reason, default);
+                if (payChoice is not ("yes" or "no")) { error = "Selecciona una decisión de remuneración."; return; }
+                await Store.DecideTeacherSessionPayAsync(actor, AcademyId, line.SessionId, line.Payable, payChoice == "yes", reason, default);
                 await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, detail.Month, default);
                 break;
             case ActionKind.Adjust:
-                if (adjustment is not decimal amount) { error = "Introduce el importe del ajuste."; return; }
+                if (adjustment is not decimal amount || AdjustedTotal(detail.Summary.Total) is null) { error = "Introduce un ajuste válido."; return; }
                 await Store.AdjustTeacherSettlementAsync(actor, AcademyId, SettlementId, detail.Version, operation, amount, reason, default);
                 break;
             case ActionKind.Approve:
@@ -300,6 +334,7 @@
         catch (UnauthorizedAccessException) { view = null; error = "Liquidación no disponible."; }
         catch (FinancialPeriodClosedException ex) { error = ex.Message; }
         catch (TeacherSettlementException ex) { error = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { error = "Hay clases con cuotas emitidas afectadas por un cierre. Revisa su impacto desde Festivos y cierres antes de continuar."; }
         catch (RecoveryBookingException ex) { error = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { error = ex.Message; }
         catch (SessionLocalTimeException) { error = "Hay una sesión con una hora local que requiere revisión."; }
@@ -308,13 +343,22 @@
         finally { busy = false; }
     }
 
+    private decimal? AdjustedTotal(decimal? total)
+    {
+        const decimal limit = 999999999999.99m;
+        if (total is not decimal basis || adjustment is not decimal amount ||
+            amount == 0 || amount < -limit || amount > limit || decimal.Round(amount, 2) != amount) return null;
+        var result = basis + amount;
+        return result >= 0 && result <= limit ? result : null;
+    }
+
     private static bool NeedsReason(ActionKind kind) =>
         kind is ActionKind.Decide or ActionKind.Adjust or ActionKind.VoidPayment or ActionKind.Revoke;
 
     private static string ActionLabel(ActionKind kind) => kind switch
     {
         ActionKind.Decide => "Decidir remuneración",
-        ActionKind.Adjust => "Añadir ajuste",
+        ActionKind.Adjust => "Añadir ajuste económico",
         ActionKind.Approve => "Aprobar liquidación",
         ActionKind.Pay => "Registrar pago completo",
         ActionKind.VoidPayment => "Anular el registro de pago",

@@ -49,29 +49,48 @@ public sealed partial class AcademyStore
         foreach (var request in work)
         {
             token.ThrowIfCancellationRequested();
-            try
+            await ProcessAgendaUpdateAsync(actor, academy, request, token);
+        }
+    }
+
+    // Only the selected, pending period; use the same guarded reconciliation as the background job.
+    public async Task<SessionGeneration?> ApplyPendingAgendaUpdateAsync(string actor, Guid academy, DateOnly date, CancellationToken token)
+    {
+        var month = MonthRange(date).From;
+        var request = await WithTenantAccessAsync(actor, academy, ManageSchedules, false, db =>
+            db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x => x.Month == month &&
+                (x.Issue == null || x.Issue == "transient" || x.Issue == "missing") &&
+                x.RosterSessionIds.Length == 0, token), token);
+        return request is null ? null : await ProcessAgendaUpdateAsync(actor, academy, request, token, singlePeriod: true);
+    }
+
+    private async Task<SessionGeneration?> ProcessAgendaUpdateAsync(string actor, Guid academy, AgendaReconciliation request,
+        CancellationToken token, bool singlePeriod = false)
+    {
+        try
+        {
+            return await WithTenantAccessAsync<SessionGeneration?>(actor, academy, ManageSchedules, true, async db =>
             {
-                await WithTenantAccessAsync(actor, academy, ManageSchedules, true, async db =>
-                {
-                    var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x =>
-                        x.Month == request.Month && x.Revision == request.Revision, token);
-                    if (item is null) return false;
-                    var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
-                    if (item.Month < MonthRange(today).From) throw new AgendaManualReviewException();
-                    await RequireAutomaticAgendaPeriodAsync(db, item.Month, token);
-                    await SynchronizeSessionsCoreAsync(db, academy, item.Month, true, actor, token, automatic: true);
-                    await FinishAgendaPeriodAsync(db, item, today, historical: false, token);
-                    return true;
-                }, token);
-            }
-            catch (Exception ex) when (AgendaIssue(ex) is not null)
-            {
-                var issue = AgendaIssue(ex)!;
-                await WithTenantAccessAsync(actor, academy, ManageSchedules, true, db =>
-                    db.Set<AgendaReconciliation>().Where(x => x.Month == request.Month && x.Revision == request.Revision)
-                        .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Issue, issue), token), token);
-                if (issue == "transient") throw;
-            }
+                var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x =>
+                    x.Month == request.Month && x.Revision == request.Revision, token);
+                if (item is null || singlePeriod && (item.RosterSessionIds.Length > 0 ||
+                    item.Issue is not (null or "transient" or "missing"))) return null;
+                var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+                if (item.Month < MonthRange(today).From) throw new AgendaManualReviewException();
+                await RequireAutomaticAgendaPeriodAsync(db, item.Month, token);
+                var result = await SynchronizeSessionsCoreAsync(db, academy, item.Month, true, actor, token, automatic: true);
+                await FinishAgendaPeriodAsync(db, item, today, historical: false, token);
+                return result;
+            }, token);
+        }
+        catch (Exception ex) when (AgendaIssue(ex) is not null)
+        {
+            var issue = AgendaIssue(ex)!;
+            await WithTenantAccessAsync(actor, academy, ManageSchedules, true, db =>
+                db.Set<AgendaReconciliation>().Where(x => x.Month == request.Month && x.Revision == request.Revision)
+                    .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.Issue, issue), token), token);
+            if (issue == "transient") throw;
+            return null;
         }
     }
 
@@ -123,14 +142,67 @@ public sealed partial class AcademyStore
             var (month, end) = MonthRange(date);
             var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
             if (end > today) return false;
-            await RequireOpenFinancialPeriodAsync(db, month, token);
-            var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x =>
-                x.Month == month && x.Issue == "historical-finance", token);
+            var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x => x.Month == month, token);
             if (item is null) return true;
-            if ((await ReviewFinancialIssuesAsync(db, month, end, today, token)).BlocksClosing) return false;
-            await FinishAgendaPeriodAsync(db, item, today, historical: true, token);
-            return true;
+            var closed = await db.Set<FinancialPeriod>().AnyAsync(p => p.Month == month && p.IsClosed, token);
+            if (!CanReviewHistoricalIssue(item, closed)) return false;
+            if (item.RosterSessionIds.Length > 0 &&
+                (await UnreconciledRostersAsync(db, item.RosterSessionIds, token)).Length > 0) return false;
+            if (await CountMissingPeriodSessionsAsync(db, month, end, token) > 0 ||
+                (await ReviewFinancialIssuesAsync(db, month, end, today, token)).BlocksClosing) return false;
+            // Do not touch the period or its immutable closing history; only acknowledge the checked revision.
+            return await db.Set<AgendaReconciliation>().Where(x => x.Month == month && x.Revision == item.Revision)
+                .ExecuteDeleteAsync(token) == 1;
         }, token);
+
+    private static bool CanReviewHistoricalIssue(AgendaReconciliation item, bool closed) =>
+        item.Issue is (null or "review" or "missing" or "historical-finance" or "roster") ||
+        closed && item.Issue == "closed";
+
+    // A reverted planning change can leave a dirty flag without any actual work.
+    // Revalidate in a serializable transaction; never save the simulated plan.
+    public async Task<int> ResolveUnchangedAgendaUpdatesAsync(string actor, Guid academy, CancellationToken token,
+        DateOnly? from = null, DateOnly? until = null)
+    {
+        var first = from is DateOnly day ? MonthRange(day).From : (DateOnly?)null;
+        var candidates = await WithTenantAccessAsync(actor, academy, ManageSchedules, false, db =>
+        {
+            IQueryable<AgendaReconciliation> query = db.Set<AgendaReconciliation>();
+            if (first is DateOnly start) query = query.Where(x => x.Month >= start);
+            if (until is DateOnly end) query = query.Where(x => x.Month < end);
+            return query.OrderBy(x => x.Month).ToListAsync(token);
+        }, token);
+        var cleared = 0;
+        foreach (var request in candidates)
+        {
+            if (!IsPreviewEligible(request)) continue;
+            try
+            {
+                if (await WithTenantAccessAsync(actor, academy, ManageSchedules, true, async db =>
+                {
+                    var item = await db.Set<AgendaReconciliation>().SingleOrDefaultAsync(x =>
+                        x.Month == request.Month && x.Revision == request.Revision, token);
+                    var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
+                    if (item is null || !IsPreviewEligible(item) || item.Month < MonthRange(today).From ||
+                        await db.Set<FinancialPeriod>().AnyAsync(p => p.Month == item.Month && p.IsClosed, token) ||
+                        await db.Set<FinancialPeriodEvent>().AnyAsync(p => p.Month == item.Month && !p.Closed, token))
+                        return false;
+                    await SynchronizeSessionsCoreAsync(db, academy, item.Month, true, actor, token,
+                        automatic: true, deferSave: true);
+                    if (db.ChangeTracker.HasChanges() ||
+                        await CountMissingPeriodSessionsAsync(db, item.Month, item.Month.AddMonths(1), token) > 0)
+                        return false;
+                    return await db.Set<AgendaReconciliation>().Where(x => x.Month == item.Month && x.Revision == item.Revision)
+                        .ExecuteDeleteAsync(token) == 1;
+                }, token)) cleared++;
+            }
+            catch (Exception ex) when (AgendaIssue(ex) is { } issue && issue != "transient")
+            {
+                // Leave genuinely blocked periods for manual review.
+            }
+        }
+        return cleared;
+    }
 
     private static string? AgendaIssue(Exception ex) => ex switch
     {

@@ -21,3 +21,7 @@ Usar MudBlazor directamente cuando resuelva la interacción. Extraer un componen
 - Usar convenciones españolas para lectura. Mostrar fecha `dd/MM/yyyy`, hora de 24 horas y mes con nombre donde ubique al usuario.
 - Usar la fecha y zona horaria de la academia cuando representen una jornada o periodo local. Mostrar la zona si se publica un instante de auditoría en UTC. Respetar en pantalla la semántica de fechas de fin exclusivas.
 - Alinear importes y cantidades a la derecha y usar cifras tabulares. Indicar la moneda del dato en la columna, el resumen o junto al importe si hay varias. Mantener la precisión de tarifas existente y los decimales acordados para totales. Diferenciar cero, dato ausente e importe pendiente.
+
+### Selección de periodos económicos (entrega 09)
+
+Reutilizar `StatisticsMonthPicker` para mes/año, con acción explícita de consulta y accesibilidad mediante etiquetas independientes. Conservar fechas completas en Caja y movimientos que dependen del día efectivo. Usar `RecordsTable` con opciones de 10, 20 y 50 filas en cuotas y liquidaciones, manteniendo los filtros y el recuento.

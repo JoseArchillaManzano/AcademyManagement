@@ -1,13 +1,13 @@
-<form class="finance-period" action="@Path" method="get" @key="Month.DayNumber">
+@inject NavigationManager Navigation
+<div class="finance-period" role="group" aria-label="Periodo">
     <button type="button" disabled="@(Busy || Month.DayNumber == 0)" aria-label="Mes anterior"
-            @onclick="() => Selected.InvokeAsync(Month.AddMonths(-1))">‹</button>
-    <input aria-label="@Label" name="month" type="month" placeholder="AAAA-MM" pattern="[0-9]{4}-[0-9]{2}"
-           required value="@Month.ToString("yyyy-MM")" disabled="@Busy" />
+            @onclick="() => Select(Month.AddMonths(-1))">‹</button>
+    <StatisticsMonthPicker Label="@Label" Max="@Maximum" Disabled="Busy" @bind-Value="selection" />
     <button type="button" disabled="@(Busy || Month.Year == 9999 && Month.Month >= 11)" aria-label="Mes siguiente"
-            @onclick="() => Selected.InvokeAsync(Month.AddMonths(1))">›</button>
-    <button type="submit" disabled="@Busy">Consultar mes</button>
-    <button type="button" disabled="@Busy" @onclick="() => Selected.InvokeAsync(Today)">Este mes</button>
-</form>
+            @onclick="() => Select(Month.AddMonths(1))">›</button>
+    <button type="button" class="primary-action" disabled="@Busy" @onclick="Apply">Consultar mes</button>
+    <button type="button" disabled="@Busy" @onclick="() => Select(Today)">Este mes</button>
+</div>
 
 @code {
     [Parameter, EditorRequired] public string Path { get; set; } = "";
@@ -15,5 +15,26 @@
     [Parameter, EditorRequired] public DateOnly Month { get; set; }
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public IReadOnlyDictionary<string, string?>? Context { get; set; }
     [Parameter, EditorRequired] public EventCallback<DateOnly> Selected { get; set; }
+
+    private DateOnly selection;
+    private DateOnly? applied;
+    private DateOnly Maximum => new(Math.Min(9999, Math.Max(Today.Year, Month.Year) + 10),
+        Math.Max(Today.Year, Month.Year) + 10 >= 9999 ? 11 : 12, 1);
+
+    protected override void OnParametersSet()
+    {
+        if (applied == Month) return;
+        selection = new DateOnly(Month.Year, Month.Month, 1);
+        applied = Month;
+    }
+
+    private Task Select(DateOnly month)
+    {
+        selection = new DateOnly(month.Year, month.Month, 1);
+        return Selected.InvokeAsync(month);
+    }
+
+    private void Apply() => Navigation.NavigateTo(FinanceNavigation.WithMonth(Path, selection, Context), forceLoad: true);
 }

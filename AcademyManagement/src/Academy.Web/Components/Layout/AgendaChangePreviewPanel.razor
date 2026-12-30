@@ -1,0 +1,71 @@
+@using Academy.Infrastructure.Persistence
+
+<div class="agenda-preview-panel">
+    <h3>Vista previa de la actualización</h3>
+    @if (Preview.Issue is { } issue)
+    {
+        <p role="status"><strong>No se puede confirmar.</strong> @AgendaUpdateText.Describe(issue)</p>
+        @if (Preview.BlockedRow is { } blocked)
+        {
+            <p><strong>@blocked.Date.ToString("dd/MM/yyyy") · @blocked.Start.ToString("HH:mm") · @blocked.Group</strong> · @blocked.Teacher</p>
+        }
+        <p>No se ha aplicado ningún cambio. Si hay un bloqueo, se muestra la primera incidencia detectada; pueden existir otras.</p>
+    }
+    else if (Preview.Totals is { } totals)
+    {
+        <div class="agenda-preview-metrics">
+            <div><span>Clases nuevas</span><strong>@totals.Sessions</strong></div>
+            <div><span>Clases que se cancelarán</span><strong>@Preview.Rows.Count(r => r.Kind == "cancel")</strong></div>
+            <div><span>Otras actualizaciones</span><strong>@(totals.Updated - Preview.Rows.Count(r => r.Kind == "cancel"))</strong></div>
+            <div><span>Clases que se retirarán</span><strong>@totals.Withdrawn</strong></div>
+        </div>
+        @if (Preview.Rows.Count == 0)
+        {
+            <p>No hay cambios en las clases futuras de este mes. Si el aviso es residual, resolverlo no cambiará ninguna clase.</p>
+        }
+        else
+        {
+            <p>Participantes añadidos: @totals.Participants · Retirados: @totals.ParticipantsRemoved.</p>
+            <RecordsTable @key="Preview.Version" TItem="AgendaChangeRow" Label="Cambios previstos"
+                          Columns="@(new[] { "Fecha y clase", "Cambio", "Qué cambia" })"
+                          Items="Preview.Rows" SearchText="@(r => $"{r.Group} {r.Date:dd/MM/yyyy} {Label(r.Kind)} {r.Before} {r.After} {r.ClosureReason}")"
+                          SearchLabel="Buscar cambio" IgnoreSearchDiacritics="true" ShowPaginationOptions="true">
+                <Row Context="r">
+                    <td>@r.Date.ToString("dd/MM/yyyy") · @r.Start.ToString("HH:mm")<div><strong>@r.Group</strong></div></td>
+                    <td><span class="status-chip">@Label(r.Kind)</span>
+                        @if (!string.IsNullOrEmpty(r.ClosureReason)) { <div>@r.ClosureReason</div> }
+                        @if (r.Added > 0) { <div>+@r.Added alumnos</div> }
+                        @if (r.Removed > 0) { <div>−@r.Removed alumnos</div> }
+                        @if (r.Reassigned > 0) { <div>@r.Reassigned matrículas reasignadas</div> }
+                    </td>
+                    <td>
+                        @if (r.Kind is "create" or "create-cancelled") { <div>@r.After</div> }
+                        else
+                        {
+                            @foreach (var difference in r.Differences)
+                            {
+                                <div><strong>@difference.Field:</strong> @difference.Before → @difference.After</div>
+                            }
+                            @if (r.Differences.Count == 0) { <div>Sin cambios de horario ni estado.</div> }
+                            <details><summary>Ver datos completos</summary><p><strong>Antes:</strong> @r.Before</p><p><strong>Después:</strong> @r.After</p></details>
+                        }
+                    </td>
+                </Row>
+            </RecordsTable>
+        }
+        @if (Preview.InvalidatedNotices > 0 || Preview.CancelledRecoveries > 0)
+        {
+            <p>Avisos previos que se invalidarán: @Preview.InvalidatedNotices · Reservas de recuperación que se cancelarán: @Preview.CancelledRecoveries.</p>
+        }
+        <p>La actualización no modifica clases iniciadas ni cuotas emitidas. Comprueba los borradores y las liquidaciones afectados después de actualizar. No se registran cobros ni pagos.</p>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public AgendaChangePreview Preview { get; set; } = null!;
+    private static string Label(string kind) => kind switch
+    {
+        "create" => "Crear clase", "create-cancelled" => "Crear como cancelada", "cancel" => "Cancelar",
+        "restore" => "Volver a programar", "withdraw" => "Retirar", _ => "Actualizar"
+    };
+}

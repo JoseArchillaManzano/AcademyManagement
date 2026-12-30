@@ -1,0 +1,8 @@
+.agenda-preview-panel { min-width:0; }
+.agenda-preview-panel h3 { margin:.4rem 0 .75rem; }
+.agenda-preview-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr)); gap:8px; margin:12px 0; }
+.agenda-preview-metrics > div { background:#f7f9fc; border:1px solid var(--mud-palette-divider); border-radius:8px; padding:12px; }
+.agenda-preview-metrics span { display:block; font-size:.85rem; color:var(--mud-palette-text-secondary); }
+.agenda-preview-metrics strong { display:block; font-size:1.45rem; }
+.agenda-preview-panel ::deep .records-panel { margin:12px 0; min-width:0; }
+.agenda-preview-panel ::deep td { white-space:normal; overflow-wrap:anywhere; }

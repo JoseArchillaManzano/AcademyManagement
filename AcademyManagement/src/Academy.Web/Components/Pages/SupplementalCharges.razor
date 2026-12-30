@@ -45,13 +45,15 @@
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid ChargeId { get; set; }
+    [SupplyParameterFromQuery(Name = "billingReturn")] public string? BillingReturn { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private SupplementalChargePreview? overview;
     private DateOnly? period;
     private string actor = "", message = "";
     private bool busy;
-    private string BackLink => $"/academy/{AcademyId}/billing/preview" +
+    private string BackLink => FinanceNavigation.LocalReturn(BillingReturn, $"/academy/{AcademyId}/billing/preview")
+        ?? $"/academy/{AcademyId}/billing/preview" +
         (period is DateOnly month ? $"?month={month:yyyy-MM-dd}" : "");
 
     protected override async Task OnParametersSetAsync()
@@ -84,6 +86,7 @@
         message = "";
         try { await action(); }
         catch (TeacherSettlementException ex) { message = ex.Message; }
+        catch (AcademyStore.AgendaIssuedChargeException) { message = "Revisa el impacto del cierre en Festivos y cierres antes de preparar cargos."; }
         catch (UnauthorizedAccessException) { overview = null; message = "Acceso denegado."; }
         catch (FinancialPeriodClosedException ex) { message = ex.Message; }
         catch (RecoveryReviewRequiredException ex) { message = ex.Message + " Revisa las sesiones futuras antes de reintentar."; }

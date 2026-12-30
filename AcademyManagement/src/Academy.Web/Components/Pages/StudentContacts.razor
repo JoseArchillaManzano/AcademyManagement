@@ -5,93 +5,135 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using System.Security.Claims
+@using MudBlazor
 @inject AcademyStore Store
 
 <PageTitle>Datos de contacto</PageTitle>
+<MudDialogProvider />
 <ViewHeading Title="Datos de contacto" BackHref="@($"/academy/{AcademyId}/students/{StudentId}")" BackText="Volver a la ficha" />
-<p role="status">@message</p>
+@if (error is not null && !EditorOpen) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
 @if (overview is { } view)
 {
-    <section class="person-summary"><h2>@view.Student.Name</h2>
-    <p>@ContactText(view.Student)</p>
-    <button disabled="@busy" @onclick="() => Edit(view.Student, false)">Editar contacto del alumno</button>
-
+    <section class="person-summary contact-summary">
+        <h2>@view.Student.Name</h2>
+        <dl>
+            <div><dt>Correo electrónico</dt><dd>@(view.Student.Email ?? "Sin registrar")</dd></div>
+            <div><dt>Teléfono</dt><dd>@(view.Student.Phone ?? "Sin registrar")</dd></div>
+        </dl>
+        <button disabled="@busy" @onclick="() => Edit(view.Student, false)">Editar contacto del alumno</button>
     </section>
-    <h2>Tutores</h2>
-    @if (view.Guardians.Count == 0) { <p>Todavía no hay tutores vinculados.</p> }
-    <ul>
-        @foreach (var tutor in view.Guardians)
-        {
-            <li>
-                <strong>@tutor.Name</strong> · <span>@ContactText(tutor)</span>
-                <button disabled="@busy" aria-label="@($"Editar tutor {tutor.Name}")" @onclick="() => Edit(tutor, true)">Editar tutor</button>
-            </li>
-        }
-    </ul>
-    <fieldset disabled="@busy">
-        <legend>Nuevo tutor</legend>
-        <div class="validated-field">
-            <label>Nombre del nuevo tutor<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(newName))" @bind="newName" @bind:after="() => fieldErrors.Clear(nameof(newName))" /></label>
-            <FieldError Errors="fieldErrors" Field="@nameof(newName)" />
-        </div>
-        <button class="primary-action" @onclick="Add">Añadir tutor</button>
-    </fieldset>
+    <div class="contact-section-heading">
+        <h2>Tutores vinculados</h2>
+        <button class="primary-action" disabled="@busy" @onclick="OpenAdd">Nuevo tutor</button>
+    </div>
+    <RecordsTable TItem="StudentContact" Label="Tutores vinculados" Columns="@Columns" Items="view.Guardians"
+                  SearchLabel="Buscar tutor" SearchText="@(t => t.Name)" IgnoreSearchDiacritics="true"
+                  AllowClearSearch="true" ShowPaginationOptions="true" EmptyText="Todavía no hay tutores vinculados.">
+        <Row Context="tutor">
+            <td><strong>@tutor.Name</strong></td>
+            <td>@(tutor.Email ?? "Sin registrar")</td>
+            <td>@(tutor.Phone ?? "Sin registrar")</td>
+            <td><button disabled="@busy" aria-label="@($"Editar tutor {tutor.Name}")" @onclick="() => Edit(tutor, true)">Editar tutor</button></td>
+        </Row>
+    </RecordsTable>
+}
+else if (busy) { <p role="status">Cargando contactos…</p> }
+else { <button @onclick="Refresh">Volver a consultar</button> }
 
-    @if (editing is { } selected)
-    {
-        <fieldset disabled="@busy">
-            <legend>Editar contacto de @selected.Name</legend>
-            @if (isGuardian)
+<MudDialog Visible="@EditorOpen" Options="Options">
+    <TitleContent>@(adding ? "Nuevo tutor" : $"Editar contacto de {editing?.Name}")</TitleContent>
+    <DialogContent>
+        @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+        <fieldset class="contact-editor" disabled="@busy" aria-label="Datos del contacto">
+            @if (adding)
             {
-                <p>Los cambios del tutor también se verán en las demás fichas a las que esté vinculado.</p>
+                <p>Se creará un tutor nuevo vinculado a este alumno. Después podrás completar su correo y teléfono.</p>
                 <div class="validated-field">
-                    <label>Nombre del tutor<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
-                    <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+                    <label>Nombre del nuevo tutor<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(newName))" @bind="newName" @bind:after="() => fieldErrors.Clear(nameof(newName))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(newName)" />
                 </div>
             }
-            <div class="validated-field">
-                <label>Correo de contacto<input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(email)" />
-            </div>
-            <label>Teléfono de contacto<input type="tel" maxlength="40" @bind="phone" /></label>
-            <button class="primary-action" @onclick="Save">Guardar contacto</button>
-            <button @onclick="() => editing = null">Cancelar edición</button>
+            else if (editing is not null)
+            {
+                @if (isGuardian)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true">Los cambios del tutor también se verán en las demás fichas a las que esté vinculado.</MudAlert>
+                    <div class="validated-field">
+                        <label>Nombre del tutor<input maxlength="120" @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" /></label>
+                        <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+                    </div>
+                }
+                <div class="validated-field">
+                    <label>Correo de contacto<input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(email)" />
+                </div>
+                <div class="validated-field">
+                    <label>Teléfono de contacto<input type="tel" maxlength="40" @attributes="fieldErrors.Attributes(nameof(phone))" @bind="phone" @bind:after="() => fieldErrors.Clear(nameof(phone))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(phone)" />
+                </div>
+            }
         </fieldset>
-    }
-}
-else if (message.Length == 0)
-{
-    <p role="status">Cargando contactos…</p>
-}
+    </DialogContent>
+    <DialogActions>
+        <div class="form-actions">
+            @if (adding) { <button class="primary-action" disabled="@busy" @onclick="Add">Añadir tutor</button> }
+            else { <button class="primary-action" disabled="@busy" @onclick="Save">Guardar contacto</button> }
+            <button class="quiet-action" disabled="@busy" @onclick="Close">Cancelar edición</button>
+        </div>
+    </DialogActions>
+</MudDialog>
 
 @code {
     private readonly FieldErrors fieldErrors = new();
+    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly string[] Columns = ["Tutor", "Correo electrónico", "Teléfono", "Acciones"];
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid StudentId { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private StudentContactsView? overview;
     private StudentContact? editing;
-    private bool isGuardian, busy;
-    private string actor = "", name = "", email = "", phone = "", newName = "", message = "";
+    private bool isGuardian, busy, adding;
+    private bool EditorOpen => adding || editing is not null;
+    private string actor = "", name = "", email = "", phone = "", newName = "";
+    private string? message, error;
 
     protected override async Task OnParametersSetAsync()
     {
         overview = null;
-        editing = null;
+        Close();
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        await Run(Load);
+        await Refresh();
     }
 
+    private Task Refresh() => Run(Load);
     private async Task Load() => overview = await Store.StudentContactsAsync(actor, AcademyId, StudentId, default);
 
     private void Edit(StudentContact contact, bool guardian)
     {
+        if (busy) return;
+        Close();
         editing = contact;
         isGuardian = guardian;
         name = contact.Name;
         email = contact.Email ?? "";
         phone = contact.Phone ?? "";
-        message = "";
+        message = null;
+    }
+    private void OpenAdd()
+    {
+        if (busy) return;
+        Close();
+        adding = true;
+        newName = "";
+        message = null;
+    }
+    private void Close()
+    {
+        editing = null;
+        adding = false;
+        error = null;
+        fieldErrors.Clear();
     }
 
     private Task Add() => Run(async () =>
@@ -102,8 +144,8 @@ else if (message.Length == 0)
             return;
         }
         await Store.AddGuardianAsync(actor, AcademyId, StudentId, newName, default);
+        Close();
         await Load();
-        newName = "";
         message = "Tutor añadido.";
     });
 
@@ -113,11 +155,13 @@ else if (message.Length == 0)
         if (isGuardian && string.IsNullOrWhiteSpace(name)) fieldErrors.Add(nameof(name), "Introduce el nombre del tutor.");
         if (!string.IsNullOrWhiteSpace(email) && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email.Trim()))
             fieldErrors.Add(nameof(email), "Introduce un correo de contacto válido.");
+        if (!Academy.Domain.ContactPhone.IsValid(phone))
+            fieldErrors.Add(nameof(phone), "Introduce un teléfono válido (puede incluir prefijo internacional).");
         if (fieldErrors.Any) return;
         var changed = isGuardian
             ? await Store.UpdateGuardianContactAsync(actor, AcademyId, StudentId, contact.Id, contact.Version, name, email, phone, default)
             : await Store.UpdateStudentContactAsync(actor, AcademyId, StudentId, contact.Version, email, phone, default);
-        editing = null;
+        Close();
         await Load();
         message = changed ? "Contacto guardado." : "El contacto sigue igual.";
     });
@@ -127,23 +171,20 @@ else if (message.Length == 0)
         if (busy) return;
         busy = true;
         fieldErrors.Clear();
-        message = "";
+        message = error = null;
         try { await action(); }
-        catch (UnauthorizedAccessException) { overview = null; editing = null; message = "Acceso denegado."; }
-        catch (ArgumentException) { message = "Revisa el nombre, el correo y el teléfono."; }
+        catch (UnauthorizedAccessException) { overview = null; Close(); error = "Acceso denegado."; }
+        catch (ArgumentException) { error = "Revisa el nombre, el correo y el teléfono."; }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
             ex is Npgsql.PostgresException { SqlState: "40001" } || ex.InnerException is Npgsql.PostgresException { SqlState: "40001" })
         {
-            editing = null;
-            await Load();
-            message = "El contacto ha cambiado. Vuelve a abrirlo y revisa los datos.";
+            Close();
+            error = "El contacto ha cambiado. Vuelve a abrirlo y revisa los datos.";
+            try { await Load(); }
+            catch (UnauthorizedAccessException) { overview = null; error = "Acceso denegado."; }
+            catch (Npgsql.NpgsqlException) { overview = null; error = "No se pudo actualizar la ficha. Vuelve a consultar."; }
         }
+        catch (Npgsql.NpgsqlException) { overview = null; Close(); error = "No se ha podido confirmar la operación. Vuelve a consultar antes de repetirla."; }
         finally { busy = false; }
-    }
-
-    private static string ContactText(StudentContact item)
-    {
-        var methods = new[] { item.Email, item.Phone }.Where(value => value != null);
-        return item.Email == null && item.Phone == null ? "Sin datos de contacto" : string.Join(" · ", methods);
     }
 }

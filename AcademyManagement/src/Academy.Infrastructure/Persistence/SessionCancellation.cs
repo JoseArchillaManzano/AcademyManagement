@@ -22,7 +22,11 @@ public sealed partial class AcademyStore
 
     public Task<bool> CancelSessionAsync(string actor, Guid academy, SessionCancellationImpact expected, string reason,
         bool? teacherPayable, CancellationToken token, Guid? operationId = null) =>
-        WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true,
+            db => CancelSessionCoreAsync(db, actor, academy, expected, reason, teacherPayable, token, operationId), token);
+
+    private static async Task<bool> CancelSessionCoreAsync(BusinessDb db, string actor, Guid academy,
+        SessionCancellationImpact expected, string reason, bool? teacherPayable, CancellationToken token, Guid? operationId = null)
         {
             var session = await db.Set<ClassSession>().SingleOrDefaultAsync(x => x.Id == expected.SessionId, token)
                 ?? throw new UnauthorizedAccessException();
@@ -81,7 +85,7 @@ public sealed partial class AcademyStore
             if (students.Length > 0) await RefreshMonthlyDraftsAsync(db, academy, session.OriginDate, token, students);
             await RefreshTeacherSettlementDraftsAsync(db, academy, MonthRange(session.OriginDate).From, token, session.TeacherId);
             return true;
-        }, token);
+        }
 
     private static async Task<SessionCancellationImpact> CancellationImpactAsync(BusinessDb db, ClassSession session, CancellationToken token)
     {

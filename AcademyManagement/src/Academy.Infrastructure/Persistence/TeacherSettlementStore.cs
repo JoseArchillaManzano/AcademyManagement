@@ -17,7 +17,7 @@ public sealed record TeacherSettlementMonth(DateOnly Month, DateOnly Today, bool
 public sealed record TeacherSettlementApprovalSnapshot(string Currency, TeacherSettlementLineView[] Lines, decimal Adjustments, decimal Total);
 public sealed record TeacherSettlementDetail(TeacherSettlementSummary Summary, Guid Version, DateOnly Month, DateOnly Today, bool IsOwner,
     TeacherSettlementLineView[] Lines, List<TeacherSettlementAdjustment> Adjustments, List<TeacherPayment> Payments,
-    List<TeacherSettlementEvent> Events, List<TeacherSessionPayDecision> Decisions);
+    List<TeacherSettlementEvent> Events, List<TeacherSessionPayDecision> Decisions, Dictionary<Guid, string> CancellationReasons);
 public sealed record TeacherSettlementVisibility(bool Allowed, Guid Version);
 
 public sealed partial class AcademyStore
@@ -71,12 +71,33 @@ public sealed partial class AcademyStore
             var sessions = lines.Select(l => l.SessionId).ToArray();
             var decisions = owner ? await db.Set<TeacherSessionPayDecision>().Where(d => sessions.Contains(d.ClassSessionId))
                 .OrderByDescending(d => d.DecidedAt).ToListAsync(token) : [];
+            var cancellationReasons = new Dictionary<Guid, string>();
+            if (owner)
+            {
+                var cancelled = await db.Set<ClassSession>().Where(s => sessions.Contains(s.Id) && s.Status == ClassSessionStatus.Cancelled)
+                    .Select(s => new { s.Id, s.OriginDate, s.CancellationReason, s.CancelledAt }).ToListAsync(token);
+                var calendar = await db.Set<CalendarException>().Where(c => !c.IsCancelled &&
+                    c.StartDate < new DateOnly(settlement.Year, settlement.Month, 1).AddMonths(1) &&
+                    c.EndDate > new DateOnly(settlement.Year, settlement.Month, 1))
+                    .Select(c => new { c.StartDate, c.EndDate, c.Reason }).ToListAsync(token);
+                foreach (var session in cancelled)
+                {
+                    if (session.CancellationReason is { } storedReason && !string.IsNullOrWhiteSpace(storedReason))
+                        cancellationReasons[session.Id] = storedReason;
+                    else if (session.CancelledAt is null)
+                    {
+                        var reasons = calendar.Where(c => c.StartDate <= session.OriginDate && session.OriginDate < c.EndDate)
+                            .Select(c => c.Reason).Distinct().ToArray();
+                        if (reasons.Length > 0) cancellationReasons[session.Id] = "Cierre vigente: " + string.Join(" · ", reasons);
+                    }
+                }
+            }
             var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
             return new TeacherSettlementDetail(SettlementSummary(settlement, name), settlement.Version,
                 new DateOnly(settlement.Year, settlement.Month, 1), today, owner, lines,
                 settlement.Adjustments.OrderByDescending(a => a.OccurredAt).ToList(),
                 settlement.Payments.OrderByDescending(p => p.PaymentDate).ThenByDescending(p => p.Id).ToList(),
-                settlement.Events.OrderByDescending(e => e.OccurredAt).ToList(), decisions);
+                settlement.Events.OrderByDescending(e => e.OccurredAt).ToList(), decisions, cancellationReasons);
         }, token);
 
     public Task<int> GenerateTeacherSettlementDraftsAsync(string actor, Guid academy, DateOnly date, CancellationToken token) =>

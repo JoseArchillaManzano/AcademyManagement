@@ -13,23 +13,32 @@
 {
     @if (profile.CanManage)
     {
-        <p class="eyebrow">Administración</p>
         <h1>@profile.Name</h1>
         <OwnerDashboard @key="AcademyId" AcademyId="AcademyId" />
         <div class="form-pair">
         <section id="settings"><h2>Configuración</h2>
-            <p><a href="@($"/academy/{AcademyId}/settlements/access")" data-enhance-nav="false">Acceso docente a liquidaciones</a></p>
+            <h3>Datos de la academia</h3>
             <div class="validated-field">
                 <label>Nombre de la academia<input @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" maxlength="160" /></label>
                 <FieldError Errors="fieldErrors" Field="@nameof(name)" />
             </div>
-            <MudButton Color="Color.Primary" Variant="Variant.Filled" Disabled="busy" OnClick="Save">Guardar nombre</MudButton>
-            <p><a href="@($"/academy/{AcademyId}/recovery/settings")" data-enhance-nav="false">Política de recuperaciones</a></p>
+            <button class="primary-action" disabled="@busy" @onclick="Save">Guardar nombre</button>
+            <h3>Políticas y permisos</h3>
+            <div class="workspace-setting-links">
+                <a href="@($"/academy/{AcademyId}/recovery/settings")" data-enhance-nav="false">Política de recuperaciones</a>
+                <a href="@($"/academy/{AcademyId}/settlements/access")" data-enhance-nav="false">Acceso docente a liquidaciones</a>
+            </div>
+            <h3>Mantenimiento</h3>
+            <p><a href="@($"/academy/{AcademyId}/sessions")" data-enhance-nav="false">Mantenimiento de clases</a></p>
+            <p>Para incidencias o generación manual de clases. En el día a día utiliza la Agenda.</p>
         </section>
         <section id="users"><h2>Usuarios</h2>
+            <h3>Acceso de profesores</h3>
+            <p>Asigna una cuenta de acceso. Para crear una ficha docente y configurar tarifas, utiliza <a href="@($"/academy/{AcademyId}/teachers")">Profesores</a>.</p>
             <form method="post" action="@($"/academies/{AcademyId}/teachers")">
                 <AntiforgeryToken />
-                <label>Correo del profesor<input type="email" name="email" required /></label><button>Añadir profesor</button>
+                <label>Correo del profesor<input type="email" name="email" maxlength="256" required /></label>
+                <div class="form-actions"><button class="primary-action" type="submit">Asignar acceso docente</button></div>
             </form>
         </section>
         </div>

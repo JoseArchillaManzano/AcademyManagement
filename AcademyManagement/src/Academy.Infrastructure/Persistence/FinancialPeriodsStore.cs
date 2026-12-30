@@ -54,9 +54,15 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
         {
             var (month, end) = MonthRange(date);
-            reason = reason.Trim();
-            if (operation == Guid.Empty || reason.Length is < 1 or > 500)
-                throw new FinancialPeriodValidationException("Indica un motivo de entre 1 y 500 caracteres.");
+            reason = reason?.Trim() ?? "";
+            if (operation == Guid.Empty)
+                throw new FinancialPeriodValidationException("Identificador de operación no válido.");
+            if (reason.Length > 500 || (!close && reason.Length == 0))
+                throw new FinancialPeriodValidationException(close
+                    ? "Las observaciones del cierre deben tener como máximo 500 caracteres."
+                    : "Indica un motivo de entre 1 y 500 caracteres.");
+            // Preserve the non-empty audit column and deterministic idempotent replays.
+            if (close && reason.Length == 0) reason = "Cierre mensual (sin observaciones)";
 
             var replay = await db.Set<FinancialPeriodEvent>().SingleOrDefaultAsync(e => e.OperationId == operation, token);
             if (replay is not null)

@@ -128,11 +128,14 @@ public sealed class FinancialPeriodTests
             store.CloseFinancialPeriodAsync(owner, academy, scenario.Today, null, Guid.NewGuid(), "Motivo", default));
 
         var operation = Guid.NewGuid();
-        Task<bool> Close() => store.CloseFinancialPeriodAsync(owner, academy, month, initial.Version, operation, "Cierre", default);
+        Task<bool> Close() => store.CloseFinancialPeriodAsync(owner, academy, month, initial.Version, operation, "  ", default);
+        await Assert.ThrowsAsync<FinancialPeriodValidationException>(() =>
+            store.CloseFinancialPeriodAsync(owner, academy, month, initial.Version, Guid.NewGuid(), new string('x', 501), default));
         Assert.Equal(new[] { false, true }, (await Task.WhenAll(Close(), Close())).Order());
         var closed = await Read(scenario, month);
         Assert.True(closed.IsClosed);
-        Assert.Single(closed.History);
+        Assert.Equal("Cierre mensual (sin observaciones)", Assert.Single(closed.History).Reason);
+        Assert.False(await store.CloseFinancialPeriodAsync(owner, academy, month, initial.Version, operation, "", default));
         Assert.False((await store.FinancialPeriodAsync(scenario.ForeignOwner, scenario.ForeignAcademy, month, default)).IsClosed);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
             store.ReopenFinancialPeriodAsync(scenario.TeacherActor, academy, month, closed.Version, Guid.NewGuid(), "Motivo", default));
