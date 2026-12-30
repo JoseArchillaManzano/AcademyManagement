@@ -623,6 +623,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Cierre registrado.", new() { Exact = true }).WaitForAsync(new() { State = WaitForSelectorState.Hidden });
             await closureRow.GetByRole(AriaRole.Link, new() { Name = "Ver impacto" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Impacto del cierre", Exact = true }).WaitForAsync();
+            var impactPath = new Uri(page.Url).AbsolutePath;
+            await page.GetByRole(AriaRole.Link, new() { Name = "Consultar cuotas y compensaciones" }).ClickAsync();
+            await ExpectMonthAsync(page, "Mes de cuotas", new(2026, 9, 1));
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver al impacto del cierre" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Impacto del cierre", Exact = true }).WaitForAsync();
+            Assert.Equal(impactPath, new Uri(page.Url).AbsolutePath);
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a festivos y cierres" }).ClickAsync();
             await closureRow.GetByText("07/09/2026 · Vigente", new() { Exact = true }).WaitForAsync();
 
@@ -650,6 +656,10 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await closureRow.GetByText("07/09/2026 · Anulado", new() { Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Sesiones del mes" })).ToHaveCountAsync(0);
             await ExpectMonthAsync(page, "Mes de festivos y cierres", new(2026, 9, 1));
+            await PickMonthAsync(page, "Mes de festivos y cierres", new(2027, 1, 1));
+            await page.GetByRole(AriaRole.Button, new() { Name = "Consultar mes" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "enero 2027" }).WaitForAsync();
+            await ExpectMonthAsync(page, "Mes de festivos y cierres", new(2027, 1, 1));
             await PickMonthAsync(page, "Mes de festivos y cierres", new(2026, 10, 1));
             await page.GetByRole(AriaRole.Button, new() { Name = "Consultar mes" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "octubre 2026" }).WaitForAsync();
@@ -885,7 +895,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Aprobada pendiente de pago", new() { Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByText("Anulación de prueba", new() { Exact = true })).ToBeVisibleAsync();
             await page.SetViewportSizeAsync(1440, 900);
-            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a liquidaciones", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a pagos a profesores", Exact = true }).ClickAsync();
             await ExpectMonthAsync(page, "Mes de liquidaciones", new(2026, 9, 1));
             await page.GetByRole(AriaRole.Link, new() { Name = "Registrar pago · Docente ficticio", Exact = true }).ClickAsync();
             await page.GetByLabel("Fecha efectiva del pago").WaitForAsync();
@@ -893,7 +903,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             var teacherPaymentUrl = page.Url;
             await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
             await Assertions.Expect(page.GetByLabel("Fecha efectiva del pago")).ToHaveCountAsync(0);
-            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a liquidaciones", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a pagos a profesores", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Registrar pago · Docente ficticio", Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Configurar acceso docente", Exact = true }).ClickAsync();
             await page.GetByLabel("Permitir a los profesores consultar sus liquidaciones aprobadas").CheckAsync();
@@ -1075,7 +1085,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Cuota saldada.", new() { Exact = true }).WaitForAsync();
             await page.GetByText("Bizum · 35,00 EUR", new() { Exact = false }).WaitForAsync();
             var paymentPage = page.Url.Split('?')[0];
-            var proofLink = await page.GetByRole(AriaRole.Link, new() { Name = "Ver justificante" }).GetAttributeAsync("href");
+            var chargeProof = page.GetByRole(AriaRole.Link, new() { Name = "Ver justificante" });
+            var proofLink = (await chargeProof.GetAttributeAsync("href"))!.Split('?')[0];
+            await chargeProof.ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cobros de cuota" }).ClickAsync();
+            await page.GetByText("Cuota saldada.", new() { Exact = true }).WaitForAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Dialog)).ToBeHiddenAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Historial de cobros" }).WaitForAsync();
@@ -2120,6 +2135,36 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
         await table.GetByRole(AriaRole.Link, new() { Name = "Ágata Sin tarifa", Exact = true }).ClickAsync();
         await Assertions.Expect(page.GetByText("Sin tarifa vigente", new() { Exact = true })).ToBeVisibleAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Aprobar liquidación" })).ToBeDisabledAsync();
+
+        // Reproduce the empty boolean selection with a pending cancelled session, without changing financial records through the UI.
+        var sampleTeacher = await db.Set<Teacher>().SingleAsync(t => t.Name == "Ágata Sin tarifa");
+        var sampleSettlement = await db.Set<TeacherSettlement>().Include(s => s.Lines).SingleAsync(s => s.TeacherId == sampleTeacher.Id);
+        var sampleLine = Assert.Single(sampleSettlement.Lines);
+        var sampleSession = await db.Set<ClassSession>().SingleAsync(s => s.Id == sampleLine.ClassSessionId);
+        sampleSession.Status = ClassSessionStatus.Cancelled;
+        sampleSession.IsTeacherPayable = null;
+        sampleSession.CancellationReason = "Cierre de prueba de selección";
+        sampleSession.CancelledAt = DateTimeOffset.UtcNow;
+        sampleSession.CancelledBy = owner;
+        sampleLine.Payable = null;
+        sampleLine.SessionStatus = ClassSessionStatus.Cancelled;
+        sampleLine.Issue = TeacherSettlementIssue.PendingDecision;
+        await db.SaveChangesAsync();
+        await page.ReloadAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Decidir remuneración" }).ClickAsync();
+        var choice = page.GetByRole(AriaRole.Combobox, new() { Name = "Remuneración", Exact = true });
+        await Assertions.Expect(choice).ToHaveValueAsync("");
+        await page.GetByLabel("Motivo (obligatorio)").FillAsync("Comprobar selección");
+        var confirm = page.GetByRole(AriaRole.Button, new() { Name = "Confirmar", Exact = true });
+        await Assertions.Expect(confirm).ToBeDisabledAsync();
+        await choice.SelectOptionAsync("no");
+        await Assertions.Expect(choice).ToHaveValueAsync("no");
+        await Assertions.Expect(confirm).ToBeEnabledAsync();
+        await choice.SelectOptionAsync("yes");
+        await Assertions.Expect(choice).ToHaveValueAsync("yes");
+        await Assertions.Expect(confirm).ToBeEnabledAsync();
+        await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+        await Assertions.Expect(choice).ToHaveCountAsync(0);
     }
 
     private static async Task AssertFinanceFiltersAlignedAsync(IPage page)
@@ -2412,8 +2457,11 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
     }
     private static async Task PickMonthAsync(IPage page, string label, DateOnly month)
     {
-        await page.GetByLabel($"{label} (año)", new() { Exact = true }).SelectOptionAsync(month.Year.ToString());
+        var year = page.GetByLabel($"{label} (año)", new() { Exact = true });
+        await year.SelectOptionAsync(month.Year.ToString());
+        await Assertions.Expect(year).ToHaveValueAsync(month.Year.ToString());
         await page.GetByLabel($"{label} (mes)", new() { Exact = true }).SelectOptionAsync(month.Month.ToString());
+        await ExpectMonthAsync(page, label, month);
     }
 
     private static async Task ExpectMonthAsync(IPage page, string label, DateOnly month)

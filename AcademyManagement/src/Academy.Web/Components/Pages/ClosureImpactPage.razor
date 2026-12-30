@@ -52,7 +52,7 @@
                     <a href="@($"{Root}/agenda?date={month:yyyy-MM-dd}")">Actualizar agenda · @month.ToString("MM/yyyy")</a>
                 }
                 <button disabled="@(busy || Choices.Count > 0 || pendingAction is not null)" @onclick="Load">Actualizar revisión</button>
-                <a href="@($"{Root}/billing/preview?month={current.From:yyyy-MM-dd}")">Consultar cuotas y compensaciones</a>
+                <a href="@BillingLink(current.From)" data-enhance-nav="false">Consultar cuotas y compensaciones</a>
             </div>
             <p>Las demás clases se cancelan al aplicar los cambios pendientes en la agenda. Vuelve a esta revisión para decidir su remuneración una vez estén canceladas.</p>
         </section>
@@ -117,8 +117,10 @@ else if (!busy)
     [SupplyParameterFromQuery(Name = "returnTo")] public string? ReturnTo { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private string Root => $"/academy/{AcademyId}";
-    private string BackHref => ReturnTo?.StartsWith($"{Root}/closures?", StringComparison.Ordinal) == true && !ReturnTo.Contains('#')
-        ? ReturnTo! : $"{Root}/closures?date={impact?.From:yyyy-MM-dd}";
+    private string BackHref => FinanceNavigation.LocalReturn(ReturnTo, $"{Root}/closures")
+        ?? $"{Root}/closures?date={impact?.From:yyyy-MM-dd}";
+    private string BillingLink(DateOnly month) => FinanceNavigation.WithMonth($"{Root}/billing/preview", month,
+        new Dictionary<string, string?> { ["closure"] = ClosureId.ToString(), ["closureReturn"] = BackHref });
     private ClosureImpact? impact;
     private readonly Dictionary<Guid, bool> Choices = [];
     private List<ClosureImpactRow> IssuedRows => impact?.Rows.Where(r => r.RequiresIssuedCancellation).ToList() ?? [];

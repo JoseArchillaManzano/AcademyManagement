@@ -12,10 +12,10 @@
 
 <PageTitle>Cuotas y cobros</PageTitle>
 <div class="finance-view">
-<ViewHeading Title="Cuotas y cobros" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a la academia">
+<ViewHeading Title="Cuotas y cobros" BackHref="@BackLink" BackText="@(ClosureOrigin.HasValue ? "Volver al impacto del cierre" : "Volver a la academia")">
     @if (overview is { } period && area != Area.Credits)
     {
-        <FinancePeriod Path="@BillingPath" Label="Mes de cuotas" Month="period.Month" Today="period.Today" Busy="busy" Selected="SelectMonth" />
+        <FinancePeriod Path="@BillingPath" Label="Mes de cuotas" Month="period.Month" Today="period.Today" Busy="busy" Selected="SelectMonth" Context="@ClosureContext" />
     }
 </ViewHeading>
 <MudDialogProvider />
@@ -49,7 +49,7 @@
                     <MetricCard Label="Pendiente">@Money(view.Issued.Sum(x => x.Balance)) @unit</MetricCard>
                 </div>
             <RecordsTable @key="view.Month" TItem="IssuedMonthlyCharge" Label="Cuotas emitidas" Columns="@ChargeColumns"
-                          Items="@Filtered(view)" IsExpanded="@(r => expandedIssued == r.Id)" ResetExpansion="() => expandedIssued = null" ResetPageToken="@status" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
+                          Items="@Filtered(view)" @ref="issuedTable" InitialState="@InitialIssuedState" IsExpanded="@(r => expandedIssued == r.Id)" ResetExpansion="() => expandedIssued = null" ResetPageToken="@status" SearchText="@(charge => charge.Student)" SearchLabel="Buscar cuota por alumno"
                           AllowClearSearch="true" IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="Ninguna cuota coincide con el filtro.">
                 <FilterContent>
                 <label class="balance-filter">Estado de cobro
@@ -69,7 +69,7 @@
                 <td><span class="status-chip @(issued.Balance == 0 ? "charge-settled" : issued.DueOn < view.Today ? "charge-overdue" : "charge-due")">@(issued.Balance == 0 ? "Saldada" : issued.DueOn < view.Today ? "Vencida" : "Pendiente")</span></td>
                 <td class="amount">@Money(issued.Balance) @unit</td>
                 <td>
-                    <a class="@(issued.Balance > 0 ? "collect" : "")" href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/payments{(issued.Balance > 0 ? "?record=true" : "")}")" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
+                    <a class="@(issued.Balance > 0 ? "collect" : "")" href="@(ChargeLink(issued.Id, "payments", issued.Balance > 0))" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
                 </td>
                 </Row>
                 <ExpandedContent Context="issued">
@@ -80,9 +80,9 @@
                     <p>Cobrado: @Money(issued.Paid) @unit · Compensado: @Money(issued.Compensated) @unit</p>
                     <p>Saldo pendiente: @Money(issued.Balance) @unit</p>
 
-                    <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/adjustments")" data-enhance-nav="false">Ajustes de cuota</a>
+                    <a href="@(ChargeLink(issued.Id, "adjustments"))" data-enhance-nav="false">Ajustes de cuota</a>
                     @if (issued.AdditionalTotal != 0) { <p>Cargos por altas posteriores: @Money(issued.AdditionalTotal) @unit</p> }
-                    <a href="@($"/academy/{AcademyId}/billing/charges/{issued.Id}/supplement")" data-enhance-nav="false">Cargos por altas posteriores</a>
+                    <a href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Cargos por altas posteriores</a>
                     <ul>
                         @foreach (var line in issued.Lines)
                         {
@@ -248,6 +248,14 @@ else if (!busy)
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "closure")] public Guid? ClosureOrigin { get; set; }
+    [SupplyParameterFromQuery(Name = "closureReturn")] public string? ClosureReturn { get; set; }
+    [SupplyParameterFromQuery(Name = "area")] public string? AreaQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "status")] public string? StatusQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "page")] public int? PageQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "size")] public int? SizeQuery { get; set; }
+    private RecordsTable<IssuedMonthlyCharge>? issuedTable;
+    private RecordsTableState? InitialIssuedState;
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly System.Globalization.CultureInfo Spanish = System.Globalization.CultureInfo.GetCultureInfo("es-ES");
     private readonly FieldErrors fieldErrors = new();
@@ -287,11 +295,34 @@ else if (!busy)
     private bool busy, confirmIssue, issueOpen;
     private string actor = "", message = "";
     private string BillingPath => $"/academy/{AcademyId}/billing/preview";
+    private string Root => $"/academy/{AcademyId}";
+    private string? ValidClosureReturn => FinanceNavigation.LocalReturn(ClosureReturn, $"{Root}/closures");
+    private IReadOnlyDictionary<string, string?> ClosureContext => new Dictionary<string, string?>
+    {
+        ["closure"] = ClosureOrigin?.ToString(), ["closureReturn"] = ClosureOrigin.HasValue ? ValidClosureReturn : null
+    };
+    private string BackLink => ClosureOrigin is Guid id
+        ? FinanceNavigation.Link($"{Root}/closures/{id}/impact", new Dictionary<string, string?> { ["returnTo"] = ValidClosureReturn })
+        : Root;
+    private string ChargeLink(Guid id, string operation, bool record = false)
+    {
+        var table = issuedTable?.State;
+        var context = new Dictionary<string, string?>(ClosureContext)
+        {
+            ["area"] = "payments", ["status"] = status,
+            ["page"] = table is { Query.Length: 0 } ? table.Page.ToString() : null, ["size"] = table?.PageSize.ToString()
+        };
+        var returnLink = FinanceNavigation.WithMonth(BillingPath, overview!.Month, context);
+        return FinanceNavigation.Link($"{Root}/billing/charges/{id}/{operation}",
+            new Dictionary<string, string?> { ["record"] = record ? "true" : null, ["billingReturn"] = returnLink });
+    }
     private static readonly string[] MonthFormats = ["yyyy-MM", "yyyy-MM-dd"];
 
     protected override async Task OnParametersSetAsync()
     {
         preparationFilter = "";
+        status = StatusQuery is "due" or "late" or "done" ? StatusQuery : "all";
+        InitialIssuedState = new("", Math.Max(0, PageQuery ?? 0), SizeQuery is 10 or 20 or 50 ? SizeQuery.GetValueOrDefault(10) : 10, null, false);
         expandedIssued = expandedPreparation = null;
         overview = null;
         dueDate = null;
@@ -326,8 +357,12 @@ else if (!busy)
     {
         await Run(LoadPreview);
         if (overview is { } data)
-            area = new Uri(Navigation.Uri).Fragment == "#compensaciones" ? Area.Credits :
-                data.Issued.Count == 0 ? Area.Preparation : Area.Payments;
+            area = AreaQuery switch
+            {
+                "payments" => Area.Payments, "preparation" => Area.Preparation, "credits" => Area.Credits,
+                _ => new Uri(Navigation.Uri).Fragment == "#compensaciones" ? Area.Credits :
+                    data.Issued.Count == 0 ? Area.Preparation : Area.Payments
+            };
     }
 
     private Task SelectMonth(DateOnly value) => Run(async () =>
@@ -343,6 +378,7 @@ else if (!busy)
         ResetConfirmation();
         preparationFilter = "";
         status = "all";
+        InitialIssuedState = null;
         area = next.Issued.Count == 0 ? Area.Preparation : Area.Payments;
     });
 

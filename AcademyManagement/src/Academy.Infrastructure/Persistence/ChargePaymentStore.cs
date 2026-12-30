@@ -13,7 +13,7 @@ public sealed record ChargePaymentView(string Student, DateOnly Month, DateOnly 
 }
 
 public sealed record PaymentReceiptView(Guid Id, string Academy, string Student, DateOnly Date,
-    PaymentMethod Method, decimal Amount, string Currency, PaymentStatus Status, PaymentReversalView? Reversal);
+    PaymentMethod Method, decimal Amount, string Currency, PaymentStatus Status, PaymentReversalView? Reversal, Guid[] ChargeIds);
 
 public sealed partial class AcademyStore
 {
@@ -54,8 +54,10 @@ public sealed partial class AcademyStore
                 .SingleOrDefaultAsync(token)
                 ?? throw new UnauthorizedAccessException();
             var academyName = await db.Profiles.Select(p => p.Name).SingleAsync(token);
+            var chargeIds = await db.Set<PaymentAllocation>().Where(a => a.PaymentId == payment.Id)
+                .Select(a => a.MonthlyChargeId).Distinct().ToArrayAsync(token);
             return new PaymentReceiptView(payment.Id, academyName, payment.Student, payment.PaymentDate,
-                payment.Method, payment.Amount, await BillingCurrencyAsync(db, token), payment.Status, payment.Reversal);
+                payment.Method, payment.Amount, await BillingCurrencyAsync(db, token), payment.Status, payment.Reversal, chargeIds);
         }, token);
 
     public Task<bool> RecordFullPaymentAsync(string actor, Guid academy, Guid chargeId, Guid operationId, PaymentMethod method,

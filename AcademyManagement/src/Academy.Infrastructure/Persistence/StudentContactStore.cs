@@ -50,7 +50,7 @@ public sealed partial class AcademyStore
         {
             email = email.Trim();
             phone = phone.Trim();
-            if (email.Length > 256 || phone.Length > 40 ||
+            if (email.Length > 256 || !Academy.Domain.ContactPhone.IsValid(phone) ||
                 (email.Length != 0 && !new EmailAddressAttribute().IsValid(email)))
                 throw new ArgumentException("Invalid contact details.");
             var savedEmail = email.Length == 0 ? null : email;

@@ -15,12 +15,13 @@
     [Parameter, EditorRequired] public DateOnly Month { get; set; }
     [Parameter, EditorRequired] public DateOnly Today { get; set; }
     [Parameter] public bool Busy { get; set; }
+    [Parameter] public IReadOnlyDictionary<string, string?>? Context { get; set; }
     [Parameter, EditorRequired] public EventCallback<DateOnly> Selected { get; set; }
 
     private DateOnly selection;
     private DateOnly? applied;
-    private DateOnly Maximum => new(Math.Min(9999, Math.Max(Today.Year, selection.Year) + 10),
-        Math.Max(Today.Year, selection.Year) + 10 >= 9999 ? 11 : 12, 1);
+    private DateOnly Maximum => new(Math.Min(9999, Math.Max(Today.Year, Month.Year) + 10),
+        Math.Max(Today.Year, Month.Year) + 10 >= 9999 ? 11 : 12, 1);
 
     protected override void OnParametersSet()
     {
@@ -35,5 +36,5 @@
         return Selected.InvokeAsync(month);
     }
 
-    private void Apply() => Navigation.NavigateTo($"{Path}?month={selection:yyyy-MM}", forceLoad: true);
+    private void Apply() => Navigation.NavigateTo(FinanceNavigation.WithMonth(Path, selection, Context), forceLoad: true);
 }

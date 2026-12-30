@@ -13,7 +13,7 @@
 @if (receipt is { } view)
 {
     <div class="view-heading receipt-controls">
-        <a class="view-back" href="@CashHref" data-enhance-nav="false">Ir a caja</a>
+        <a class="view-back" href="@BackHref" data-enhance-nav="false">@BackText</a>
         @if (view.Status == PaymentStatus.Posted)
         {
             <MudBlazor.MudButton Variant="MudBlazor.Variant.Filled" Color="MudBlazor.Color.Primary"
@@ -42,7 +42,7 @@
 }
 else
 {
-    <ViewHeading Title="Justificante interno de cobro" BackHref="@CashHref" BackText="Ir a caja" />
+    <ViewHeading Title="Justificante interno de cobro" BackHref="@BackHref" BackText="@BackText" />
     @if (error is null)
     {
         <p role="status">Cargando justificante…</p>
@@ -58,11 +58,16 @@ else
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid PaymentId { get; set; }
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "chargeReturn")] public string? ChargeReturn { get; set; }
     [SupplyParameterFromQuery(Name = "through")] public string? ThroughQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private PaymentReceiptView? receipt;
     private string? error;
     private bool canRetry;
+    private string? ValidChargeReturn => receipt?.ChargeIds.Select(id =>
+        FinanceNavigation.LocalReturn(ChargeReturn, $"/academy/{AcademyId}/billing/charges/{id}/payments")).FirstOrDefault(link => link is not null);
+    private string BackHref => ValidChargeReturn ?? CashHref;
+    private string BackText => ValidChargeReturn is null ? "Ir a caja" : "Volver a cobros de cuota";
     private string CashHref => $"/academy/{AcademyId}/billing/cash" +
         (DateOnly.TryParseExact(FromQuery, "yyyy-MM-dd", out var from) &&
          DateOnly.TryParseExact(ThroughQuery, "yyyy-MM-dd", out var through) && through >= from

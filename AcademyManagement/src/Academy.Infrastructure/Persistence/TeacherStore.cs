@@ -65,7 +65,7 @@ public sealed partial class AcademyStore
         email = email.Trim();
         phone = phone.Trim();
         accountEmail = accountEmail.Trim();
-        if (name.Length is < 1 or > 160 || phone.Length > 40 ||
+        if (name.Length is < 1 or > 160 || !Academy.Domain.ContactPhone.IsValid(phone) ||
             email.Length > 256 || (email.Length > 0 && !new EmailAddressAttribute().IsValid(email)))
             throw new ArgumentException("Invalid teacher details.");
 

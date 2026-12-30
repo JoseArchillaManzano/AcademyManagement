@@ -76,7 +76,7 @@
         <Row Context="item">
             <td><span>@Date(item.Date) · @PaymentMethodText.Label(item.Method) · @Money(item.Amount) @view.Currency</span></td>
             <td>
-                <a class="receipt-link" href="@($"/academy/{AcademyId}/billing/payments/{item.Id}/receipt")" data-enhance-nav="false">Ver justificante</a>
+                <a class="receipt-link" href="@ReceiptLink(item.Id)" data-enhance-nav="false">Ver justificante</a>
                 @if (item.Status == PaymentStatus.Voided)
                 {
                     <span class="status-chip charge-overdue">Anulado</span>
@@ -126,6 +126,7 @@ else if (message.Length == 0)
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid ChargeId { get; set; }
     [SupplyParameterFromQuery(Name = "record")] public bool OpenOnArrival { get; set; }
+    [SupplyParameterFromQuery(Name = "billingReturn")] public string? BillingReturn { get; set; }
     [SupplyParameterFromQuery] public string? AnnualStart { get; set; }
     [SupplyParameterFromQuery] public string? AnnualDebt { get; set; }
     [SupplyParameterFromQuery] public string? AnnualFilter { get; set; }
@@ -145,10 +146,24 @@ else if (message.Length == 0)
     private bool busy, paymentOpen;
     private string actor = "", message = "";
     private bool AnnualOrigin => DateOnly.TryParseExact(AnnualStart, "yyyy-MM-dd", out var start) && start.Year < 9999;
+    private string BillingPath => $"/academy/{AcademyId}/billing/preview";
+    private string? ValidBillingReturn => FinanceNavigation.LocalReturn(BillingReturn, BillingPath);
     private string BackLink => AnnualOrigin
         ? $"/academy/{AcademyId}/billing/annual?start={AnnualStart}&studentFilter={(AnnualFilter is "active" or "inactive" ? AnnualFilter : "all")}&debtFilter={(AnnualDebt is "due" or "late" or "settled" or "none" ? AnnualDebt : "all")}"
-        : $"/academy/{AcademyId}/billing/preview" +
-        (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
+        : ValidBillingReturn ?? BillingPath + (overview is { } view ? $"?month={view.Month:yyyy-MM-dd}" : "");
+
+    private string ReceiptLink(Guid paymentId)
+    {
+        var chargeReturn = FinanceNavigation.Link($"/academy/{AcademyId}/billing/charges/{ChargeId}/payments", new Dictionary<string, string?>
+        {
+            ["annualStart"] = AnnualOrigin ? AnnualStart : null,
+            ["annualFilter"] = AnnualOrigin && AnnualFilter is ("active" or "inactive") ? AnnualFilter : null,
+            ["annualDebt"] = AnnualOrigin && AnnualDebt is ("due" or "late" or "settled" or "none") ? AnnualDebt : null,
+            ["billingReturn"] = AnnualOrigin ? null : ValidBillingReturn
+        });
+        return FinanceNavigation.Link($"/academy/{AcademyId}/billing/payments/{paymentId}/receipt",
+            new Dictionary<string, string?> { ["chargeReturn"] = chargeReturn });
+    }
 
     protected override async Task OnParametersSetAsync()
     {

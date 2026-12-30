@@ -147,7 +147,7 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
     private ClosureImpact? impact;
     private DateOnly? selected, from, through;
     private DateOnly monthSelection;
-    private DateOnly Maximum => new(Math.Min(9998, monthSelection.Year + 10), 12, 1);
+    private DateOnly Maximum => new(Math.Min(9998, (selected ?? monthSelection).Year + 10), 12, 1);
     private CalendarExceptionType type;
     private string actor = "", reason = "";
     private string? error, editorError;

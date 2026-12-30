@@ -111,7 +111,7 @@
     private DateOnly? start;
     private DateOnly monthSelection;
     private string debt = "all";
-    private DateOnly Maximum => new(Math.Min(9998, Math.Max(currentMonth.Year, monthSelection.Year) + 10), 12, 1);
+    private DateOnly Maximum => new(Math.Min(9998, Math.Max(currentMonth.Year, months.Length > 0 ? months[0].Year : currentMonth.Year) + 10), 12, 1);
     private void Apply() => Navigation.NavigateTo($"{AnnualPath}?start={monthSelection:yyyy-MM}&studentFilter={filter}&debtFilter={debt}", forceLoad: true);
     [SupplyParameterFromQuery] public string? DebtFilter { get; set; }
     private Dictionary<Guid, decimal> balances = [];

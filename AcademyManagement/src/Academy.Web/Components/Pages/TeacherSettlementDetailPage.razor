@@ -3,6 +3,7 @@
 @rendermode @(new InteractiveServerRenderMode(prerender: false))
 @using Academy.Domain.Academic
 @using Academy.Domain.Billing
+@using Academy.Domain.Teachers
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
@@ -13,7 +14,7 @@
 
 <PageTitle>Detalle de liquidación</PageTitle>
 <ViewHeading Title="@(view is null ? "Detalle de liquidación" : $"Liquidación · {view.Summary.Teacher}")"
-             BackHref="@BackLink" BackText="Volver a liquidaciones" />
+             BackHref="@BackLink" BackText="@(view?.IsOwner == false ? "Volver a Mis liquidaciones" : "Volver a pagos a profesores")" />
 @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
 @if (busy) { <MudProgressLinear Indeterminate="true" aria-label="Cargando liquidación" /> }
@@ -72,10 +73,16 @@
             @if (action == ActionKind.Decide)
             {
                 <p>@selectedLine?.Group · @selectedLine?.Date.ToString("dd/MM/yyyy")</p>
+                @if (selectedLine is { } selected)
+                {
+                    <p>Clase cancelada · @(detail.CancellationReasons.GetValueOrDefault(selected.SessionId) ?? "Motivo no disponible en el registro")</p>
+                    <p>Si la remuneración está pendiente, debes decidir si se abona al profesor. Esta decisión no registra ningún pago.</p>
+                }
                 <label>Remuneración
-                    <select @bind="payable">
-                        <option value="true">Remunerable</option>
-                        <option value="false">No remunerable</option>
+                    <select @bind="payChoice">
+                        <option value="">Selecciona una decisión</option>
+                        <option value="yes">Remunerar</option>
+                        <option value="no">No remunerar</option>
                     </select>
                 </label>
             }
@@ -114,7 +121,7 @@
             }
             <div class="form-actions">
                 <button type="button" class="@(action is ActionKind.VoidPayment or ActionKind.Revoke ? "danger-confirm" : "primary-action")"
-                        disabled="@((NeedsReason(action) && string.IsNullOrWhiteSpace(reason)) || (action == ActionKind.Adjust && AdjustedTotal(summary.Total) is null))"
+                        disabled="@((NeedsReason(action) && string.IsNullOrWhiteSpace(reason)) || (action == ActionKind.Adjust && AdjustedTotal(summary.Total) is null) || (action == ActionKind.Decide && payChoice is not ("yes" or "no")))"
                         @onclick="Confirm">Confirmar</button>
                 <button type="button" class="quiet-action" @onclick="Clear">Cancelar</button>
             </div>
@@ -131,6 +138,16 @@
             <td>@TeacherSettlementText.Money(line.Amount, summary.Currency)</td>
             <td>
                 @TeacherSettlementText.LineStatus(line)
+                @if (line.Issue == TeacherSettlementIssue.PendingDecision && line.SessionStatus == ClassSessionStatus.Cancelled)
+                {
+                    <div class="finance-warning">Clase cancelada</div>
+                    @if (detail.IsOwner)
+                    {
+                        <div>@(detail.CancellationReasons.GetValueOrDefault(line.SessionId) ?? "Motivo no disponible")</div>
+                    }
+                }
+            </td>
+            <td>
                 @if (detail.IsOwner && draft && line.SessionStatus == ClassSessionStatus.Cancelled)
                 {
                     <button disabled="@busy" @onclick="() => Begin(ActionKind.Decide, line: line)">Decidir remuneración</button>
@@ -202,7 +219,7 @@
 }
 
 @code {
-    private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado"];
+    private static readonly string[] Columns = ["Sesión", "Duración", "Tarifa por hora", "Importe", "Estado", "Acciones"];
     private enum ActionKind { Decide, Adjust, Approve, Pay, VoidPayment, Revoke }
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "pay")] public string? PayQuery { get; set; }
@@ -217,7 +234,8 @@
     private PaymentMethod paymentMethod;
     private DateOnly? paymentDate;
     private decimal? adjustment;
-    private bool payable, busy;
+    private bool busy;
+    private string payChoice = "";
     private string actor = "", reason = "";
     private string? error, message;
     private string BackLink => $"/academy/{AcademyId}/settlements" +
@@ -251,7 +269,7 @@
         selectedLine = line;
         selectedPayment = paymentId;
         operation = Guid.NewGuid();
-        payable = line?.Payable ?? true;
+        payChoice = line?.Payable switch { true => "yes", false => "no", _ => "" };
         paymentDate = view?.Today;
         paymentMethod = PaymentMethod.BankTransfer;
         adjustment = null;
@@ -279,7 +297,8 @@
         switch (action)
         {
             case ActionKind.Decide when selectedLine is { } line:
-                await Store.DecideTeacherSessionPayAsync(actor, AcademyId, line.SessionId, line.Payable, payable, reason, default);
+                if (payChoice is not ("yes" or "no")) { error = "Selecciona una decisión de remuneración."; return; }
+                await Store.DecideTeacherSessionPayAsync(actor, AcademyId, line.SessionId, line.Payable, payChoice == "yes", reason, default);
                 await Store.GenerateTeacherSettlementDraftsAsync(actor, AcademyId, detail.Month, default);
                 break;
             case ActionKind.Adjust:

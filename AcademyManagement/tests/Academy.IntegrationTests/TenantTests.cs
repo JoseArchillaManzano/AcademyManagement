@@ -93,6 +93,11 @@ public class TenantTests
         Assert.Equal("Tutor sintético", Assert.Single(linked.Guardians));
         var contacts = await access.StudentContactsAsync(ownerA, a.Id, linked.Id, default);
         var shared = Assert.Single(contacts.Guardians);
+        await Assert.ThrowsAsync<ArgumentException>(() => access.UpdateGuardianContactAsync(ownerA, a.Id, linked.Id,
+            shared.Id, shared.Version, shared.Name, "tutor@example.invalid", "gfgfd", default));
+        await Assert.ThrowsAsync<ArgumentException>(() => access.UpdateStudentContactAsync(ownerA, a.Id, linked.Id,
+            contacts.Student.Version, "alumno@example.invalid", "abc123456789", default));
+        Assert.Equal(shared.Phone, Assert.Single((await access.StudentContactsAsync(ownerA, a.Id, linked.Id, default)).Guardians).Phone);
         await access.UpdateGuardianContactAsync(ownerA, a.Id, linked.Id, shared.Id, shared.Version, shared.Name,
             "tutor@example.invalid", "000000000", default);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -104,6 +109,8 @@ public class TenantTests
         Assert.Empty(await access.StudentsAsync(ownerB, b.Id, "Ana María", default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.RegisterStudentAsync(ownerA, b.Id,
             "Ana", "Ejemplo", new DateOnly(2026, 9, 1), "", default));
+        await Assert.ThrowsAsync<ArgumentException>(() => access.SaveTeacherAsync(ownerA, a.Id, null, 0,
+            "Profesor teléfono inválido", "docente@example.invalid", "gfgfd", true, "", default));
         await access.SaveTeacherAsync(ownerA, a.Id, null, 0, "Profesor sintético", "docente@example.invalid",
             "", true, "", default);
         var teacher = Assert.Single(await access.TeachersAsync(ownerA, a.Id, "sintético", default));

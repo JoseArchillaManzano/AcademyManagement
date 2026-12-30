@@ -52,8 +52,8 @@
             }
             else
             {
-                <StatisticsMonthPicker Label="Mes inicial" Max="@ExpenseMax(period.Today, startMonth)" @bind-Value="startMonth" />
-                <StatisticsMonthPicker Label="Mes final" Max="@ExpenseMax(period.Today, endMonth)" @bind-Value="endMonth" />
+                <StatisticsMonthPicker Label="Mes inicial" Max="@ExpenseMax(period.Today, period.From)" @bind-Value="startMonth" />
+                <StatisticsMonthPicker Label="Mes final" Max="@ExpenseMax(period.Today, period.Through)" @bind-Value="endMonth" />
             }
             <button type="button" class="primary-action" @onclick="ApplyRange">Mostrar gastos</button>
             <div class="finance-range-shortcuts" role="group" aria-label="Periodos rápidos">

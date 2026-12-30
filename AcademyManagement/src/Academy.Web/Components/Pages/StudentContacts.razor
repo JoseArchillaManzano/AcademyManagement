@@ -68,7 +68,10 @@ else { <button @onclick="Refresh">Volver a consultar</button> }
                     <label>Correo de contacto<input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(email))" @bind="email" @bind:after="() => fieldErrors.Clear(nameof(email))" /></label>
                     <FieldError Errors="fieldErrors" Field="@nameof(email)" />
                 </div>
-                <label>Teléfono de contacto<input type="tel" maxlength="40" @bind="phone" /></label>
+                <div class="validated-field">
+                    <label>Teléfono de contacto<input type="tel" maxlength="40" @attributes="fieldErrors.Attributes(nameof(phone))" @bind="phone" @bind:after="() => fieldErrors.Clear(nameof(phone))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(phone)" />
+                </div>
             }
         </fieldset>
     </DialogContent>
@@ -152,6 +155,8 @@ else { <button @onclick="Refresh">Volver a consultar</button> }
         if (isGuardian && string.IsNullOrWhiteSpace(name)) fieldErrors.Add(nameof(name), "Introduce el nombre del tutor.");
         if (!string.IsNullOrWhiteSpace(email) && !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email.Trim()))
             fieldErrors.Add(nameof(email), "Introduce un correo de contacto válido.");
+        if (!Academy.Domain.ContactPhone.IsValid(phone))
+            fieldErrors.Add(nameof(phone), "Introduce un teléfono válido (puede incluir prefijo internacional).");
         if (fieldErrors.Any) return;
         var changed = isGuardian
             ? await Store.UpdateGuardianContactAsync(actor, AcademyId, StudentId, contact.Id, contact.Version, name, email, phone, default)

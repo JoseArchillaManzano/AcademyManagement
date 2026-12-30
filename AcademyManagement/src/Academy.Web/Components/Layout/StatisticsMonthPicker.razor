@@ -6,13 +6,13 @@
         <select disabled="@Disabled" aria-label="@($"{Label} (mes)")" @bind:get="Value.Month" @bind:set="ChangeMonth">
             @for (var month = 1; month <= (Value.Year == Max.Year ? Max.Month : 12); month++)
             {
-                <option value="@month">@Spanish.DateTimeFormat.GetMonthName(month)</option>
+                <option @key="month" value="@month">@Spanish.DateTimeFormat.GetMonthName(month)</option>
             }
         </select>
         <select disabled="@Disabled" aria-label="@($"{Label} (año)")" @bind:get="Value.Year" @bind:set="ChangeYear">
             @for (var year = Max.Year; year >= Math.Min(Math.Max(1, Max.Year - 100), Value.Year); year--)
             {
-                <option value="@year">@year</option>
+                <option @key="year" value="@year">@year</option>
             }
         </select>
     </div>
