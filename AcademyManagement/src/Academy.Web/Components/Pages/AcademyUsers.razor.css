@@ -1,0 +1,12 @@
+.users-directory { margin: 20px 0; }
+.users-directory ::deep .records-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px 16px; }
+.users-directory ::deep .records-filters label { flex: 1 1 14rem; max-width: 22rem; min-width: 0; margin: 0; padding: 0; }
+.users-directory ::deep .records-filters input, .users-directory ::deep .records-filters select { width: 100%; max-width: none; }
+.users-directory ::deep .records-clear-search { order: 3; margin: 0; }
+.users-directory ::deep td { overflow-wrap: anywhere; }
+.users-legacy { border: 1px solid var(--mud-palette-divider); border-radius: 10px; padding: 16px; background: var(--mud-palette-surface); }
+.users-legacy summary { cursor: pointer; font-weight: 600; }
+.users-legacy label { max-width: 30rem; }
+@media (max-width: 600px) {
+    .users-directory ::deep .records-filters label { flex-basis: 100%; max-width: none; }
+}

@@ -20,19 +20,19 @@
 @if (rights is { } entries)
 {
     <div class="metric-strip">
-        <MetricCard Label="Derechos disponibles">@entries.Count(r => State(r) == RecoveryState.Available)</MetricCard>
+        <MetricCard Label="Recuperaciones por reservar">@entries.Count(r => State(r) == RecoveryState.Available)</MetricCard>
         <MetricCard Label="Reservas vigentes">@entries.Count(r => State(r) == RecoveryState.Reserved)</MetricCard>
         <MetricCard Label="Pendientes de revisión">@entries.Count(r => State(r) == RecoveryState.Review)</MetricCard>
         <MetricCard Label="Recuperaciones asistidas">@entries.Count(r => State(r) == RecoveryState.Completed)</MetricCard>
     </div>
-    <p>Un derecho permite reservar una sesión compatible. Se consume al confirmar la asistencia a la recuperación.</p>
+    <p>Una recuperación disponible permite reservar otra clase compatible. Se consume al confirmar la asistencia a esa clase.</p>
     <div class="recovery-directory">
     <RecordsTable @key="AcademyId" TItem="RecoveryRightView" Label="Derechos de recuperación" Columns="@Columns" Items="@Filtered"
                   SearchLabel="Buscar por alumno o grupo" SearchText="@(r => $"{r.Student} {r.Group}")"
                   IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
                   ResetPageToken="@filter.ToString()" EmptyText="@(entries.Count == 0 ? "No hay derechos de recuperación." : "No hay derechos con estos filtros.")">
         <FilterContent>
-            <label>Estado del derecho
+            <label>Estado de la recuperación
                 <select @bind="filter" disabled="@busy">
                     <option value="@RecoveryState.All">Todos</option>
                     @foreach (var value in Enum.GetValues<RecoveryState>().Where(s => s != RecoveryState.All))
@@ -120,26 +120,44 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
                 {
                     <p>Reserva actual: @When(previous.Start) · @previous.Group. Solo se sustituirá si confirmas un cambio válido.</p>
                 }
+                <details class="recovery-criteria">
+                    <summary>¿Qué sesiones aparecen y por qué?</summary>
+                    <ul>
+                        <li>Clases futuras ya programadas, en grupos activos, sin cierre vigente.</li>
+                        <li>Mismo servicio educativo y duración (@selected.Minutes min); nivel del alumno compatible cuando el grupo exige niveles.</li>
+                        <li>Plazas libres, sin participación activa del alumno en esa sesión ni solapamiento con otras clases o reservas.</li>
+                    </ul>
+                    <p>Se ordenan por fecha. Solo aparecen las sesiones ya generadas; no se exige que sea el mismo profesor.</p>
+                </details>
                 @if (options.Count == 0)
                 {
-                    <p>No hay sesiones compatibles con plazas disponibles. Puedes volver a consultar más adelante.</p>
+                    <MudAlert Severity="Severity.Info">No hay sesiones compatibles con plazas disponibles entre las clases generadas. Puedes volver a consultar más adelante.</MudAlert>
                 }
                 else
                 {
-                    <label>Sesión de recuperación
-                        <select class="recovery-option-select" @bind="target" disabled="@busy">
-                            <option value="@Guid.Empty">Selecciona una sesión</option>
-                            @foreach (var option in options)
-                            {
-                                <option value="@option.Id">@When(option.Start) · @option.Group · @option.Teacher · @option.Seats @(option.Seats == 1 ? "plaza" : "plazas")</option>
-                            }
-                        </select>
-                    </label>
+                    <h3>Sesiones disponibles (@options.Count)</h3>
+                    <div class="recovery-options">
+                        <RecordsTable @key="editing" TItem="RecoveryOption" Label="Sesiones compatibles"
+                                      Columns="@OptionColumns" Items="options" SearchLabel="Buscar por fecha, grupo o profesor"
+                                      SearchText="@(o => $"{When(o.Start)} {o.Group} {o.Teacher}")"
+                                      IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true">
+                            <Row Context="option">
+                                <td><strong>@When(option.Start)</strong><div>@option.Group</div><div class="option-teacher-mobile">@option.Teacher</div></td>
+                                <td>@option.Teacher</td>
+                                <td>@option.Seats</td>
+                                <td><button class="@(target == option.Id ? "primary-action" : "")" disabled="@busy"
+                                            aria-pressed="@(target == option.Id ? "true" : "false")"
+                                            @onclick="() => target = option.Id">@(target == option.Id ? "Elegida" : "Elegir")</button></td>
+                            </Row>
+                        </RecordsTable>
+                    </div>
                     @if (options.FirstOrDefault(o => o.Id == target) is { } chosen)
                     {
-                        <p><strong>@chosen.Group</strong> · @When(chosen.Start) · @chosen.Teacher · @chosen.Seats plazas disponibles al consultar.</p>
+                        <div class="recovery-selection" role="status"><strong>Sesión elegida</strong>
+                            <div>@When(chosen.Start) · @chosen.Group · @chosen.Teacher</div>
+                        </div>
                     }
-                    <p>La disponibilidad se comprueba de nuevo al confirmar.</p>
+                    <p>La disponibilidad y la compatibilidad se comprueban de nuevo al confirmar.</p>
                 }
             }
             else if (change is { } pending)
@@ -185,6 +203,7 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
     private static readonly string[] Columns = ["Alumno y grupo", "Sesión original", "Estado", "Reserva e historial", "Acciones"];
+    private static readonly string[] OptionColumns = ["Fecha y grupo", "Profesor", "Plazas", "Elegir"];
     private static readonly string[] HistoryColumns = ["Sesión", "Estado", "Motivo"];
     private List<RecoveryRightView>? rights;
     private List<RecoveryOption>? options;

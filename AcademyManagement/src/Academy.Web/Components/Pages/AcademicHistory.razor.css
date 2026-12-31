@@ -1,5 +1,5 @@
-.history-note { flex: 1 0 100%; margin: 0; color: var(--mud-palette-text-secondary); }
-.history-catalog { margin-top: 20px; padding: 18px; border: 1px solid var(--mud-palette-divider); border-radius: 12px; background: var(--mud-palette-surface); }
-.history-catalog h2 { margin-top: 0; }
 .history-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border: 0; padding: 0; }
 .history-editor label { width: 100%; }
+.history-current { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 0; }
+.history-current dt { color: var(--mud-palette-text-secondary); }
+.history-current dd { font-weight: 600; margin: 0; }

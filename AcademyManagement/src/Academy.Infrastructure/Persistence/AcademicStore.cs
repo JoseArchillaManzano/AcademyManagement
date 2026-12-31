@@ -8,6 +8,7 @@ namespace Academy.Infrastructure.Persistence;
 public sealed record AcademicYearOption(Guid Id, string Name, DateOnly StartDate, DateOnly EndDate);
 public sealed record LevelOption(Guid Id, string Name, LevelCategory Category);
 public sealed record AcademicRecordRow(Guid YearId, Guid LevelId, string Year, string Level, LevelCategory Category);
+public sealed record AcademicCatalogView(List<AcademicYearOption> Years, List<LevelOption> Levels);
 public sealed record AcademicHistoryView(string StudentName, List<AcademicYearOption> Years, List<LevelOption> Levels,
     List<AcademicRecordRow> Records);
 
@@ -19,18 +20,27 @@ public sealed partial class AcademyStore
             var name = await db.Set<Student>().Where(s => s.Id == studentId)
                 .Select(s => s.FirstName + " " + s.LastName).SingleOrDefaultAsync(token)
                 ?? throw new UnauthorizedAccessException();
-            var years = await db.Set<AcademicYear>().Where(y => y.IsActive).OrderByDescending(y => y.StartDate)
-                .ThenBy(y => y.Name).Select(y => new AcademicYearOption(y.Id, y.Name, y.StartDate, y.EndDate))
-                .ToListAsync(token);
-            var levels = await db.Set<EducationLevel>().Where(l => l.IsActive).OrderBy(l => l.Category)
-                .ThenBy(l => l.SortOrder).ThenBy(l => l.Name).Select(l => new LevelOption(l.Id, l.Name, l.Category))
-                .ToListAsync(token);
+            var catalog = await ReadAcademicCatalog(db, token);
             var history = await db.Set<StudentAcademicRecord>().Where(r => r.StudentId == studentId)
                 .OrderByDescending(r => r.AcademicYear.StartDate).ThenBy(r => r.AcademicYear.Name)
                 .Select(r => new AcademicRecordRow(r.AcademicYearId, r.EducationLevelId, r.AcademicYear.Name,
                     r.EducationLevel.Name, r.EducationLevel.Category)).ToListAsync(token);
-            return new AcademicHistoryView(name, years, levels, history);
+            return new AcademicHistoryView(name, catalog.Years, catalog.Levels, history);
         }, token);
+
+    public Task<AcademicCatalogView> AcademicCatalogAsync(string actor, Guid academy, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, "catalog.manage", false, db => ReadAcademicCatalog(db, token), token);
+
+    private static async Task<AcademicCatalogView> ReadAcademicCatalog(BusinessDb db, CancellationToken token)
+    {
+        var years = await db.Set<AcademicYear>().Where(y => y.IsActive).OrderByDescending(y => y.StartDate)
+            .ThenBy(y => y.Name).Select(y => new AcademicYearOption(y.Id, y.Name, y.StartDate, y.EndDate))
+            .ToListAsync(token);
+        var levels = await db.Set<EducationLevel>().Where(l => l.IsActive).OrderBy(l => l.Category)
+            .ThenBy(l => l.SortOrder).ThenBy(l => l.Name).Select(l => new LevelOption(l.Id, l.Name, l.Category))
+            .ToListAsync(token);
+        return new AcademicCatalogView(years, levels);
+    }
 
     public Task<Guid> AddAcademicYearAsync(string actor, Guid academy, string name, DateOnly start, DateOnly end,
         CancellationToken token) =>

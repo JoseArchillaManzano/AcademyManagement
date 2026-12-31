@@ -9,26 +9,30 @@
 @inject AcademyStore Store
 
 <PageTitle>Política de recuperaciones</PageTitle>
-<ViewHeading Title="Política de recuperaciones" BackHref="@($"/academy/{AcademyId}#settings")" BackText="Volver a configuración" />
+<ViewHeading Title="Política de recuperaciones" BackHref="@($"/academy/{AcademyId}/settings")" BackText="Volver a configuración" />
 @if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
 @if (policy is not null)
 {
     <fieldset disabled="@busy">
         <legend>Concesión de derechos</legend>
-        <label>Política de concesión
-            <select @bind="selected">
-                <option value="@RecoveryGrantPolicy.Manual">Autorización manual para ambas ausencias</option>
-                <option value="@RecoveryGrantPolicy.AutomaticForExcused">Justificadas automáticas y no justificadas con autorización</option>
-                <option value="@RecoveryGrantPolicy.AutomaticForAllAbsences">Concesión automática para ambas ausencias</option>
-            </select>
-        </label>
-        <p>La política se aplica al registrar o corregir una ausencia. Los derechos ya registrados conservan su historial.</p>
-        <p>@(selected switch {
-            RecoveryGrantPolicy.Manual => "Las ausencias justificadas y no justificadas requieren conceder el derecho expresamente desde la asistencia.",
-            RecoveryGrantPolicy.AutomaticForExcused => "Las ausencias justificadas generan un derecho; las no justificadas necesitan una autorización.",
-            _ => "Ambos tipos de ausencia generan derechos según las condiciones vigentes."
-        })</p>
+        <p>Elige qué ocurre al registrar una ausencia. Una recuperación permite reservar otra clase compatible; no equivale por sí sola a una reserva.</p>
+        <div class="policy-options">
+            @foreach (var value in Enum.GetValues<RecoveryGrantPolicy>())
+            {
+                <label class="policy-option @(selected == value ? "policy-selected" : "")">
+                    <input type="radio" name="recovery-policy" checked="@(selected == value)" @onchange="() => selected = value" />
+                    <span><strong>@PolicyTitle(value)</strong>
+                        <span class="policy-comparison">
+                            <span>Justificada: <b>@(value == RecoveryGrantPolicy.Manual ? "Autorización manual" : "Automática")</b></span>
+                            <span>No justificada: <b>@(value == RecoveryGrantPolicy.AutomaticForAllAbsences ? "Automática" : "Autorización manual")</b></span>
+                        </span>
+                        <span>@PolicyExample(value)</span>
+                    </span>
+                </label>
+            }
+        </div>
+        <p>La política se aplica al registrar o corregir una ausencia. Cambiarla no recalcula automáticamente los derechos existentes.</p>
         <div class="form-actions">
             <button class="primary-action" disabled="@(selected == policy.Policy)" @onclick="Save">Guardar política</button>
             <button class="quiet-action" disabled="@(selected == policy.Policy)" @onclick="Discard">Descartar cambios</button>
@@ -54,6 +58,18 @@ else if (canReload) { <button @onclick="Load">Reintentar</button> }
         await Load();
     }
 
+    private static string PolicyTitle(RecoveryGrantPolicy value) => value switch
+    {
+        RecoveryGrantPolicy.Manual => "Autorizar cada ausencia",
+        RecoveryGrantPolicy.AutomaticForExcused => "Automática solo para justificadas",
+        _ => "Automática para todas las ausencias"
+    };
+    private static string PolicyExample(RecoveryGrantPolicy value) => value switch
+    {
+        RecoveryGrantPolicy.Manual => "Por ejemplo, una falta por enfermedad no permite reservar otra clase hasta que se conceda el derecho desde Asistencia.",
+        RecoveryGrantPolicy.AutomaticForExcused => "Por ejemplo, una falta justificada por enfermedad genera el derecho; una falta sin justificar necesita autorización.",
+        _ => "Por ejemplo, tanto una falta justificada como una sin justificar generan el derecho según las condiciones vigentes."
+    };
     private Task Load() => Run(Read);
     private void Discard() { if (policy is { } current) selected = current.Policy; }
 

@@ -1,0 +1,110 @@
+@page "/academy/{AcademyId:guid}/settings"
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@using System.Security.Claims
+@using Academy.Application.Academies
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using MudBlazor
+@inject IAcademyAccess Access
+<PageTitle>Configuración</PageTitle>
+<ViewHeading Title="Configuración" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a inicio" />
+@if (message != null) { <p role="status">@message</p> }
+@if (profile != null)
+{
+    <section class="settings-section">
+        <h2>Datos de la academia</h2>
+        <div class="settings-name">
+            <div class="validated-field">
+                <label>Nombre de la academia<input @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" maxlength="160" /></label>
+                <FieldError Errors="fieldErrors" Field="@nameof(name)" />
+            </div>
+            <button class="primary-action" disabled="@busy" @onclick="Save">Guardar nombre</button>
+        </div>
+    </section>
+    <div class="settings-grid">
+        <section class="settings-section">
+            <h2>Organización académica</h2>
+            <p>Gestiona los cursos académicos y consulta el catálogo de niveles.</p>
+            <a href="@($"/academy/{AcademyId}/settings/academic")">Cursos académicos y niveles</a>
+        </section>
+        <section class="settings-section">
+            <h2>Recuperaciones</h2>
+            <p>Define cuándo una ausencia genera una recuperación y cuándo requiere autorización.</p>
+            <a href="@($"/academy/{AcademyId}/recovery/settings")">Política de recuperaciones</a>
+        </section>
+        <section class="settings-section">
+            <h2>Permisos económicos del profesorado</h2>
+            <p>Decide si los docentes pueden consultar sus propios importes aprobados y pagos.</p>
+            <a href="@($"/academy/{AcademyId}/settlements/access")">Consulta de pagos por profesores</a>
+        </section>
+        <section class="settings-section">
+            <h2>Mantenimiento</h2>
+            <p>Para incidencias o generación manual de clases. En el día a día utiliza la Agenda.</p>
+            <a href="@($"/academy/{AcademyId}/sessions")">Mantenimiento de clases</a>
+        </section>
+    </div>
+}
+else if (message == null) { <p role="status">Cargando configuración…</p> }
+@code {
+    private readonly FieldErrors fieldErrors = new();
+    [Parameter] public Guid AcademyId { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private ProfileView? profile;
+    private string? message;
+    private string name = "";
+    private string userId = "";
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        profile = null;
+        message = null;
+        userId = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Load();
+    }
+
+    private async Task Load()
+    {
+        var id = AcademyId;
+        try
+        {
+            var value = await Access.ReadAsync(userId, id, default);
+            if (id != AcademyId) return;
+            if (!value.CanManage) { Denied(); return; }
+            profile = value;
+            name = value.Name;
+        }
+        catch (UnauthorizedAccessException) { Denied(); }
+    }
+
+    private async Task Save()
+    {
+        if (profile == null || busy) return;
+        fieldErrors.Clear();
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            fieldErrors.Add(nameof(name), "Introduce el nombre de la academia.");
+            return;
+        }
+        busy = true;
+        try
+        {
+            await Access.RenameAsync(userId, AcademyId, profile.Id, profile.Version, name, default);
+            message = "Nombre guardado.";
+            await Load();
+        }
+        catch (UnauthorizedAccessException) { Denied(); }
+        catch (ArgumentException) { fieldErrors.Add(nameof(name), "Introduce un nombre de entre 1 y 160 caracteres."); }
+        catch (DbUpdateConcurrencyException) { message = "El nombre ha cambiado. Revisa el valor actual."; await Load(); }
+        catch (DbUpdateException) { message = "No se ha podido guardar el cambio. Vuelve a cargar la academia."; }
+        finally { busy = false; }
+    }
+
+    private void Denied()
+    {
+        profile = null;
+        name = "";
+        message = "Acceso denegado. Selecciona una academia autorizada.";
+    }
+}

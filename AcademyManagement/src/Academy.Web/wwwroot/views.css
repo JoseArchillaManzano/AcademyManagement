@@ -478,3 +478,19 @@ button.danger-action:hover:not(:disabled), button.quiet-action:hover:not(:disabl
 }
 
 .billing-detail .cancelled-charge-line { background:#fff8e9; }
+
+/* Recuperaciones: selección de sesión dentro del diálogo. */
+.recovery-criteria { border: 1px solid var(--mud-palette-divider); border-radius: 8px; padding: 12px; margin-block: 12px; }
+.recovery-criteria summary { cursor: pointer; font-weight: 600; }
+.recovery-criteria ul { list-style: disc; padding-inline-start: 24px; margin-block: 8px; }
+.recovery-options { min-width: 0; }
+.recovery-options .records-table td { vertical-align: middle; overflow-wrap: anywhere; }
+.recovery-selection { background: var(--mud-palette-background); border-radius: 8px; padding: 12px; margin-top: 12px; }
+.option-teacher-mobile { display: none; }
+@media (max-width: 600px) {
+    .recovery-options .records-table :is(th,td):nth-child(2) { display: none; }
+    .recovery-options .records-table .empty-records { display: table-cell !important; }
+    .option-teacher-mobile { display: block; font-size: .85rem; }
+    .recovery-options .records-table button { padding: 6px; white-space: normal; }
+    .recovery-options .table-pager { padding-inline: 8px; }
+}

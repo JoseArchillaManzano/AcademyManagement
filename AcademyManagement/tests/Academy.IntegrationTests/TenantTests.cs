@@ -55,6 +55,11 @@ public class TenantTests
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() =>
             access.SetAcademicLevelAsync(ownerA, a.Id, student.Id, next, level, null, default));
         Assert.True(await access.SetAcademicLevelAsync(ownerA, a.Id, student.Id, next, level, higher, default));
+        var academicCatalog = await access.AcademicCatalogAsync(ownerA, a.Id, default);
+        Assert.Equal(2, academicCatalog.Years.Count);
+        Assert.Contains(academicCatalog.Levels, item => item.Id == level);
+        Assert.DoesNotContain(academicCatalog.Levels, item => item.Id == foreign);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.AcademicCatalogAsync(ownerB, a.Id, default));
         var history = await access.AcademicHistoryAsync(ownerA, a.Id, student.Id, default);
         Assert.Collection(history.Records,
             item => { Assert.Equal(next, item.YearId); Assert.Equal(level, item.LevelId); },
@@ -682,6 +687,12 @@ public class TenantTests
             access.RenameAsync(ownerA, a.Id, profileA.Id, profileA.Version, "Antiguo", default));
 
         await provision.AddTeacherAsync(ownerB, b.Id, "a@example.invalid", default);
+        var accountWithoutProfile = Assert.Single(await access.UnlinkedTeacherAccountsAsync(ownerB, b.Id, default));
+        Assert.Equal("a@example.invalid", accountWithoutProfile.Email);
+        Assert.Equal(TeacherAccessStatus.Active, accountWithoutProfile.Access);
+        Assert.Empty(await access.UnlinkedTeacherAccountsAsync(ownerA, a.Id, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.UnlinkedTeacherAccountsAsync(ownerA, b.Id, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.AcademicCatalogAsync(ownerA, b.Id, default));
         Assert.Equal(2, (await access.ListAsync(ownerA, default)).Count);
         Assert.False((await access.ReadAsync(ownerA, b.Id, default)).CanManage);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
@@ -689,6 +700,8 @@ public class TenantTests
         var member = await db.Memberships.SingleAsync(m => m.AcademyId == b.Id && m.UserId == ownerA);
         member.IsActive = false;
         await db.SaveChangesAsync();
+        Assert.Equal(TeacherAccessStatus.Disabled,
+            Assert.Single(await access.UnlinkedTeacherAccountsAsync(ownerB, b.Id, default)).Access);
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.ReadAsync(ownerA, b.Id, default));
 
         await using var tenant = AcademyStore.ForTenant(db, a.Id);

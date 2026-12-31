@@ -4,111 +4,57 @@
 @using System.Security.Claims
 @using Academy.Application.Academies
 @using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.EntityFrameworkCore
-@using MudBlazor
 @inject IAcademyAccess Access
+@inject NavigationManager Navigation
 <PageTitle>Academia</PageTitle>
 @if (message != null) { <p role="status">@message</p> }
-@if (profile != null)
+@if (profile is { } current)
 {
-    @if (profile.CanManage)
+    @if (current.CanManage)
     {
-        <h1>@profile.Name</h1>
+        <h1>@current.Name</h1>
         <OwnerDashboard @key="AcademyId" AcademyId="AcademyId" />
-        <div class="form-pair">
-        <section id="settings"><h2>Configuración</h2>
-            <h3>Datos de la academia</h3>
-            <div class="validated-field">
-                <label>Nombre de la academia<input @attributes="fieldErrors.Attributes(nameof(name))" @bind="name" @bind:after="() => fieldErrors.Clear(nameof(name))" maxlength="160" /></label>
-                <FieldError Errors="fieldErrors" Field="@nameof(name)" />
-            </div>
-            <button class="primary-action" disabled="@busy" @onclick="Save">Guardar nombre</button>
-            <h3>Políticas y permisos</h3>
-            <div class="workspace-setting-links">
-                <a href="@($"/academy/{AcademyId}/recovery/settings")" data-enhance-nav="false">Política de recuperaciones</a>
-                <a href="@($"/academy/{AcademyId}/settlements/access")" data-enhance-nav="false">Acceso docente a liquidaciones</a>
-            </div>
-            <h3>Mantenimiento</h3>
-            <p><a href="@($"/academy/{AcademyId}/sessions")" data-enhance-nav="false">Mantenimiento de clases</a></p>
-            <p>Para incidencias o generación manual de clases. En el día a día utiliza la Agenda.</p>
-        </section>
-        <section id="users"><h2>Usuarios</h2>
-            <h3>Acceso de profesores</h3>
-            <p>Asigna una cuenta de acceso. Para crear una ficha docente y configurar tarifas, utiliza <a href="@($"/academy/{AcademyId}/teachers")">Profesores</a>.</p>
-            <form method="post" action="@($"/academies/{AcademyId}/teachers")">
-                <AntiforgeryToken />
-                <label>Correo del profesor<input type="email" name="email" maxlength="256" required /></label>
-                <div class="form-actions"><button class="primary-action" type="submit">Asignar acceso docente</button></div>
-            </form>
-        </section>
-        </div>
     }
     else
     {
-        <TeacherAgenda AcademyId="AcademyId" AcademyName="@profile.Name" />
+        <TeacherAgenda AcademyId="AcademyId" AcademyName="@current.Name" />
     }
 }
 else if (message == null) { <p role="status">Cargando academia…</p> }
 @code {
-    private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery] public bool Added { get; set; }
     [SupplyParameterFromQuery] public bool Invalid { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private ProfileView? profile;
     private string? message;
-    private string name = "";
-    private string userId = "";
-    private bool busy;
 
     protected override async Task OnParametersSetAsync()
     {
         profile = null;
-        message = Added ? "Profesor asignado." : Invalid ? "Revisa el correo del profesor." : null;
-        userId = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        await Load();
-    }
-
-    private async Task Load()
-    {
+        message = null;
         var id = AcademyId;
+        var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         try
         {
-            var value = await Access.ReadAsync(userId, id, default);
+            var value = await Access.ReadAsync(actor, id, default);
             if (id != AcademyId) return;
+            if (value.CanManage)
+            {
+                var fragment = new Uri(Navigation.Uri).Fragment;
+                if (Added || Invalid || fragment == "#users")
+                {
+                    Navigation.NavigateTo($"/academy/{id}/users{(Added ? "?added=true" : Invalid ? "?invalid=true" : "")}", replace: true);
+                    return;
+                }
+                if (fragment == "#settings")
+                {
+                    Navigation.NavigateTo($"/academy/{id}/settings", replace: true);
+                    return;
+                }
+            }
             profile = value;
-            name = value.Name;
         }
-        catch (UnauthorizedAccessException) { Denied(); }
-    }
-
-    private async Task Save()
-    {
-        if (profile == null || busy) return;
-        fieldErrors.Clear();
-        if (string.IsNullOrWhiteSpace(name))
-        {
-            fieldErrors.Add(nameof(name), "Introduce el nombre de la academia.");
-            return;
-        }
-        busy = true;
-        try
-        {
-            await Access.RenameAsync(userId, AcademyId, profile.Id, profile.Version, name, default);
-            message = "Nombre guardado.";
-            await Load();
-        }
-        catch (UnauthorizedAccessException) { Denied(); }
-        catch (ArgumentException) { fieldErrors.Add(nameof(name), "Introduce un nombre de entre 1 y 160 caracteres."); }
-        catch (DbUpdateConcurrencyException) { message = "El nombre ha cambiado. Revisa el valor actual."; await Load(); }
-        catch (DbUpdateException) { message = "No se ha podido guardar el cambio. Vuelve a cargar la academia."; }
-        finally { busy = false; }
-    }
-
-    private void Denied()
-    {
-        profile = null;
-        name = "";
-        message = "Acceso denegado. Selecciona una academia autorizada.";
+        catch (UnauthorizedAccessException) { message = "Acceso denegado. Selecciona una academia autorizada."; }
     }
 }

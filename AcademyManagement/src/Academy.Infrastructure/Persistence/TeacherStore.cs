@@ -12,6 +12,7 @@ public enum TeacherAccessStatus { None, PendingActivation, Active, Disabled }
 public sealed record TeacherRow(Guid Id, string Name, string? Email, string? Phone, bool IsActive,
     string? AccountEmail, TeacherAccessStatus Access, uint Version);
 public sealed class TeacherAccountException(string message) : ArgumentException(message);
+public sealed record UnlinkedTeacherAccount(string Email, TeacherAccessStatus Access);
 public sealed record TeacherRateRow(decimal Price, DateOnly From, DateOnly? To);
 
 public sealed partial class AcademyStore
@@ -20,6 +21,22 @@ public sealed partial class AcademyStore
 
     public Task<List<TeacherRow>> TeachersAsync(string actor, Guid academy, string search, CancellationToken token) =>
         ReadTeachersAsync(actor, academy, null, search.Trim().ToLowerInvariant(), token);
+
+    public Task<List<UnlinkedTeacherAccount>> UnlinkedTeacherAccountsAsync(string actor, Guid academy, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.ManageUsers, false, async (directory, db) =>
+        {
+            var linked = await db.Set<Teacher>().Where(t => t.UserId != null).Select(t => t.UserId!)
+                .Distinct().ToListAsync(token);
+            return await (from membership in directory.Memberships
+                          join user in directory.Users on membership.UserId equals user.Id
+                          where membership.AcademyId == academy && membership.Role == AcademyRoles.Teacher &&
+                                !linked.Contains(membership.UserId)
+                          orderby user.Email
+                          select new UnlinkedTeacherAccount(user.Email ?? "",
+                              !membership.IsActive ? TeacherAccessStatus.Disabled :
+                              user.PasswordHash != null ? TeacherAccessStatus.Active : TeacherAccessStatus.PendingActivation))
+                .ToListAsync(token);
+        }, token);
 
     public Task SaveTeacherAsync(string actor, Guid academy, Guid? id, uint version, string name, string email,
         string phone, bool active, string accountEmail, CancellationToken token) =>

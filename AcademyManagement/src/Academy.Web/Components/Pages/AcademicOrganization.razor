@@ -1,0 +1,167 @@
+@page "/academy/{AcademyId:guid}/settings/academic"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Domain.Academic
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.EntityFrameworkCore
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Organización académica</PageTitle>
+<MudDialogProvider />
+<ViewHeading Title="Organización académica" BackHref="@BackHref" BackText="@(StudentId.HasValue ? "Volver al historial de nivel" : "Volver a configuración")" />
+@if (error is not null && editor == CatalogEditor.None) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (message is not null) { <p role="status">@message</p> }
+@if (catalog is { } view)
+{
+    <section class="academic-section">
+        <div class="academic-section-heading"><h2>Cursos académicos</h2><button class="primary-action" disabled="@busy" @onclick="() => OpenCatalog(CatalogEditor.Year)">Nuevo curso académico</button></div>
+        <p>Los cursos se comparten entre todos los alumnos. Crear uno no cambia los niveles ya registrados.</p>
+        <RecordsTable TItem="AcademicYearOption" Label="Cursos activos" Columns="@YearColumns" Items="view.Years" ShowPaginationOptions="true">
+            <Row Context="year"><td><strong>@year.Name</strong></td><td>@year.StartDate.ToString("dd/MM/yyyy")</td><td>@year.EndDate.AddDays(-1).ToString("dd/MM/yyyy")</td></Row>
+        </RecordsTable>
+    </section>
+    <section class="academic-section">
+        <div class="academic-section-heading"><h2>Niveles educativos</h2><button class="primary-action" disabled="@busy" @onclick="() => OpenCatalog(CatalogEditor.Level)">Nuevo nivel</button></div>
+        <RecordsTable TItem="LevelOption" Label="Niveles activos" Columns="@LevelColumns" Items="view.Levels" ShowPaginationOptions="true">
+            <Row Context="level"><td><strong>@level.Name</strong></td><td>@CategoryLabel(level.Category)</td></Row>
+        </RecordsTable>
+        <p><a href="@($"/academy/{AcademyId}/catalog")">Editar o desactivar niveles en Catálogos</a></p>
+    </section>
+}
+else if (busy) { <p role="status">Cargando catálogo…</p> }
+else { <button @onclick="Refresh">Volver a consultar</button> }
+<MudDialog Visible="@(editor != CatalogEditor.None)" Options="Options">
+    <TitleContent>@(editor == CatalogEditor.Year ? "Nuevo curso académico" : "Nuevo nivel")</TitleContent>
+    <DialogContent>
+        @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+        <fieldset class="history-editor" disabled="@busy" aria-label="Datos del catálogo">
+            @if (editor == CatalogEditor.Year)
+            {
+                <div class="validated-field">
+                    <label>Nombre del curso<input maxlength="120" @bind="yearName" @attributes="fieldErrors.Attributes(nameof(yearName))" @bind:after="() => fieldErrors.Clear(nameof(yearName))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(yearName)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de inicio<input type="date" @bind="start" @attributes="fieldErrors.Attributes(nameof(start))" @bind:after="() => fieldErrors.Clear(nameof(start))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(start)" />
+                </div>
+                <div class="validated-field">
+                    <label>Fecha de fin (exclusiva)<input type="date" @bind="end" @attributes="fieldErrors.Attributes(nameof(end))" @bind:after="() => fieldErrors.Clear(nameof(end))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(end)" />
+                </div>
+                <p>La fecha de fin es el primer día que ya no pertenece al curso.</p>
+            }
+            else
+            {
+                <div class="validated-field">
+                    <label>Nombre del nivel<input maxlength="120" @bind="levelName" @attributes="fieldErrors.Attributes(nameof(levelName))" @bind:after="() => fieldErrors.Clear(nameof(levelName))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(levelName)" />
+                </div>
+                <label>Categoría
+                    <select @bind="category">
+                        @foreach (var item in Enum.GetValues<LevelCategory>())
+                        {
+                            <option value="@item">@CategoryLabel(item)</option>
+                        }
+                    </select>
+                </label>
+            }
+        </fieldset>
+    </DialogContent>
+    <DialogActions>
+        <div class="form-actions">
+            @if (editor == CatalogEditor.Year) { <button class="primary-action" disabled="@busy" @onclick="AddYear">Añadir curso</button> }
+            else { <button class="primary-action" disabled="@busy" @onclick="AddLevel">Añadir nivel</button> }
+            <button class="quiet-action" disabled="@busy" @onclick="CloseCatalog">Cancelar</button>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery] public Guid? StudentId { get; set; }
+    private string BackHref => StudentId is Guid id ? $"/academy/{AcademyId}/students/{id}/history" : $"/academy/{AcademyId}/settings";
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly string[] YearColumns = ["Curso académico", "Inicio", "Último día"];
+    private static readonly string[] LevelColumns = ["Nivel", "Categoría"];
+    private readonly FieldErrors fieldErrors = new();
+    private AcademicCatalogView? catalog;
+    private string actor = "", yearName = "", levelName = "";
+    private string? message, error;
+    private DateOnly? start, end;
+    private LevelCategory category;
+    private enum CatalogEditor { None, Year, Level }
+    private CatalogEditor editor;
+    private bool busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        catalog = null;
+        editor = CatalogEditor.None;
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        await Refresh();
+    }
+
+    private Task Refresh() => Run(Load);
+    private async Task Load() => catalog = await Store.AcademicCatalogAsync(actor, AcademyId, default);
+    private void OpenCatalog(CatalogEditor value)
+    {
+        if (busy) return;
+        editor = value;
+        yearName = levelName = "";
+        start = end = null;
+        category = default;
+        fieldErrors.Clear();
+        error = message = null;
+    }
+    private void CloseCatalog() { editor = CatalogEditor.None; error = null; fieldErrors.Clear(); }
+
+    private Task AddYear() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(yearName)) fieldErrors.Add(nameof(yearName), "Introduce el nombre del curso.");
+        if (start is null) fieldErrors.Add(nameof(start), "Indica la fecha de inicio.");
+        if (end is null || start is not null && end <= start) fieldErrors.Add(nameof(end), "Indica una fecha posterior al inicio.");
+        if (fieldErrors.Any || start is not DateOnly starts || end is not DateOnly ends) return;
+        await Store.AddAcademicYearAsync(actor, AcademyId, yearName, starts, ends, default);
+        CloseCatalog();
+        await Load();
+        message = "Curso añadido.";
+    });
+    private Task AddLevel() => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(levelName)) { fieldErrors.Add(nameof(levelName), "Introduce el nombre del nivel."); return; }
+        await Store.AddEducationLevelAsync(actor, AcademyId, levelName, category, default);
+        CloseCatalog();
+        await Load();
+        message = "Nivel añadido.";
+    });
+
+    private async Task Run(Func<Task> operation)
+    {
+        if (busy) return;
+        busy = true;
+        message = error = null;
+        fieldErrors.Clear();
+        try { await operation(); }
+        catch (UnauthorizedAccessException) { catalog = null; editor = CatalogEditor.None; error = "Acceso denegado."; }
+        catch (ArgumentException) { error = "Revisa los nombres, fechas y opciones seleccionadas."; }
+        catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
+            ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
+            ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
+        {
+            error = "El valor ya existe o el catálogo ha cambiado. Vuelve a revisar los datos.";
+
+        }
+        catch (Npgsql.NpgsqlException) { catalog = null; editor = CatalogEditor.None; error = "No se pudo completar la operación. Vuelve a consultar antes de repetirla."; }
+        finally { busy = false; }
+    }
+
+    private static string CategoryLabel(LevelCategory value) => value switch
+    {
+        LevelCategory.School => "Escolar", LevelCategory.Language => "Idioma", _ => "Otro"
+    };
+}

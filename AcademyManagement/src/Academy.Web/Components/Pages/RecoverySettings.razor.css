@@ -1,0 +1,6 @@
+.policy-options { display: grid; gap: 10px; width: 100%; }
+.policy-option { display: flex; align-items: flex-start; gap: 12px; border: 1px solid var(--mud-palette-divider); border-radius: 10px; padding: 14px; cursor: pointer; width: 100%; margin: 0; }
+.policy-option input { width: auto; margin: 4px 0 0; flex: 0 0 auto; }
+.policy-option > span { display: grid; gap: 8px; min-width: 0; }
+.policy-selected { border-color: var(--mud-palette-primary); background: var(--mud-palette-background); }
+.policy-comparison { display: flex; flex-wrap: wrap; gap: 8px 20px; font-size: .9rem; }

@@ -1,0 +1,127 @@
+@page "/academy/{AcademyId:guid}/users"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@rendermode @(new InteractiveServerRenderMode(prerender: false))
+@using Academy.Application.Academies
+@using Academy.Infrastructure.Persistence
+@using Microsoft.AspNetCore.Components.Authorization
+@using System.Security.Claims
+@using MudBlazor
+@inject AcademyStore Store
+
+<PageTitle>Usuarios</PageTitle>
+<ViewHeading Title="Usuarios" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a inicio">
+    @if (teachers is not null)
+    {
+        <a class="action-link" href="@($"/academy/{AcademyId}/teachers/new?fromUsers=true")">Nuevo profesor</a>
+    }
+</ViewHeading>
+@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (teachers is { } entries && unlinked is { } accounts)
+{
+    @if (Added) { <p role="status">Profesor asignado. Puedes vincular su cuenta a una ficha docente.</p> }
+    @if (Invalid) { <MudAlert Severity="Severity.Warning" role="alert">Revisa el correo del profesor.</MudAlert> }
+    <div class="metric-strip">
+        <MetricCard Label="Sin cuenta vinculada">@entries.Count(t => t.Access == TeacherAccessStatus.None)</MetricCard>
+        <MetricCard Label="Pendientes de activación">@(entries.Count(t => t.Access == TeacherAccessStatus.PendingActivation) + accounts.Count(t => t.Access == TeacherAccessStatus.PendingActivation))</MetricCard>
+        <MetricCard Label="Acceso activo">@(entries.Count(t => t.Access == TeacherAccessStatus.Active) + accounts.Count(t => t.Access == TeacherAccessStatus.Active))</MetricCard>
+        <MetricCard Label="Acceso desactivado">@(entries.Count(t => t.Access == TeacherAccessStatus.Disabled) + accounts.Count(t => t.Access == TeacherAccessStatus.Disabled))</MetricCard>
+    </div>
+    <p>La ficha docente y la cuenta con la que inicia sesión son independientes. Un profesor puede tener clases y tarifas sin tener acceso a la aplicación.</p>
+    <section class="users-directory">
+        <h2>Acceso de profesores</h2>
+        <RecordsTable TItem="TeacherRow" Label="Fichas docentes y acceso" Columns="@Columns" Items="@Filtered"
+                      SearchLabel="Buscar por profesor o correo de acceso" SearchText="@(t => $"{t.Name} {t.AccountEmail}")"
+                      IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true" ResetPageToken="@filter">
+            <FilterContent>
+                <label>Estado del acceso
+                    <select @bind="filter">
+                        <option value="">Todos</option>
+                        @foreach (var value in Enum.GetValues<TeacherAccessStatus>())
+                        {
+                            <option value="@value">@StatusText(value)</option>
+                        }
+                    </select>
+                </label>
+            </FilterContent>
+            <Row Context="teacher">
+                <td><strong>@teacher.Name</strong><div>@(teacher.IsActive ? "Ficha activa" : "Ficha inactiva")</div></td>
+                <td>@(teacher.AccountEmail ?? "Sin vincular")</td>
+                <td><TeacherAccessLabel Status="@teacher.Access" /></td>
+                <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}?fromUsers=true{(teacher.Access == TeacherAccessStatus.None ? "&editAccess=true" : "")}")"
+                       aria-label="@($"{(teacher.Access == TeacherAccessStatus.None ? "Dar acceso a" : "Ver ficha de")} {teacher.Name}")">@(teacher.Access == TeacherAccessStatus.None ? "Dar acceso" : "Ver ficha")</a></td>
+            </Row>
+        </RecordsTable>
+    </section>
+    @if (accounts.Count > 0)
+    {
+        <section class="users-directory">
+            <h2>Cuentas docentes sin ficha (@accounts.Count)</h2>
+            <p>Estas cuentas tienen una asignación de acceso pero aún no están vinculadas a una ficha. Para vincularlas, utiliza el mismo correo de inicio de sesión desde la ficha del profesor.</p>
+            <RecordsTable TItem="UnlinkedTeacherAccount" Label="Cuentas docentes sin ficha" Columns="@AccountColumns" Items="accounts"
+                          SearchLabel="Buscar por correo" SearchText="@(a => a.Email)" AllowClearSearch="true" ShowPaginationOptions="true">
+                <Row Context="account"><td>@account.Email</td><td><TeacherAccessLabel Status="@account.Access" /></td></Row>
+            </RecordsTable>
+        </section>
+    }
+    <details class="users-legacy">
+        <summary>Asignar una cuenta sin ficha docente</summary>
+        <p>Usa esta opción solo si aún no quieres crear la ficha. Para vincular cuenta, horario y tarifas, es preferible hacerlo desde Profesores.</p>
+        <form method="post" action="@($"/academies/{AcademyId}/teachers")">
+            <AntiforgeryToken />
+            <label>Correo del profesor<input type="email" name="email" maxlength="256" required /></label>
+            <div class="form-actions"><button class="primary-action" type="submit">Asignar acceso docente</button></div>
+        </form>
+    </details>
+}
+else if (busy) { <p role="status">Cargando usuarios…</p> }
+else if (canRetry) { <button @onclick="Load">Reintentar</button> }
+
+@code {
+    [Parameter] public Guid AcademyId { get; set; }
+    [SupplyParameterFromQuery] public bool Added { get; set; }
+    [SupplyParameterFromQuery] public bool Invalid { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
+    private static readonly string[] Columns = ["Profesor", "Correo de acceso", "Estado del acceso", "Acciones"];
+    private static readonly string[] AccountColumns = ["Correo de acceso", "Estado del acceso"];
+    private List<TeacherRow>? teachers;
+    private List<UnlinkedTeacherAccount>? unlinked;
+    private string? error;
+    private string actor = "", filter = "";
+    private bool busy, canRetry;
+    private List<TeacherRow> Filtered => teachers?.Where(t => filter.Length == 0 || t.Access.ToString() == filter).ToList() ?? [];
+
+    protected override async Task OnParametersSetAsync()
+    {
+        actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
+        filter = "";
+        await Load();
+    }
+    private async Task Load()
+    {
+        if (busy) return;
+        busy = true;
+        error = null;
+        canRetry = false;
+        teachers = null;
+        unlinked = null;
+        try
+        {
+            var id = AcademyId;
+            var accounts = await Store.UnlinkedTeacherAccountsAsync(actor, id, default);
+            var entries = await Store.TeachersAsync(actor, id, "", default);
+            if (id != AcademyId) return;
+            teachers = entries;
+            unlinked = accounts;
+        }
+        catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
+        catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el listado de usuarios."; canRetry = true; }
+        finally { busy = false; }
+    }
+    private static string StatusText(TeacherAccessStatus status) => status switch
+    {
+        TeacherAccessStatus.None => "Sin acceso",
+        TeacherAccessStatus.PendingActivation => "Pendiente de activación",
+        TeacherAccessStatus.Active => "Acceso activo",
+        _ => "Acceso desactivado"
+    };
+}

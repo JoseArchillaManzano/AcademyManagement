@@ -7,16 +7,18 @@
 @using System.Security.Claims
 @inject AcademyStore Store
 
-<PageTitle>Acceso docente a liquidaciones</PageTitle>
-<ViewHeading Title="Acceso docente a liquidaciones" BackHref="@($"/academy/{AcademyId}#settings")" BackText="Volver a configuración" />
+<PageTitle>Consulta de pagos por profesores</PageTitle>
+<ViewHeading Title="Consulta de pagos por profesores" BackHref="@($"/academy/{AcademyId}/settings")" BackText="Volver a configuración" />
 @if (error != null) { <p role="alert">@error</p> }
 @if (message != null) { <p role="status">@message</p> }
 @if (visibility is { } current)
 {
     <fieldset disabled="@busy">
         <legend>Permisos de profesores</legend>
-        <label><input type="checkbox" @bind="allowed" /> Permitir a los profesores consultar sus liquidaciones aprobadas</label>
-        <p>Se aplica a todos los meses. Cada profesor solo podrá consultar sus propios importes y pagos.</p>
+        <label><input type="checkbox" @bind="allowed" /> Permitir a cada profesor consultar sus propias liquidaciones aprobadas</label>
+        <p><strong>Activado:</strong> aparece «Mis liquidaciones» para consultar los importes aprobados y pagos propios de todos los meses.</p>
+        <p><strong>Desactivado:</strong> los profesores no tienen acceso a esa consulta. El propietario mantiene el acceso a Pagos a profesores.</p>
+        <p>No permite ver importes de otros profesores, editar cálculos, aprobar liquidaciones ni registrar pagos.</p>
         <button class="primary-action" disabled="@(current.Allowed == allowed)" @onclick="() => Run(true)">Guardar acceso docente</button>
     </fieldset>
     <a href="@($"/academy/{AcademyId}/settlements")" data-enhance-nav="false">Ir a pagos a profesores</a>

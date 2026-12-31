@@ -18,7 +18,7 @@
 <PageTitle>@Title</PageTitle>
 <MudDialogProvider />
 <MudSnackbarProvider />
-<ViewHeading Title="@Title" BackHref="@ReturnHref" BackText="Volver al listado" />
+<ViewHeading Title="@Title" BackHref="@ReturnHref" BackText="@(FromUsers ? "Volver a usuarios" : "Volver al listado")" />
 @if (error is not null && !addingRate)
 {
     <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
@@ -199,12 +199,14 @@
     private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid? TeacherId { get; set; }
+    [SupplyParameterFromQuery] public bool FromUsers { get; set; }
+    [SupplyParameterFromQuery] public bool EditAccess { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private bool IsNew => TeacherId is null;
     private string Title => IsNew ? "Nuevo profesor" : "Ficha del profesor";
     private string ListHref => $"/academy/{AcademyId}/teachers";
-    private string ReturnHref => $"{ListHref}?resume=true";
+    private string ReturnHref => FromUsers ? $"/academy/{AcademyId}/users" : $"{ListHref}?resume=true";
     private string actor = "", name = "", email = "", phone = "", account = "", price = "";
     private string? error;
     private bool editing, addingRate, focusRateButton;
@@ -220,6 +222,7 @@
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Load();
+        editing = FromUsers && EditAccess && teacher?.Access == TeacherAccessStatus.None && ready;
     }
 
     private async Task Load()
@@ -288,7 +291,7 @@
         if (fieldErrors.Any) return;
         var accountEmail = linkAccount == "true" ? account : "";
         var id = await Store.CreateTeacherAsync(actor, AcademyId, name, email, phone, status == "active", accountEmail, initialRate, default);
-        Navigation.NavigateTo($"{ListHref}/{id}", forceLoad: true);
+        Navigation.NavigateTo($"{ListHref}/{id}{(FromUsers ? "?fromUsers=true" : "")}", forceLoad: true);
     });
 
     private Task AddRate() => Run(async () =>

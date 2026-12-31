@@ -66,10 +66,10 @@ public static class Accounts
             try
             {
                 await provisioning.AddTeacherAsync(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!, academyId, email.Trim(), token);
-                return Results.LocalRedirect($"/academy/{academyId}?added=true");
+                return Results.LocalRedirect($"/academy/{academyId}/users?added=true");
             }
             catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
-            catch (ArgumentException) { return Results.LocalRedirect($"/academy/{academyId}?invalid=true"); }
+            catch (ArgumentException) { return Results.LocalRedirect($"/academy/{academyId}/users?invalid=true"); }
         }).RequireAuthorization();
     }
 }

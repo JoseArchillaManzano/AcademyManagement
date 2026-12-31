@@ -16,4 +16,10 @@
     .recovery-mobile button { padding-inline: 0; white-space: normal; text-align: left; }
     .recovery-directory ::deep .empty-records { display: table-cell !important; }
 }
-.recovery-option-select { width: 100%; max-width: 100%; min-width: 0; }
+.recovery-directory ::deep .records-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px 16px; }
+.recovery-directory ::deep .records-filters label { flex: 1 1 15rem; min-width: 0; max-width: 22rem; margin: 0; padding: 0; }
+.recovery-directory ::deep .records-filters input, .recovery-directory ::deep .records-filters select { width: 100%; max-width: none; }
+.recovery-directory ::deep .records-clear-search { order: 3; margin: 0; }
+@media (max-width: 700px) {
+    .recovery-directory ::deep .records-filters label { flex-basis: 100%; max-width: none; }
+}

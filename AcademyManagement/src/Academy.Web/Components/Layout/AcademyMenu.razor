@@ -26,8 +26,8 @@
             <MudNavLink Href="@($"{Root}/statistics")" Icon="@Icons.Material.Filled.BarChart">Estadísticas</MudNavLink>
             <MudNavLink Href="@($"{Root}/closing")" Icon="@Icons.Material.Filled.Lock">Cierre mensual</MudNavLink>
             <p>Sistema</p>
-            <MudNavLink Href="@($"{Root}#settings")" Icon="@Icons.Material.Filled.Settings">Configuración</MudNavLink>
-            <MudNavLink Href="@($"{Root}#users")" Icon="@Icons.Material.Filled.ManageAccounts">Usuarios</MudNavLink>
+            <MudNavLink Href="@($"{Root}/settings")" Icon="@Icons.Material.Filled.Settings">Configuración</MudNavLink>
+            <MudNavLink Href="@($"{Root}/users")" Icon="@Icons.Material.Filled.ManageAccounts">Usuarios</MudNavLink>
         }
         @if (!CanManage && CanTeach)
         {

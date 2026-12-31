@@ -1,0 +1,5 @@
+.academic-section { margin-bottom: 20px; }
+.academic-section-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+.academic-section-heading h2 { margin: 0; }
+.history-editor { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border: 0; padding: 0; }
+.history-editor label { width: 100%; }
