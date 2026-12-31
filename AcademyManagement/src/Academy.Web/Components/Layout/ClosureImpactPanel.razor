@@ -5,6 +5,7 @@
     var affected = Impact.Rows.Where(r => !r.Started && r.Status == ClassSessionStatus.Scheduled).ToArray();
     var issued = affected.Where(r => r.RequiresIssuedCancellation).ToArray();
     var pending = Impact.Rows.Count(r => r.Status == ClassSessionStatus.Cancelled && r.Payable == null);
+    var historical = Impact.Rows.Where(r => r.RequiresHistoricalReview).ToArray();
 }
 @if (ShowSummary)
 {
@@ -18,9 +19,17 @@
 {
     <p>Parte del cierre queda fuera del horizonte de generación. No se estiman importes de clases que todavía no existen.</p>
 }
-@if (Impact.Rows.Any(r => r.Started && r.Status == ClassSessionStatus.Scheduled))
+@if (historical.Length > 0)
 {
-    <div class="review-notice"><strong>@Impact.Rows.Count(r => r.Started && r.Status == ClassSessionStatus.Scheduled) clases iniciadas o celebradas</strong><p>Se muestran solo como consulta. No se cancelarán mediante este proceso.</p></div>
+    <div class="review-notice">
+        <strong>@historical.Length clases cuya hora de inicio ya pasó</strong>
+        @if (Impact.Closure?.Cancelled != true)
+        {
+            <p>@historical.Count(r => r.CanRecordNotHeld) admiten revisión individual · @historical.Count(r => !r.CanRecordNotHeld) con incidencias.</p>
+            <p>No se cancelan automáticamente. Si no se celebraron, revisa y confirma cada clase desde el impacto del cierre vigente.</p>
+        }
+        else { <p>Consulta histórica. Un cierre anulado no permite corregir estas clases mediante este proceso.</p> }
+    </div>
 }
 <div class="closure-metrics">
     <MetricCard Label="Cuotas sin emitir (estimación)">@Money(affected.Sum(r => r.UnissuedEstimate))</MetricCard>
@@ -66,12 +75,15 @@
         <Row Context="r">
             <td>@r.Date.ToString("dd/MM/yyyy") · @r.Start.ToString("HH:mm")–@r.End.ToString("HH:mm")<div><strong>@r.Group</strong></div></td>
             <td>@r.Teacher</td>
-            <td><span class="status-chip">@(r.Status == ClassSessionStatus.Cancelled ? "Cancelada" : r.Started ? "Iniciada o celebrada" : Impact.Closure?.Cancelled == true ? "Programada" : "Por cancelar")</span>
-                @if (r.ExplicitCancellation) { <div>Cancelación individual registrada</div> }
+            <td><span class="status-chip">@(r.RecordedNotHeld ? "No celebrada" : r.Status == ClassSessionStatus.Cancelled ? "Cancelada" : r.Started ? "Hora de inicio pasada" : Impact.Closure?.Cancelled == true ? "Programada" : "Por cancelar")</span>
+                @if (r.RecordedNotHeld) { <div>Corrección retrospectiva registrada</div> }
+                else if (r.ExplicitCancellation) { <div>Cancelación individual registrada</div> }
                 @if (r.Blocker is not null) { <div>@r.Blocker</div> }
+                @if (r.RequiresHistoricalReview && r.CanRecordNotHeld && Impact.Closure?.Cancelled != true)
+                { <div>Revisión individual si no se celebró</div> }
                 @if (r.RequiresIssuedCancellation) { <div>Requiere corrección económica</div> }
             </td>
-            <td>@if (r.Status == ClassSessionStatus.Scheduled && !r.Started)
+            <td>@if (r.Status == ClassSessionStatus.Scheduled && (!r.Started || r.CanRecordNotHeld))
                 {
                     <div>@Money(r.UnissuedEstimate) sin emitir</div>
                     @if (r.UnknownRateLines > 0) { <div>@r.UnknownRateLines líneas sin importe</div> }

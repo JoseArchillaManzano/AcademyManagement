@@ -6,9 +6,11 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using System.Security.Claims
+@using MudBlazor
 @inject AcademyStore Store
 
 <PageTitle>Impacto del cierre</PageTitle>
+<MudDialogProvider />
 <ViewHeading Title="Impacto del cierre" BackHref="@BackHref" BackText="Volver a festivos y cierres" />
 @if (error is not null) { <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert> }
 @if (message is not null) { <p role="status">@message</p> }
@@ -18,7 +20,93 @@
     <p><span class="status-chip">@(closure.Cancelled ? "Anulado" : "Vigente")</span></p>
     @if (closure.Cancelled)
     {
-        <p>Consulta el historial. Las cancelaciones individuales no se restauran automáticamente al anular el cierre: abre la clase futura desde la agenda y revisa sus efectos económicos.</p>
+        @if (reopening is { } reviewed)
+        {
+            <section>
+                <h2>Revisión de reapertura</h2>
+                <div class="closure-metrics">
+                    <MetricCard Label="Por reprogramar en agenda">@reviewed.Rows.Count(r => r.State == ClosureReopeningState.AgendaPending)</MetricCard>
+                    <MetricCard Label="Cancelaciones individuales">@reviewed.Rows.Count(r => r.State == ClosureReopeningState.IndividualReview)</MetricCard>
+                    <MetricCard Label="Cuotas con cargos por revisar">@reviewed.Supplements.Count</MetricCard>
+                    <MetricCard Label="Con otro cierre vigente">@reviewed.Rows.Count(r => r.State == ClosureReopeningState.OtherClosure)</MetricCard>
+                </div>
+                <p>El cierre está anulado. No se han revertido cobros ni cancelaciones individuales. Las clases pasadas no se restauran por este procedimiento.</p>
+                @if (reviewed.BeyondHorizon || reviewed.Unmaterialized > 0) { <p>Hay fechas fuera del horizonte o sin clases materializadas. La agenda conservará su generación ordinaria; no se estiman nuevos cargos todavía.</p> }
+                <div class="closure-next-steps">
+                    <div>
+                        <h3>Agenda</h3>
+                        <p>Actualiza la agenda para recuperar las clases futuras canceladas por el calendario.</p>
+                        <div class="form-actions">
+                            @foreach (var month in reviewed.Rows.Where(r => r.State == ClosureReopeningState.AgendaPending)
+                                .Select(r => new DateOnly(r.Date.Year, r.Date.Month, 1)).Append(new DateOnly(current.From.Year, current.From.Month, 1)).Distinct().Order())
+                            {
+                                <a class="secondary-link" href="@($"{Root}/agenda?date={month:yyyy-MM-dd}")">Actualizar agenda · @month.ToString("MM/yyyy")</a>
+                            }
+                        </div>
+                    </div>
+                    <div>
+                        <h3>Cuotas y compensaciones</h3>
+                        <p>Consulta los saldos y las correcciones. Las clases reincorporadas sin línea emitida pueden requerir cargos adicionales.</p>
+                        <a class="secondary-link" href="@BillingLink(current.From)">Consultar cuotas y compensaciones</a>
+                    </div>
+                </div>
+                <div class="form-actions closure-refresh"><button class="quiet-action" disabled="@busy" @onclick="Load">Actualizar revisión</button></div>
+            </section>
+            <h2>Clases del cierre anulado</h2>
+            <RecordsTable @key="reviewed.Version" TItem="ClosureReopeningRow" Label="Clases del cierre anulado"
+                          Columns="@(new[] { "Fecha y clase", "Profesor", "Estado", "Efecto económico", "Acciones" })"
+                          Items="reviewed.Rows" SearchLabel="Buscar por grupo o profesor" SearchText="@(r => $"{r.Group} {r.Teacher} {r.Date:dd/MM/yyyy}")"
+                          IgnoreSearchDiacritics="true" ShowPaginationOptions="true" EmptyText="No hay clases materializadas en estas fechas.">
+                <Row Context="r">
+                    <td>@r.Date.ToString("dd/MM/yyyy") · @r.Start.ToString("HH:mm")–@r.End.ToString("HH:mm")<div><strong>@r.Group</strong></div></td>
+                    <td>@r.Teacher</td>
+                    <td><span class="status-chip">@ReopeningLabel(r)</span>
+                        @if (r.CancellationReason is { } recordedReason) { <div>@recordedReason</div> }
+                        @if (r.Blocker is not null) { <div>@r.Blocker</div> }
+                    </td>
+                    <td>
+                        @if (r.DebtToRestore > 0) { <div>Deuda a recuperar: @Money(r.DebtToRestore, current)</div> }
+                        @if (r.CompensationToWithdraw > 0) { <div>Compensación pendiente: @Money(r.CompensationToWithdraw, current)</div> }
+                        @if (r.AmountUnderReview > 0) { <div>En revisión: @Money(r.AmountUnderReview, current)</div> }
+                        @if (r.ActiveApplications > 0) { <div>Compensado: @Money(r.ActiveApplications, current)</div> }
+                        @if (r.ActiveRefunds > 0) { <div>Devuelto: @Money(r.ActiveRefunds, current)</div> }
+                        @if (r.DebtToRestore + r.CompensationToWithdraw + r.AmountUnderReview + r.ActiveApplications + r.ActiveRefunds == 0) { <span>—</span> }
+                    </td>
+                    <td>
+                        @if (r.CanReview)
+                        { <button disabled="@busy" @onclick="() => OpenRestoration(r)">Revisar restauración</button> }
+                        else { <a href="@($"{Root}/agenda?date={r.Date:yyyy-MM-dd}")">Ver agenda</a> }
+                    </td>
+                </Row>
+            </RecordsTable>
+            @if (reviewed.Supplements.Count > 0)
+            {
+                <h2>Cargos adicionales por clases reincorporadas</h2>
+                <p>Estas cuotas ya estaban emitidas sin la clase. Revisa cada cargo; no se ha añadido al saldo todavía.</p>
+                <RecordsTable TItem="ClosureSupplementRow" Label="Cuotas con cargos por revisar"
+                              Columns="@(new[] { "Alumno", "Mes", "Clases", "Importe previsto", "Acción" })"
+                              Items="reviewed.Supplements" SearchLabel="Buscar alumno" SearchText="@(r => r.Student)" IgnoreSearchDiacritics="true" ShowPaginationOptions="true">
+                    <Row Context="r">
+                        <td><strong>@r.Student</strong></td><td>@r.Month.ToString("MM/yyyy")</td><td>@r.Lines</td>
+                        <td>@(r.Amount is decimal amount ? Money(amount, current) : "Revisar tarifa")</td>
+                        <td><a class="action-link" href="@SupplementLink(r)" data-enhance-nav="false">Revisar cargos</a></td>
+                    </Row>
+                </RecordsTable>
+            }
+            else
+            { <p>No hay cargos adicionales de este cierre detectados en cuotas emitidas. Tras actualizar Agenda, vuelve a consultar. Las cuotas que aún no estén emitidas se preparan normalmente.</p> }
+            @if (reviewed.Unverified.Count > 0)
+            {
+                <h2>Cuotas con líneas sin origen acreditado</h2>
+                <p>Hay clases programadas sin línea emitida, pero los datos no permiten atribuirlas con suficiente seguridad a este cierre. No se proponen cargos automáticos.</p>
+                <RecordsTable TItem="ClosureSupplementRow" Label="Cuotas pendientes de comprobar"
+                              Columns="@(new[] { "Alumno", "Mes", "Clases sin línea", "Acción" })"
+                              Items="reviewed.Unverified" SearchLabel="Buscar alumno" SearchText="@(r => r.Student)" ShowPaginationOptions="true">
+                    <Row Context="r"><td>@r.Student</td><td>@r.Month.ToString("MM/yyyy")</td><td>@r.Lines</td>
+                        <td><a href="@BillingLink(r.Month)">Consultar cuotas</a></td></Row>
+                </RecordsTable>
+            }
+        }
     }
     else
     {
@@ -66,6 +154,8 @@
             <div class="form-actions closure-refresh"><button class="quiet-action" disabled="@(busy || Choices.Count > 0 || pendingAction is not null)" @onclick="Load">Actualizar revisión</button></div>
         </section>
     }
+    @if (current.Active)
+    {
     <section class="closure-class-workspace">
         <h2>Clases del cierre</h2>
         @if (current.Active && current.Rows.Any(r => r.CanDecide))
@@ -91,6 +181,21 @@
                     <option value="yes">Remunerar</option>
                     <option value="no">No remunerar</option>
                 </select>
+            }
+            else if (current.Active && row.RequiresHistoricalReview)
+            {
+                <div class="historical-class-actions">
+                    @if (row.CanRecordNotHeld)
+                    {
+                        <button class="danger-action" disabled="@(busy || pendingAction is not null || Choices.Count > 0)"
+                                @onclick="() => OpenNotHeld(row)">Registrar clase no celebrada</button>
+                    }
+                    <a href="@AttendanceLink(row)" data-enhance-nav="false">Consultar asistencia</a>
+                    @if (row.Blocker is not null)
+                    {
+                        <a href="@($"{Root}/recoveries")">Consultar recuperaciones</a>
+                    }
+                </div>
             }
             else
             {
@@ -120,12 +225,87 @@
             </div>
         }
     </section>
+    }
 }
 else if (!busy)
 {
     <button @onclick="Load">Volver a consultar</button>
 }
 @if (busy) { <p role="status">Comprobando impacto del cierre…</p> }
+
+<MudDialog Visible="@(pendingAction == "notHeld" && historicalSelection is not null)" Options="NotHeldDialogOptions">
+    <TitleContent>Registrar clase no celebrada</TitleContent>
+    <DialogContent>
+        @if (historicalSelection is { } row && impact is { } reviewed)
+        {
+            <h2>@row.Group</h2>
+            <p>@row.Date.ToString("dd/MM/yyyy") · @row.Start.ToString("HH:mm")–@row.End.ToString("HH:mm") · @row.Teacher</p>
+            <div class="review-grid">
+                <div><span>Líneas en borrador</span><strong>@Money(row.DraftAmount, reviewed)</strong></div>
+                <div><span>Estimación sin emitir</span><strong>@Money(row.UnissuedEstimate, reviewed)</strong></div>
+                <div><span>Importe emitido afectado</span><strong>@Money(row.IssuedAmount, reviewed)</strong></div>
+            </div>
+            @if (row.IssuedLines > 0)
+            {
+                <h3>Corrección prevista de cuotas emitidas</h3>
+                <div class="review-grid">
+                    <div><span>Reducción de deuda</span><strong>@Money(row.DebtEstimate, reviewed)</strong></div>
+                    <div><span>Compensación pendiente</span><strong>@Money(row.CompensationEstimate, reviewed)</strong></div>
+                    <div><span>Revisión económica</span><strong>@Money(row.ReviewEstimate, reviewed)</strong></div>
+                </div>
+            }
+            @if (row.UnknownRateLines > 0)
+            {
+                <MudAlert Severity="Severity.Info">Hay líneas sin tarifa conocida; no se ha inventado un importe.</MudAlert>
+            }
+            <p>Se conservarán cuotas, cobros y justificantes originales. Se actualizarán los borradores. La remuneración quedará pendiente; podrás decidirla en la tabla del cierre.</p>
+            <p>La corrección se registra en la fecha efectiva actual, sin retroceder su fecha. La clase y su historial se conservan.</p>
+            @if (row.RequiresRecoveryConfirmation)
+            {
+                <div class="review-notice">
+                    <strong>Recuperaciones y avisos previos</strong>
+                    <p>Reservas de destino pendientes: @row.ReservedRecoveries · Avisos previos activos: @row.AdvanceNotices.</p>
+                    <label class="historical-check"><input type="checkbox" @bind="confirmRecoveries" disabled="@busy" /> He revisado las reservas: confirmo liberar las pendientes e invalidar los avisos previos afectados según las reglas vigentes.</label>
+                </div>
+            }
+            <label>Motivo de la corrección (obligatorio)<textarea maxlength="200" rows="3" @bind="historicalReason" @bind:event="oninput" disabled="@busy"></textarea></label>
+            <label class="historical-check"><input type="checkbox" @bind="confirmNotHeld" disabled="@busy" /> Confirmo que esta clase no se celebró, aunque haya pasado su hora de inicio.</label>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="form-actions">
+            <button class="danger-confirm" disabled="@(busy || historicalSelection is null || !confirmNotHeld || string.IsNullOrWhiteSpace(historicalReason) || historicalSelection?.RequiresRecoveryConfirmation == true && !confirmRecoveries)"
+                    @onclick="SaveNotHeld">Confirmar clase no celebrada</button>
+            <button class="quiet-action" disabled="@busy" @onclick="ClearConfirmation">Cancelar</button>
+        </div>
+    </DialogActions>
+</MudDialog>
+
+<MudDialog Visible='@(restorationSelection is not null && pendingAction == "restore")' Options="NotHeldDialogOptions">
+    <TitleContent>Restaurar clase futura</TitleContent>
+    <DialogContent>
+        @if (restorationSelection is { } row && impact is { } reviewed)
+        {
+            <h2>@row.Group</h2>
+            <p>@row.Date.ToString("dd/MM/yyyy") · @row.Start.ToString("HH:mm")–@row.End.ToString("HH:mm") · @row.Teacher</p>
+            @if (row.CancellationReason is { } why) { <p>Motivo de cancelación: @why</p> }
+            <div class="review-grid">
+                <div><span>Deuda que vuelve a la cuota</span><strong>@Money(row.DebtToRestore, reviewed)</strong></div>
+                <div><span>Compensaciones pendientes a retirar</span><strong>@Money(row.CompensationToWithdraw, reviewed)</strong></div>
+                <div><span>Revisiones de cancelación a cerrar</span><strong>@Money(row.AmountUnderReview, reviewed)</strong></div>
+            </div>
+            <p>La clase volverá a estar programada si la franja, las matrículas y los recursos siguen disponibles. Los borradores se recalcularán. Los cobros originales no se modifican; si faltaba una línea emitida, se revisará como cargo adicional.</p>
+            <label>Motivo de restauración (obligatorio)<textarea maxlength="200" rows="3" @bind="restorationReason" @bind:event="oninput" disabled="@busy"></textarea></label>
+            <label class="historical-check"><input type="checkbox" @bind="confirmRestoration" disabled="@busy" /> Confirmo que esta clase debe impartirse. He comprobado que su cancelación individual no debe mantenerse por otro motivo.</label>
+        }
+    </DialogContent>
+    <DialogActions>
+        <div class="form-actions">
+            <button class="primary-action" disabled="@(busy || restorationSelection is null || !confirmRestoration || string.IsNullOrWhiteSpace(restorationReason))" @onclick="SaveRestoration">Confirmar restauración</button>
+            <button class="quiet-action" disabled="@busy" @onclick="ClearConfirmation">Cancelar</button>
+        </div>
+    </DialogActions>
+</MudDialog>
 
 @code {
     [Parameter] public Guid AcademyId { get; set; }
@@ -138,6 +318,44 @@ else if (!busy)
     private string BillingLink(DateOnly month) => FinanceNavigation.WithMonth($"{Root}/billing/preview", month,
         new Dictionary<string, string?> { ["closure"] = ClosureId.ToString(), ["closureReturn"] = BackHref });
     private ClosureImpact? impact;
+    private ClosureReopening? reopening;
+    private ClosureReopeningRow? restorationSelection;
+    private string restorationReason = "";
+    private bool confirmRestoration;
+    private string SupplementLink(ClosureSupplementRow row) => FinanceNavigation.Link($"{Root}/billing/charges/{row.ChargeId}/supplement",
+        new Dictionary<string, string?> { ["billingReturn"] = BillingLink(row.Month), ["closure"] = ClosureId.ToString(), ["closureReturn"] = BackHref });
+    private static string ReopeningLabel(ClosureReopeningRow row) => row.RecordedNotHeld ? "No celebrada" : row.State switch
+    {
+        ClosureReopeningState.AgendaPending => "Por reprogramar",
+        ClosureReopeningState.IndividualReview => "Cancelación individual",
+        ClosureReopeningState.OtherClosure => "Otro cierre vigente",
+        ClosureReopeningState.Historical => row.IsCancelled ? "Cancelada · hora pasada" : "Hora de inicio pasada",
+        _ => "Programada"
+    };
+    private void OpenRestoration(ClosureReopeningRow row)
+    {
+        if (busy || !row.CanReview || pendingAction is not null) return;
+        ClearConfirmation();
+        restorationSelection = row;
+        pendingAction = "restore";
+    }
+    private Task SaveRestoration() => Run(async () =>
+    {
+        if (reopening is not { } reviewed || restorationSelection is not { CancelledAt: DateTimeOffset cancelled } row ||
+            !confirmRestoration || string.IsNullOrWhiteSpace(restorationReason)) return;
+        var changed = await Store.RestoreClosureSessionAsync(actor, AcademyId, ClosureId, row.SessionId,
+            cancelled, reviewed.Version, restorationReason, default);
+        await Read();
+        message = changed ? "Clase restaurada. Comprueba los saldos y cargos adicionales." : "La clase ya estaba restaurada.";
+    });
+    private static readonly DialogOptions NotHeldDialogOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
+    private ClosureImpactRow? historicalSelection;
+    private string historicalReason = "";
+    private bool confirmNotHeld, confirmRecoveries;
+    private Guid historicalOperation;
+    private string AttendanceLink(ClosureImpactRow row) => FinanceNavigation.Link($"{Root}/sessions/{row.SessionId}/attendance",
+        new Dictionary<string, string?> { ["fromClosure"] = ClosureId.ToString(), ["closureReturn"] = BackHref });
+    private static string Money(decimal amount, ClosureImpact impact) => TeacherSettlementText.Money(amount, impact.Currency);
     private readonly Dictionary<Guid, bool> Choices = [];
     private List<ClosureImpactRow> IssuedRows => impact?.Rows.Where(r => r.RequiresIssuedCancellation).ToList() ?? [];
     private string actor = "", reason = "";
@@ -150,8 +368,37 @@ else if (!busy)
         await Load();
     }
 
-    private void ClearConfirmation() => pendingAction = null;
-    private void ClearChoices() { Choices.Clear(); pendingAction = null; }
+    private void ClearConfirmation()
+    {
+        pendingAction = null;
+        restorationSelection = null;
+        restorationReason = "";
+        confirmRestoration = false;
+        historicalSelection = null;
+        historicalReason = "";
+        confirmNotHeld = confirmRecoveries = false;
+        historicalOperation = Guid.Empty;
+    }
+    private void ClearChoices() { Choices.Clear(); ClearConfirmation(); }
+    private void OpenNotHeld(ClosureImpactRow row)
+    {
+        if (busy || pendingAction is not null || Choices.Count > 0 || !row.CanRecordNotHeld) return;
+        error = message = null;
+        ClearConfirmation();
+        historicalSelection = row;
+        historicalOperation = Guid.NewGuid();
+        pendingAction = "notHeld";
+    }
+    private Task SaveNotHeld() => Run(async () =>
+    {
+        if (impact is not { } expected || historicalSelection is not { } row || pendingAction != "notHeld" ||
+            !confirmNotHeld || string.IsNullOrWhiteSpace(historicalReason) || row.RequiresRecoveryConfirmation && !confirmRecoveries) return;
+        var changed = await Store.RecordClosureClassNotHeldAsync(actor, AcademyId, ClosureId, expected.Version,
+            row.SessionId, historicalReason, confirmRecoveries, historicalOperation, default);
+        await Read();
+        message = changed ? "Clase no celebrada registrada. Revisa las correcciones y decide la remuneración."
+            : "La corrección ya estaba registrada.";
+    });
     private string PayValue(Guid id) => Choices.TryGetValue(id, out var value) ? value ? "yes" : "no" : "";
     private void ChangePay(ClosureImpactRow row, string? value)
     {
@@ -166,7 +413,9 @@ else if (!busy)
     }
     private async Task Read()
     {
+        reopening = null;
         impact = await Store.CalendarClosureImpactAsync(actor, AcademyId, ClosureId, default);
+        reopening = impact.Closure?.Cancelled == true ? await Store.PreviewClosureReopeningAsync(actor, AcademyId, ClosureId, default) : null;
         ClearChoices();
         reason = impact.Closure?.Reason ?? "";
     }
@@ -193,12 +442,13 @@ else if (!busy)
         busy = true;
         error = message = null;
         try { await action(); }
-        catch (UnauthorizedAccessException) { impact = null; error = "Acceso denegado."; }
+        catch (UnauthorizedAccessException) { impact = null; ClearChoices(); error = "Acceso denegado."; }
         catch (ClosureImpactChangedException ex) { error = ex.Message; impact = null; ClearChoices(); }
         catch (DbUpdateConcurrencyException) { error = "Los datos han cambiado. Consulta de nuevo el impacto."; impact = null; ClearChoices(); }
         catch (Npgsql.NpgsqlException) { error = "No se pudo completar la operación. Consulta de nuevo antes de reintentar."; impact = null; ClearChoices(); }
         catch (Exception ex) when (ex is SessionCancellationException or FinancialPeriodClosedException or TeacherSettlementException or RecoveryReviewRequiredException or RecoveryBookingException)
         { error = ex.Message; ClearConfirmation(); }
+        catch (SessionLocalTimeException ex) { error = $"Revisa la franja del {ex.Date:dd/MM/yyyy} a las {ex.Time:HH:mm}."; ClearConfirmation(); }
         catch (ArgumentException) { error = "Revisa las decisiones y su motivo."; ClearConfirmation(); }
         finally { busy = false; }
     }

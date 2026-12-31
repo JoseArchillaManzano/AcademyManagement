@@ -9,9 +9,9 @@
 @using static Academy.Web.Components.Layout.BillingText
 @inject AcademyStore Store
 
-<PageTitle>Cargos por altas posteriores</PageTitle>
-<ViewHeading Title="Cargos por altas posteriores" BackHref="@BackLink" BackText="Volver a cuotas" />
-<p>Se incluyen las sesiones restantes de matrículas registradas después de emitir la cuota.</p>
+<PageTitle>Cargos adicionales</PageTitle>
+<ViewHeading Title="Cargos adicionales" BackHref="@BackLink" BackText="@(ClosureOrigin.HasValue ? "Volver al impacto del cierre" : "Volver a cuotas")" />
+<p>Revisa las clases de matrículas posteriores y las clases reincorporadas tras un cierre, si no tenían una línea emitida. Los cobros originales se conservan.</p>
 <p role="status">@message</p>
 <button class="primary-action" disabled="@busy" @onclick="Prepare">Preparar cargos</button>
 @if (overview is { } view)
@@ -24,15 +24,23 @@
     }
     else
     {
-        <ul>
-            @foreach (var line in view.Lines)
-            {
-                <li>@Date(line.Date) · @line.Group · @line.Minutes min · @(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "Requiere revisar tarifa o duración")</li>
-            }
-        </ul>
+        <RecordsTable TItem="MonthlyPreviewLine" Label="Cargos pendientes" Items="view.Lines"
+                      Columns="@(new[] { "Fecha", "Clase", "Motivo", "Duración", "Importe" })" ShowPaginationOptions="true"
+                      SearchLabel="Buscar clase" SearchText="@(r => r.Group)">
+            <Row Context="line">
+                <td>@Date(line.Date)</td><td>@line.Group</td>
+                <td>@(line.ReopenedClosureId.HasValue ? "Clase reincorporada tras cierre" : "Alta posterior")</td>
+                <td>@(line.Minutes is int min ? $"{min} min" : "Revisar")</td>
+                <td>@(line.Amount is decimal amount ? $"{Money(amount)} {view.Currency}" : "Revisar tarifa o duración")</td>
+            </Row>
+        </RecordsTable>
         @if (view.Total is decimal total)
         {
-            <p>Total adicional: @Money(total) @view.Currency</p>
+            <div class="review-grid">
+                <div><span>Clases adicionales</span><strong>@view.Lines.Count</strong></div>
+                <div><span>Aumento del total de cuota</span><strong>@Money(total) @view.Currency</strong></div>
+            </div>
+            <p>Se añadirán todas las líneas revisadas de esta cuota, también las de otras páginas. No se registrará ningún cobro; se conserva el vencimiento original.</p>
             <button class="primary-action" disabled="@busy" @onclick="Issue">Confirmar cargos adicionales</button>
         }
         else
@@ -46,13 +54,18 @@
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid ChargeId { get; set; }
     [SupplyParameterFromQuery(Name = "billingReturn")] public string? BillingReturn { get; set; }
+    [SupplyParameterFromQuery(Name = "closure")] public Guid? ClosureOrigin { get; set; }
+    [SupplyParameterFromQuery(Name = "closureReturn")] public string? ClosureReturn { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private SupplementalChargePreview? overview;
     private DateOnly? period;
     private string actor = "", message = "";
     private bool busy;
-    private string BackLink => FinanceNavigation.LocalReturn(BillingReturn, $"/academy/{AcademyId}/billing/preview")
+    private string BackLink => ClosureOrigin is Guid id
+        ? FinanceNavigation.Link($"/academy/{AcademyId}/closures/{id}/impact", new Dictionary<string, string?>
+        { ["returnTo"] = FinanceNavigation.LocalReturn(ClosureReturn, $"/academy/{AcademyId}/closures") })
+        : FinanceNavigation.LocalReturn(BillingReturn, $"/academy/{AcademyId}/billing/preview")
         ?? $"/academy/{AcademyId}/billing/preview" +
         (period is DateOnly month ? $"?month={month:yyyy-MM-dd}" : "");
 

@@ -7,7 +7,11 @@ namespace Academy.Infrastructure.Persistence;
 
 public enum PreviewRateSource { Missing, Service, Enrollment, Overlapping, InvalidDuration }
 public sealed record MonthlyPreviewLine(DateOnly Date, string Group, string Service, int? Minutes, decimal? HourlyRate,
-    decimal? Amount, PreviewRateSource Source, Guid SessionId, Guid EnrollmentId, Guid GroupId, Guid ServiceId);
+    decimal? Amount, PreviewRateSource Source, Guid SessionId, Guid EnrollmentId, Guid GroupId, Guid ServiceId)
+{
+    // Set only by the server for a reviewed supplemental candidate.
+    public Guid? ReopenedClosureId { get; init; }
+}
 public sealed record StudentMonthlyPreview(Guid StudentId, string Student, List<MonthlyPreviewLine> Lines, decimal? Total);
 public sealed record SavedMonthlyDraft(Guid StudentId, string Student, bool RequiresReview, decimal? Total, Guid Id, uint Version)
 {
@@ -19,6 +23,7 @@ public sealed record IssuedMonthlyCharge(string Student, DateOnly IssuedOn, Date
     List<IssuedChargeLine> Lines, Guid Id, decimal AdjustedTotal, decimal AdditionalTotal, decimal Paid, decimal Compensated = 0m)
 {
     public Guid StudentId { get; init; }
+    public int PendingClosureLines { get; init; }
     public decimal Balance => AdjustedTotal - Paid - Compensated;
 }
 public sealed record MonthlyBillingPreview(DateOnly Month, string Currency, List<StudentMonthlyPreview> Students, List<SavedMonthlyDraft> Drafts, List<IssuedMonthlyCharge> Issued, DateOnly Today)
@@ -141,6 +146,23 @@ public sealed partial class AcademyStore
         var today = DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token));
         var result = new MonthlyBillingPreview(monthStart, currency, students, drafts, issued, today);
         if (!checkLines) return result;
+
+        // Avoid supplementary projections for months without any annulled calendar entry.
+        if (issued.Count > 0 && await db.Set<CalendarException>().AnyAsync(c => c.IsCancelled &&
+            c.StartDate < monthEnd && c.EndDate > monthStart, token))
+        {
+            var chargeEntities = await db.Set<MonthlyCharge>().AsNoTracking().Include(c => c.Lines)
+                .Where(c => c.Year == monthStart.Year && c.Month == monthStart.Month && c.Status == MonthlyChargeStatus.Issued)
+                .ToDictionaryAsync(c => c.StudentId, token);
+            var calculatedStudents = students.ToDictionary(s => s.StudentId);
+            for (var index = 0; index < issued.Count; index++)
+            {
+                var row = issued[index];
+                if (!calculatedStudents.TryGetValue(row.StudentId, out var student)) continue;
+                var extra = await EligibleSupplementalLinesAsync(db, chargeEntities[row.StudentId], student.Lines, token);
+                issued[index] = row with { PendingClosureLines = extra.Count(l => l.ReopenedClosureId.HasValue) };
+            }
+        }
         var pending = await db.Set<CancellationCorrection>().CountAsync(c => c.Cancellation.RestoredAt == null &&
             (c.Kind == CancellationCorrectionKind.Review || (c.Kind == CancellationCorrectionKind.Compensation &&
                 !c.Applications.Any(a => a.ReversedAt == null))), token);

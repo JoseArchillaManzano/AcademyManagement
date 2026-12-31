@@ -12,10 +12,13 @@ public sealed record ClosureImpactRow(Guid SessionId, DateOnly Date, DateTime St
     Guid TeacherId, ClassSessionStatus Status, bool Started, bool ExplicitCancellation, bool? Payable, int Participants,
     int ReservedRecoveries, int AdvanceNotices, int DraftLines, decimal DraftAmount, int IssuedLines, decimal IssuedAmount,
     decimal UnissuedEstimate, int UnknownRateLines, decimal DebtEstimate, decimal CompensationEstimate, decimal ReviewEstimate,
-    decimal? PotentialTeacherCost, string? Blocker)
+    decimal? PotentialTeacherCost, string? Blocker, int RecordedAttendance = 0, bool RecordedNotHeld = false)
 {
     public bool RequiresIssuedCancellation => !Started && Status == ClassSessionStatus.Scheduled && IssuedLines > 0;
     public bool CanDecide => Status == ClassSessionStatus.Cancelled && Blocker is null;
+    public bool RequiresHistoricalReview => Started && Status == ClassSessionStatus.Scheduled;
+    public bool CanRecordNotHeld => RequiresHistoricalReview && Blocker is null && !ExplicitCancellation;
+    public bool RequiresRecoveryConfirmation => ReservedRecoveries > 0 || AdvanceNotices > 0;
 }
 
 public sealed record ClosureImpact(DateOnly From, DateOnly Through, string Currency, string Version,
@@ -71,10 +74,15 @@ public sealed partial class AcademyStore
             .OrderBy(p => p.Id).Select(p => new { p.Id, p.ClassSessionId, p.StudentId, p.EnrollmentId, p.IsActive, p.ReleasedForRecovery }).ToListAsync(token);
         var bySession = participants.ToLookup(p => p.ClassSessionId);
         var participantIds = participants.Select(p => p.Id).ToArray();
-        var credits = await db.Set<RecoveryCredit>().Where(c => participantIds.Contains(c.OriginParticipantId) && c.AdvanceNotice && !c.IsRevoked)
-            .OrderBy(c => c.Id).Select(c => new { c.Id, c.OriginParticipantId }).ToListAsync(token);
+        var attendance = await db.Set<AttendanceMark>().Where(a => participantIds.Contains(a.ParticipantId))
+            .OrderBy(a => a.ParticipantId).ThenBy(a => a.Revision)
+            .Select(a => new { a.ParticipantId, a.Revision, a.Status }).ToListAsync(token);
+        var latestAttendance = attendance.GroupBy(a => a.ParticipantId)
+            .ToDictionary(g => g.Key, g => g.Last().Status);
+        var credits = await db.Set<RecoveryCredit>().Where(c => participantIds.Contains(c.OriginParticipantId))
+            .OrderBy(c => c.Id).Select(c => new { c.Id, c.OriginParticipantId, c.AdvanceNotice, c.IsRevoked }).ToListAsync(token);
         var creditIds = credits.Select(c => c.Id).ToArray();
-        var originCredits = credits.ToLookup(c => c.OriginParticipantId);
+        var originCredits = credits.Where(c => !c.IsRevoked).ToLookup(c => c.OriginParticipantId);
         var bookings = await db.Set<RecoveryBooking>().Where(b => ids.Contains(b.Target.ClassSessionId) || creditIds.Contains(b.CreditId))
             .OrderBy(b => b.Id).Select(b => new { b.Id, b.CreditId, b.Status, b.Target.ClassSessionId, b.Target.Session.StartsAt }).ToListAsync(token);
         var targets = bookings.ToLookup(b => b.ClassSessionId);
@@ -90,6 +98,7 @@ public sealed partial class AcademyStore
         var issuedIds = lines.Where(l => l.Status == MonthlyChargeStatus.Issued).Select(l => l.MonthlyChargeId).Distinct().ToArray();
         var amounts = await ChargeAmountsFor(db.Set<MonthlyCharge>().Where(c => issuedIds.Contains(c.Id))).ToListAsync(token);
         var balances = amounts.OrderBy(c => c.Charge.Id).Select(c => new { c.Charge.Id, c.Total, c.Paid, c.Compensated }).ToArray();
+        var originalBalances = amounts.ToDictionary(c => c.Charge.Id);
         var simulatedBalances = amounts.ToDictionary(c => c.Charge.Id);
         var unmatched = await db.Set<ChargeAdjustment>().Where(a => issuedIds.Contains(a.MonthlyChargeId) && a.Amount < 0 &&
             !db.Set<CancellationCorrection>().Any(c => c.LinkedAdjustmentId == a.Id))
@@ -98,7 +107,7 @@ public sealed partial class AcademyStore
         var issuedKeys = lines.Where(l => l.Status == MonthlyChargeStatus.Issued)
             .Select(l => (l.ClassSessionId, l.EnrollmentId)).ToHashSet();
         var unissued = new List<MonthlyPreviewLine>();
-        var scheduledIds = sessions.Where(s => s.Status == ClassSessionStatus.Scheduled && s.StartsAt > now).Select(s => s.Id).ToHashSet();
+        var scheduledIds = sessions.Where(s => s.Status == ClassSessionStatus.Scheduled).Select(s => s.Id).ToHashSet();
         foreach (var month in sessions.Where(s => scheduledIds.Contains(s.Id)).Select(s => MonthRange(s.OriginDate).From).Distinct())
         {
             var calculated = await CalculateBillingPreviewAsync(db, month, token);
@@ -118,32 +127,43 @@ public sealed partial class AcademyStore
             var started = s.StartsAt <= now;
             var regular = bySession[s.Id].Count(p => p.IsActive && p.EnrollmentId != null);
             var activeCredits = bySession[s.Id].SelectMany(p => originCredits[p.Id]).ToList();
+            var activeNotices = activeCredits.Where(c => c.AdvanceNotice).ToList();
+            var marked = bySession[s.Id].Count(p => latestAttendance.TryGetValue(p.Id, out var status) && status != AttendanceStatus.Unrecorded);
             var issued = byLineSession[s.Id].Where(l => l.Status == MonthlyChargeStatus.Issued).ToList();
             var draft = byLineSession[s.Id].Where(l => l.Status == MonthlyChargeStatus.Draft).ToList();
             string? blocker = null;
             if (closedMonths.Contains(MonthRange(s.OriginDate).From)) blocker = "Periodo económico cerrado.";
             else if (approved.Contains(s.Id)) blocker = "Liquidación docente aprobada.";
-            else if (s.Status == ClassSessionStatus.Scheduled && started) blocker = "Clase ya iniciada; no se modificará.";
-            else if (s.Status == ClassSessionStatus.Scheduled && activeCredits.Any(c => blockedCredits.Contains(c.Id)))
-                blocker = "Recuperación de un aviso previo pendiente de revisión.";
-            else if (s.Status == ClassSessionStatus.Scheduled && issued.Count > 0 &&
-                (closedMonths.Contains(MonthRange(today).From) || issued.Any(l => closedMonths.Contains(new(l.Year, l.Month, 1)))))
+            else if (s.Status == ClassSessionStatus.Scheduled && started && s.CancelledAt != null)
+                blocker = "La clase ya tiene una cancelación registrada.";
+            else if (s.Status == ClassSessionStatus.Scheduled && started && marked > 0)
+                blocker = "Hay asistencias registradas. Corrige el registro a Sin registrar solo si fue erróneo, antes de confirmar que no se celebró.";
+            else if (s.Status == ClassSessionStatus.Scheduled && started &&
+                (activeCredits.Any(c => !c.AdvanceNotice) ||
+                 targets[s.Id].Any(b => b.Status is RecoveryBookingStatus.Completed or RecoveryBookingStatus.NeedsReview)))
+                blocker = "Hay recuperaciones concedidas, consumidas o pendientes de revisión. Resuelve la incidencia antes de corregir la clase.";
+            else if (s.Status == ClassSessionStatus.Scheduled && activeNotices.Any(c => blockedCredits.Contains(c.Id)))
+                blocker = "Recuperación de un aviso previo iniciada, consumida o pendiente de revisión.";
+            else if (s.Status == ClassSessionStatus.Scheduled &&
+                ((started || issued.Count > 0) && closedMonths.Contains(MonthRange(today).From) ||
+                 issued.Any(l => closedMonths.Contains(new(l.Year, l.Month, 1)))))
                 blocker = "Periodo económico de origen o de cancelación cerrado.";
             var matching = byTeacher[s.TeacherId].Where(r => r.ValidFrom <= s.OriginDate && (r.ValidTo == null || s.OriginDate < r.ValidTo)).ToArray();
             var minutes = RecoveryBookingRules.Minutes(s.StartsAt, s.EndsAt);
             decimal? cost = minutes > 0 && matching.Length == 1 ? ChargePreview.Calculate(minutes, matching[0].PricePerHour) : null;
             decimal debt = 0, compensation = 0, review = 0;
-            if (!started && s.Status == ClassSessionStatus.Scheduled)
+            if (s.Status == ClassSessionStatus.Scheduled)
             {
                 foreach (var charge in issued.Where(l => l.Amount > 0).GroupBy(l => l.MonthlyChargeId))
                 {
                     var value = charge.Sum(l => l.Amount);
-                    var current = simulatedBalances[charge.Key];
+                    // Historical corrections are individually reviewed, not part of the future batch.
+                    var current = started ? originalBalances[charge.Key] : simulatedBalances[charge.Key];
                     var kind = unlinkedIds.Contains(charge.Key) ? CancellationCorrectionKind.Review : ClassifyCorrection(current, value);
                     if (kind == CancellationCorrectionKind.DebtAdjustment)
                     {
                         debt += value;
-                        simulatedBalances[charge.Key] = current with { Total = current.Total - value };
+                        if (!started) simulatedBalances[charge.Key] = current with { Total = current.Total - value };
                     }
                     else if (kind == CancellationCorrectionKind.Compensation) compensation += value;
                     else review += value;
@@ -151,10 +171,11 @@ public sealed partial class AcademyStore
             }
             rows.Add(new(s.Id, s.OriginDate, TimeZoneInfo.ConvertTimeFromUtc(s.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(s.EndsAt, zone),
                 s.Group, s.Teacher, s.TeacherId, s.Status, started, s.CancelledAt != null, s.IsTeacherPayable, regular,
-                targets[s.Id].Count(b => b.Status == RecoveryBookingStatus.Reserved), activeCredits.Count,
+                targets[s.Id].Count(b => b.Status == RecoveryBookingStatus.Reserved), activeNotices.Count,
                 draft.Count, draft.Sum(l => l.Amount), issued.Count, issued.Sum(l => l.Amount),
                 unissuedBySession[s.Id].Sum(l => l.Amount ?? 0m), unissuedBySession[s.Id].Count(l => l.Amount == null),
-                debt, compensation, review, cost, blocker));
+                debt, compensation, review, cost, blocker, marked,
+                s.CancelledAt is DateTimeOffset cancelled && cancelled.UtcDateTime >= s.StartsAt));
         }
 
         var missingFrom = from > today ? from : today;
@@ -167,7 +188,7 @@ public sealed partial class AcademyStore
         var currency = await BillingCurrencyAsync(db, token);
         var version = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            from, through, closure, currency, sessions, rows, participants, credits, bookings, lines, balances, unmatched, Unissued = unissued.OrderBy(l => l.SessionId).ThenBy(l => l.EnrollmentId).ToArray(),
+            from, through, closure, currency, sessions, rows, participants, attendance, credits, bookings, lines, balances, unmatched, Unissued = unissued.OrderBy(l => l.SessionId).ThenBy(l => l.EnrollmentId).ToArray(),
             Approved = approved.Order().ToArray(), Closed = closedMonths.Order().ToArray(), rates, missing, today
         })));
         return new(from, through, currency, version, closure, rows, missing.Count, end > horizon);
@@ -206,6 +227,56 @@ public sealed partial class AcademyStore
                 await db.SaveChangesAsync(token);
             }
             return count;
+        }, token);
+
+    // Explicit, owner-only retrospective exception, scoped to a current closure.
+    // Review and write share the serializable tenant transaction. The ordinary cancellation
+    // entry points never pass notHeld:true. No dates, amounts, or flags come from the client.
+    public Task<bool> RecordClosureClassNotHeldAsync(string actor, Guid academy, Guid closureId, string version,
+        Guid sessionId, string reason, bool confirmRecoveries, Guid operationId, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
+        {
+            reason = reason.Trim();
+            if (reason.Length is < 1 or > 200)
+                throw new SessionCancellationException("Indica un motivo de entre 1 y 200 caracteres.");
+            if (operationId == Guid.Empty) throw new ArgumentException("Operation is required.");
+            var closure = await RequireCalendarClosureAsync(db, closureId, token);
+            if (closure.Cancelled) throw new SessionCancellationException("El cierre está anulado.");
+            var session = await db.Set<ClassSession>().SingleOrDefaultAsync(s => s.Id == sessionId, token)
+                ?? throw new UnauthorizedAccessException();
+            if (session.OriginDate < closure.From || session.OriginDate >= closure.To)
+                throw new UnauthorizedAccessException();
+
+            var replay = await db.Set<ClassCancellationEvent>().SingleOrDefaultAsync(e => e.Id == operationId, token);
+            if (replay is not null)
+            {
+                if (replay.SessionId == sessionId && replay.CreatedBy == actor && replay.Reason == reason &&
+                    await db.Audit.AnyAsync(a => a.SubjectId == operationId.ToString() &&
+                        a.Action == "session.not_held_recorded" && a.ActorId == actor, token))
+                    return false;
+                throw new DbUpdateConcurrencyException();
+            }
+
+            var impact = await CalculateClosureImpactAsync(db, closure.From, closure.To.AddDays(-1), closure, token);
+            if (impact.Version != version) throw new ClosureImpactChangedException();
+            var row = impact.Rows.SingleOrDefault(r => r.SessionId == sessionId)
+                ?? throw new UnauthorizedAccessException();
+            if (!row.CanRecordNotHeld)
+                throw new SessionCancellationException(row.Blocker ?? "Esta clase no admite la corrección retrospectiva.");
+            if (row.RequiresRecoveryConfirmation && !confirmRecoveries)
+                throw new SessionCancellationException("Revisa y confirma la liberación de reservas y avisos previos afectados.");
+
+            // This core still validates the original period, approval, chronology and origin
+            // recoveries. Registration of issued corrections also guards the effective month.
+            var expected = await CancellationImpactAsync(db, session, token, notHeld: true);
+            var changed = await CancelSessionCoreAsync(db, actor, academy, expected, reason, null, token,
+                operationId, notHeld: true);
+            if (changed)
+            {
+                await AddGroupAuditAsync(db, actor, closureId, "calendar_exception.class_not_held_recorded", token);
+                await db.SaveChangesAsync(token);
+            }
+            return changed;
         }, token);
 
     public Task<int> DecideClosureTeacherPayAsync(string actor, Guid academy, Guid closureId, string version,

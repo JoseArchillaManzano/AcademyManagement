@@ -72,3 +72,7 @@ Adopción transversal acotada a los módulos económicos: selector común de mes
 - Entrega 12.2: detalles de cuota por diálogo sin filas expandidas, agrupación de preparación/emisión, resúmenes de confirmación, documento de cobro con concepto y referencia íntegra en el pie impreso, métricas horizontales en el cierre y área de remuneración que contiene tabla y pie de decisiones. Reutiliza el tema, MetricCard, RecordsTable, MudDialog y la jerarquía de botones. Pendiente de comprobación técnica y visual según docs/25-economia-cierres-aceptacion.md.
 
 **12.3:** Recuperaciones adopta el patrón de filtros alineados y selección estructurada con búsqueda/paginación; Historial de nivel adopta edición contextual; Configuración y Usuarios se separan de Inicio. Se reutilizan ViewHeading, RecordsTable, MetricCard y MudDialog. Verificación visual pendiente en 390/768/1440 px y navegador con teclado.
+
+**12.4.1:** Se incorpora la corrección histórica explícita al impacto de cierres con el mismo patrón de tabla, estados, diálogo, revisión económica y confirmación. Se mantiene la navegación contextual a asistencia sin sugerir registros de asistencia. Validación técnica y visual pendiente.
+
+**12.4.2:** La revisión de anulación adopta métricas y aviso de impacto; los cierres anulados tienen una vista de reapertura con tablas paginadas, acción individual contextual, revisión económica en diálogo y retorno desde cargos adicionales. Se distingue deuda recuperada de cargo nuevo y las líneas sin evidencia de origen. Aceptación técnica y visual pendiente.

@@ -691,6 +691,11 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar anulación" }).ClickAsync();
             await page.GetByText("Cierre anulado.", new() { Exact = true }).WaitForAsync();
             await closureRow.GetByText("07/09/2026 · Anulado", new() { Exact = true }).WaitForAsync();
+            await closureRow.GetByRole(AriaRole.Link, new() { Name = "Revisar reapertura" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Revisión de reapertura", Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Table, new() { Name = "Clases del cierre anulado" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Volver a festivos y cierres" }).ClickAsync();
+            await closureRow.GetByText("07/09/2026 · Anulado", new() { Exact = true }).WaitForAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Link, new() { Name = "Sesiones del mes" })).ToHaveCountAsync(0);
             await ExpectMonthAsync(page, "Mes de festivos y cierres", new(2026, 9, 1));
             await PickMonthAsync(page, "Mes de festivos y cierres", new(2027, 1, 1));
@@ -1105,7 +1110,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();
             await Assertions.Expect(page.GetByRole(AriaRole.Table, new() { Name = "Cuotas emitidas" }).Locator("tbody tr").First).ToContainTextAsync("35,00 €");
             await page.GetByRole(AriaRole.Button, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
-            await page.GetByRole(AriaRole.Link, new() { Name = "Cargos por altas posteriores" }).ClickAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Cargos adicionales" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Preparar cargos" }).ClickAsync();
             await page.GetByText("No hay sesiones adicionales pendientes.", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a cuotas" }).ClickAsync();

@@ -423,6 +423,10 @@ public sealed class OwnerDashboardTests
             Group = await Store.AddGroupAsync(Owner, Academy, "Grupo sintético", Service, [], [], default);
         }
 
+        public AcademyStore StoreWithClock(TimeProvider clock) => new(
+            services.GetRequiredService<IDbContextFactory<DirectoryDb>>(),
+            services.GetRequiredService<IServiceScopeFactory>(), clock);
+
         public BusinessDb Data() => AcademyStore.ForTenant(directory, Academy);
         public Task<OwnerDashboardView> ReadAsync(DateOnly month) => Store.OwnerDashboardAsync(Owner, Academy, month, default);
 

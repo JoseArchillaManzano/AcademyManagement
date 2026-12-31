@@ -8,7 +8,11 @@ namespace Academy.Infrastructure.Persistence;
 public sealed partial class AcademyStore
 {
     public Task<bool> RestoreCancelledSessionAsync(string actor, Guid academy, Guid sessionId, DateTimeOffset expectedCancellation,
-        string reason, CancellationToken token) => WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async db =>
+        string reason, CancellationToken token) => WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true,
+            db => RestoreCancelledSessionCoreAsync(db, actor, academy, sessionId, expectedCancellation, reason, token), token);
+
+    private static async Task<bool> RestoreCancelledSessionCoreAsync(BusinessDb db, string actor, Guid academy, Guid sessionId,
+        DateTimeOffset expectedCancellation, string reason, CancellationToken token)
         {
             reason = RequiredCorrectionReason(reason);
             var session = await db.Set<ClassSession>().SingleOrDefaultAsync(s => s.Id == sessionId, token)
@@ -23,7 +27,10 @@ public sealed partial class AcademyStore
             if (session.CancelledAt != expectedCancellation || session.Status != ClassSessionStatus.Cancelled)
                 throw new DbUpdateConcurrencyException();
 
-            var now = DateTimeOffset.UtcNow;
+            if (expectedCancellation.UtcDateTime >= session.StartsAt)
+                throw new SessionCancellationException("Una clase no celebrada registrada retrospectivamente no se restaura por este procedimiento.");
+
+            var now = db.Clock.GetUtcNow();
             var zone = await SessionTimeZoneAsync(db, token);
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone).DateTime);
             if (session.StartsAt <= now.UtcDateTime)
@@ -79,7 +86,7 @@ public sealed partial class AcademyStore
                 throw new SessionCancellationException("Hay compensaciones aplicadas. Se necesita revisión económica antes de restaurar.");
             foreach (var source in corrections.Select(c => new DateOnly(c.SourceCharge.Year, c.SourceCharge.Month, 1)).Distinct().Order())
                 await RequireOpenFinancialPeriodAsync(db, source, token);
-            if (session.StartsAt <= DateTime.UtcNow) throw new SessionCancellationException("La clase ya ha comenzado.");
+            if (session.StartsAt <= db.Clock.GetUtcNow().UtcDateTime) throw new SessionCancellationException("La clase ya ha comenzado.");
 
             cancellation.RestoredAt = now;
             cancellation.RestoredOn = today;
@@ -100,5 +107,5 @@ public sealed partial class AcademyStore
             if (students.Length > 0) await RefreshMonthlyDraftsAsync(db, academy, date, token, students);
             await RefreshTeacherSettlementDraftsAsync(db, academy, MonthRange(date).From, token, session.TeacherId);
             return true;
-        }, token);
+        }
 }

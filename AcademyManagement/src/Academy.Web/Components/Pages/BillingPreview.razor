@@ -70,6 +70,10 @@
                 <td class="amount">@Money(issued.Balance) @unit</td>
                 <td>
                     <a class="@(issued.Balance > 0 ? "collect" : "")" href="@(ChargeLink(issued.Id, "payments", issued.Balance > 0))" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
+                    @if (issued.PendingClosureLines > 0)
+                    {
+                        <div><a class="secondary-link" href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Revisar cargos (@issued.PendingClosureLines)</a></div>
+                    }
                 </td>
                 </Row>
 
@@ -160,7 +164,7 @@
                                 <h3>Composición de la cuota</h3>
                                 <dl>
                                     <div><dt>Importe original</dt><dd>@Money(issued.Total) @unit</dd></div>
-                                    <div><dt>Altas posteriores</dt><dd>@Signed(issued.AdditionalTotal) @unit</dd></div>
+                                    <div><dt>Cargos adicionales</dt><dd>@Signed(issued.AdditionalTotal) @unit</dd></div>
                                     <div><dt>Ajustes netos</dt><dd>@Signed(issued.AdjustedTotal - issued.Total - issued.AdditionalTotal) @unit</dd></div>
                                     <div class="total-row"><dt>Cuota ajustada</dt><dd>@Money(issued.AdjustedTotal) @unit</dd></div>
                                 </dl>
@@ -185,7 +189,7 @@
                                     {
                                         <tr class="@(line.HasActiveCancellation ? "cancelled-charge-line" : "")">
                                             <td>@Date(line.Date)</td><td>@line.Description
-                                                @if (line.SupplementalAt.HasValue) { <span class="status-chip">Alta posterior</span> }
+                                                @if (line.SupplementalAt.HasValue) { <span class="status-chip">Cargo adicional</span> }
                                                 @if (line.HasActiveCancellation) { <span class="status-chip charge-due">Clase cancelada</span> }
                                             </td><td>@line.Minutes min</td><td>@Money(line.HourlyRate) @unit</td><td>@Money(line.Amount) @unit</td>
                                         </tr>
@@ -196,7 +200,7 @@
                         <div class="form-actions detail-actions">
                             <a class="action-link" href="@(ChargeLink(issued.Id, "payments", issued.Balance > 0))" data-enhance-nav="false">@(issued.Balance > 0 ? "Cobrar" : "Historial de cobros")</a>
                             <a class="secondary-link" href="@(ChargeLink(issued.Id, "adjustments"))" data-enhance-nav="false">Ajustes de cuota</a>
-                            <a class="secondary-link" href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Cargos por altas posteriores</a>
+                            <a class="secondary-link" href="@(ChargeLink(issued.Id, "supplement"))" data-enhance-nav="false">Cargos adicionales</a>
                             <button class="quiet-action" @onclick="CloseDetail">Cerrar</button>
                         </div>
                     }

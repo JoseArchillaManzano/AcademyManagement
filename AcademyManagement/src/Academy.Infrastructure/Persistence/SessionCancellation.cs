@@ -26,7 +26,7 @@ public sealed partial class AcademyStore
             db => CancelSessionCoreAsync(db, actor, academy, expected, reason, teacherPayable, token, operationId), token);
 
     private static async Task<bool> CancelSessionCoreAsync(BusinessDb db, string actor, Guid academy,
-        SessionCancellationImpact expected, string reason, bool? teacherPayable, CancellationToken token, Guid? operationId = null)
+        SessionCancellationImpact expected, string reason, bool? teacherPayable, CancellationToken token, Guid? operationId = null, bool notHeld = false)
         {
             var session = await db.Set<ClassSession>().SingleOrDefaultAsync(x => x.Id == expected.SessionId, token)
                 ?? throw new UnauthorizedAccessException();
@@ -39,7 +39,7 @@ public sealed partial class AcademyStore
                 throw new SessionCancellationException("Indica un motivo de cancelación de entre 1 y 200 caracteres.");
 
             await RequireOpenFinancialPeriodAsync(db, session.OriginDate, token);
-            var impact = await CancellationImpactAsync(db, session, token);
+            var impact = await CancellationImpactAsync(db, session, token, notHeld);
             if (impact.Blocker is not null) throw new SessionCancellationException(impact.Blocker);
             if (impact != expected) throw new DbUpdateConcurrencyException();
 
@@ -53,8 +53,10 @@ public sealed partial class AcademyStore
 
             var students = await participants.Where(p => p.EnrollmentId != null).Select(p => p.StudentId).Distinct().ToArrayAsync(token);
             var cancelledAt = db.Clock.GetUtcNow();
-            if (session.StartsAt <= cancelledAt.UtcDateTime)
-                throw new SessionCancellationException("La clase ya ha comenzado. Revisa el histórico de asistencia.");
+            if ((!notHeld && session.StartsAt <= cancelledAt.UtcDateTime) ||
+                (notHeld && session.StartsAt > cancelledAt.UtcDateTime))
+                throw new SessionCancellationException(notHeld ? "La situación temporal de la clase ha cambiado. Revisa de nuevo el impacto."
+                    : "La clase ya ha comenzado. Revisa el histórico de asistencia.");
 
             var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(cancelledAt, await SessionTimeZoneAsync(db, token)).DateTime);
             var cancellation = new ClassCancellationEvent
@@ -72,6 +74,8 @@ public sealed partial class AcademyStore
             session.CancelledAt = cancelledAt;
             session.CancelledBy = actor;
             await AddGroupAuditAsync(db, actor, session.Id, "session.cancelled", token);
+            if (notHeld)
+                await AddGroupAuditAsync(db, actor, cancellation.Id, "session.not_held_recorded", token);
 
             if (teacherPayable is bool payable)
             {
@@ -87,7 +91,7 @@ public sealed partial class AcademyStore
             return true;
         }
 
-    private static async Task<SessionCancellationImpact> CancellationImpactAsync(BusinessDb db, ClassSession session, CancellationToken token)
+    private static async Task<SessionCancellationImpact> CancellationImpactAsync(BusinessDb db, ClassSession session, CancellationToken token, bool notHeld = false)
     {
         var now = db.Clock.GetUtcNow().UtcDateTime;
         var month = MonthRange(session.OriginDate).From;
@@ -98,8 +102,10 @@ public sealed partial class AcademyStore
             b.Status == RecoveryBookingStatus.Reserved);
 
         string? blocker = null;
-        if (session.Status != ClassSessionStatus.Scheduled || session.StartsAt <= now)
-            blocker = "Solo se pueden cancelar clases programadas que aún no han comenzado.";
+        if (session.Status != ClassSessionStatus.Scheduled || (!notHeld && session.StartsAt <= now) ||
+            (notHeld && session.StartsAt > now))
+            blocker = notHeld ? "Solo se pueden corregir clases programadas cuya hora de inicio ya pasó."
+                : "Solo se pueden cancelar clases programadas que aún no han comenzado.";
         else if (await db.Set<FinancialPeriod>().AnyAsync(p => p.Month == month && p.IsClosed, token))
             blocker = "El periodo económico está cerrado. Revisa el cierre mensual.";
         else if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.Id == session.Id, token))

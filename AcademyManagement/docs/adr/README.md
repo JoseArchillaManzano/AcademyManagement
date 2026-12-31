@@ -22,3 +22,5 @@ Estos ADR describen el diseño base adoptado durante la conversación, no una im
 | [016](016-session-cancellation.md) | Cancelación puntual de una clase |
 | [017](017-cancellation-compensations.md) | Compensaciones y restauración de cancelaciones |
 | [018](018-historical-demo-clock.md) | Reloj de la demo histórica |
+| [019](019-historical-closure-class-correction.md) | Corrección individual de clases no celebradas bajo un cierre |
+| [020](020-closure-reopening-billing.md) | Reapertura de cierres y facturación de clases reincorporadas |

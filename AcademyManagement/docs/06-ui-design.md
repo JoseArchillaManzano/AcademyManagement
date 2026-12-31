@@ -217,3 +217,11 @@ El selector de mes y año conserva las opciones por su valor y calcula el horizo
 - Historial de nivel: tabla con registro/corrección en un diálogo contextual; gestión de catálogo global en Configuración → Organización académica, con vuelta al alumno.
 - Inicio, Configuración y Usuarios son destinos separados. Usuarios distingue ficha docente de cuenta y conserva el flujo existente de vinculación. Las políticas muestran sus efectos concretos.
 - Mantener la autorización de servidor, estados y procedimientos de activación existentes; los cambios históricos económicos se tratan en un bloque posterior.
+
+### Cierres registrados tarde (12.4.1)
+
+El impacto distingue las clases futuras, las de hora de inicio pasada y las ya corregidas como «No celebrada». Las pasadas no se incluyen en las acciones conjuntas. En el cierre vigente se permite abrir un diálogo individual con resumen de clase, profesor, fecha, borradores, importe emitido y correcciones previstas. Se exige motivo, confirmación de no celebración y, cuando proceda, de los efectos sobre reservas. Si hay asistencia registrada se ofrece navegación directa a Pasar lista con retorno al cierre, sin preseleccionar presentes. Los bloqueos se indican en la fila. Después de guardar, la clase aparece como No celebrada y se puede decidir su remuneración junto a la tabla. No se propone restauración histórica.
+
+### Reapertura de festivos anulados (12.4.2)
+
+El diálogo de anulación muestra recuentos de reprogramación, cancelaciones individuales, otros cierres y clases históricas. En el directorio, el enlace de los cierres anulados pasa a «Revisar reapertura». El impacto presenta las tareas de Agenda y Cuotas, una tabla de clases con estados reales, revisión individual motivada de las cancelaciones y resumen de efectos económicos. Se distinguen los cargos adicionales de clases reincorporadas pendientes en cuotas emitidas, con retorno contextual al cierre, de las líneas sin causa acreditada que solo admiten consulta. La facturación complementaria presenta una tabla con motivo, fecha, duración e importe y una confirmación explícita. La etiqueta general «Cargos adicionales» sustituye «Altas posteriores».

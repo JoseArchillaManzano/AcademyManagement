@@ -43,7 +43,7 @@
             </td>
             <td class="closure-state"><span class="status-chip">@(entry.Cancelled ? "Anulado" : "Vigente")</span></td>
             <td>
-                <a class="closure-impact-link" href="@ImpactLink(entry)" data-enhance-nav="false">Ver impacto</a>
+                <a class="closure-impact-link" href="@ImpactLink(entry)" data-enhance-nav="false">@(entry.Cancelled ? "Revisar reapertura" : "Ver impacto")</a>
                 @if (!entry.Cancelled)
                 {
                     <button class="danger-action" disabled="@busy" aria-label="@($"Anular cierre {entry.Reason}")" @onclick="() => OpenCancellation(entry)">Anular cierre</button>
@@ -63,11 +63,34 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
             @if (pending is { } entry)
             {
                 <div class="review-context"><strong>@entry.Reason</strong><span>@TypeLabel(entry.Type) · @entry.From.ToString("dd/MM/yyyy") – @entry.To.AddDays(-1).ToString("dd/MM/yyyy")</span></div>
-                <div class="review-notice"><strong>El cierre quedará anulado</strong><p>Las clases futuras canceladas por la agenda podrán volver a programarse al actualizar las sesiones.</p></div>
-                <div class="closure-cancel-effects">
-                    <h3>Requiere revisión posterior</h3>
-                    <ul><li>Las cancelaciones individuales con correcciones económicas deben restaurarse por separado desde la agenda.</li><li>No se revierten automáticamente compensaciones, cobros, asistencias ni reservas.</li><li>El cierre anulado seguirá en el historial.</li></ul>
-                </div>
+                @if (reopening is { } reviewed)
+                {
+                    <div class="review-grid">
+                        <div><span>Por reprogramar en agenda</span><strong>@reviewed.Rows.Count(r => r.State == ClosureReopeningState.AgendaPending)</strong></div>
+                        <div><span>Cancelación individual por revisar</span><strong>@reviewed.Rows.Count(r => r.State == ClosureReopeningState.IndividualReview)</strong></div>
+                        <div><span>Con otro cierre vigente</span><strong>@reviewed.Rows.Count(r => r.State == ClosureReopeningState.OtherClosure)</strong></div>
+                        <div><span>Clases de hora pasada</span><strong>@reviewed.Rows.Count(r => r.State == ClosureReopeningState.Historical)</strong></div>
+                    </div>
+                    @if (reviewed.Rows.Any(r => r.State == ClosureReopeningState.IndividualReview))
+                    {
+                        var individual = reviewed.Rows.Where(r => r.State == ClosureReopeningState.IndividualReview && r.CanReview).ToArray();
+                        <h3>Efecto previsto si posteriormente se restauran las clases sin bloqueo</h3>
+                        <div class="review-grid">
+                            <div><span>Deuda a recuperar</span><strong>@TeacherSettlementText.Money(individual.Sum(r => r.DebtToRestore), reviewed.Currency)</strong></div>
+                            <div><span>Compensación pendiente a retirar</span><strong>@TeacherSettlementText.Money(individual.Sum(r => r.CompensationToWithdraw), reviewed.Currency)</strong></div>
+                            <div><span>En revisión</span><strong>@TeacherSettlementText.Money(individual.Sum(r => r.AmountUnderReview), reviewed.Currency)</strong></div>
+                        </div>
+                    }
+                    <div class="review-notice"><strong>La anulación no modifica las cuotas emitidas ni los cobros.</strong>
+                        <p>Después, en Revisar reapertura, podrás consultar las clases pendientes de reprogramar, revisar individualmente restauraciones y registrar cargos adicionales solo cuando procedan.</p>
+                    </div>
+                    @if (reviewed.Rows.Any(r => (r.State == ClosureReopeningState.IndividualReview || r.State == ClosureReopeningState.AgendaPending) && r.Blocker != null))
+                    { <p>Hay clases con incidencias que deberán resolverse antes de reprogramar o restaurar.</p> }
+                    @if (reviewed.BeyondHorizon || reviewed.Unmaterialized > 0) { <p>También hay fechas sin clases materializadas. No se estiman nuevos cargos todavía.</p> }
+                    <p>Las clases pasadas y las cancelaciones independientes no se restaurarán automáticamente.</p>
+                }
+                else if (!busy)
+                { <button class="primary-action" @onclick="ReviewCancellation">Volver a consultar</button> }
             }
             else if (impact is { } preview)
             {
@@ -121,7 +144,7 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
                 }
                 else
                 {
-                    <button class="danger-confirm" @onclick="Cancel">Confirmar anulación</button>
+                    <button class="danger-confirm" disabled="@(reopening is null)" @onclick="Cancel">Confirmar anulación</button>
                 }
                 <button type="button" class="quiet-action" @onclick="Close">Cancelar</button>
             </div>
@@ -145,10 +168,11 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
     private static readonly DialogOptions Options = new()
         { FullWidth = true, MaxWidth = MaxWidth.Large, BackdropClick = false, CloseOnEscapeKey = false };
     private static readonly DialogOptions CancellationOptions = new()
-        { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+        { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
     private readonly FieldErrors fieldErrors = new();
     private List<CalendarClosure>? closures;
     private CalendarClosure? pending;
+    private ClosureReopening? reopening;
     private ClosureImpact? impact;
     private DateOnly? selected, from, through;
     private DateOnly monthSelection;
@@ -210,13 +234,21 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
         editorOpen = true;
     }
 
-    private void OpenCancellation(CalendarClosure entry)
+    private Task OpenCancellation(CalendarClosure entry)
     {
         pending = entry;
         impact = null;
+        reopening = null;
         editorError = null;
         editorOpen = true;
+        return ReviewCancellation();
     }
+
+    private Task ReviewCancellation() => Run(async () =>
+    {
+        if (pending is { } entry)
+            reopening = await Store.PreviewClosureReopeningAsync(actor, AcademyId, entry.Id, default);
+    });
 
     private void Close() => editorOpen = false;
 
@@ -242,8 +274,8 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
 
     private Task Cancel() => Run(async () =>
     {
-        if (pending is not { } entry) return;
-        var cancelled = await Store.CancelCalendarClosureAsync(actor, AcademyId, entry.Id, default);
+        if (pending is not { } entry || reopening is not { } reviewed) return;
+        var cancelled = await Store.CancelCalendarClosureAsync(actor, AcademyId, entry.Id, default, reviewed.Version);
         Close();
         Snackbar.Add(cancelled ? "Cierre anulado." : "El cierre ya estaba anulado.", Severity.Success);
         try
@@ -270,7 +302,7 @@ else if (!busy && canRetry) { <button @onclick="Refresh">Reintentar</button> }
         catch (RecoveryBookingException ex) { ShowError(ex.Message); }
         catch (FinancialPeriodClosedException ex) { ShowError(ex.Message); }
         catch (UnauthorizedAccessException) { ShowError("Acceso denegado."); }
-        catch (ClosureImpactChangedException ex) { impact = null; ShowError(ex.Message); }
+        catch (ClosureImpactChangedException ex) { impact = null; reopening = null; ShowError(ex.Message); }
         catch (ArgumentException) { ShowError("Revisa las fechas y el motivo del cierre."); }
         catch (DbUpdateConcurrencyException) { ShowError("Los cierres han cambiado. Revisa el historial antes de reintentar."); }
         catch (Npgsql.NpgsqlException) { canRetry = true; ShowError("No se pudo confirmar la operación. Revisa el historial antes de reintentar."); }

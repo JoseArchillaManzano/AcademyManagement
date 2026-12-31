@@ -114,12 +114,17 @@ public sealed partial class AcademyStore
             return closure.Id;
         }, token);
 
-    public Task<bool> CancelCalendarClosureAsync(string actor, Guid academy, Guid id, CancellationToken token) =>
+    public Task<bool> CancelCalendarClosureAsync(string actor, Guid academy, Guid id, CancellationToken token,
+        string? reviewVersion = null) =>
         WithTenantAccessAsync(actor, academy, ManageSchedules, true, async db =>
         {
             var closure = await db.Set<CalendarException>().SingleOrDefaultAsync(x => x.Id == id, token)
                 ?? throw new UnauthorizedAccessException();
             if (closure.IsCancelled) return false;
+            if (reviewVersion is not null &&
+                (await CalculateClosureReopeningAsync(db, new CalendarClosure(closure.Id, closure.StartDate, closure.EndDate,
+                    closure.Reason, closure.Type, closure.IsCancelled), token)).Version != reviewVersion)
+                throw new ClosureImpactChangedException();
             var now = db.Clock.GetUtcNow().UtcDateTime;
             if (await SessionsInApprovedSettlements(db).AnyAsync(s => s.StartsAt > now &&
                 s.Status == ClassSessionStatus.Cancelled && s.OriginDate >= closure.StartDate && s.OriginDate < closure.EndDate &&

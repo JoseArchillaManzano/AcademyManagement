@@ -236,6 +236,52 @@ public sealed class RecoveryEdgeTests
         Assert.False((await scenario.ReadRightAsync(credit)).Revoked);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HistoricalClosureCorrectionRequiresReviewOfRecoveryDestination(bool attended)
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        var store = await scenario.StoreAfterStartAsync(scenario.Target);
+        if (attended)
+        {
+            var participant = Assert.Single((await store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Target, default)).Participants);
+            await store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Target, [new(participant.Id, 0, AttendanceStatus.Present)], default);
+        }
+        var closure = await store.AddCalendarClosureAsync(scenario.Owner, scenario.Academy, scenario.TargetDay, scenario.TargetDay,
+            CalendarExceptionType.Holiday, "Festivo omitido", default);
+        var impact = await store.CalendarClosureImpactAsync(scenario.Owner, scenario.Academy, closure, default);
+        var row = Assert.Single(impact.Rows, r => r.SessionId == scenario.Target);
+        var operation = Guid.NewGuid();
+        if (attended)
+        {
+            Assert.False(row.CanRecordNotHeld);
+            await Assert.ThrowsAsync<SessionCancellationException>(() => store.RecordClosureClassNotHeldAsync(scenario.Owner,
+                scenario.Academy, closure, impact.Version, scenario.Target, "No celebrada", true, operation, default));
+            Assert.Equal(RecoveryBookingStatus.Completed, Assert.Single((await scenario.ReadRightAsync(credit)).Bookings).Status);
+        }
+        else
+        {
+            Assert.True(row.CanRecordNotHeld);
+            Assert.True(row.RequiresRecoveryConfirmation);
+            await Assert.ThrowsAsync<SessionCancellationException>(() => store.RecordClosureClassNotHeldAsync(scenario.Owner,
+                scenario.Academy, closure, impact.Version, scenario.Target, "No celebrada", false, operation, default));
+            Assert.True(await store.RecordClosureClassNotHeldAsync(scenario.Owner, scenario.Academy, closure,
+                impact.Version, scenario.Target, "No celebrada", true, operation, default));
+            var right = await scenario.ReadRightAsync(credit);
+            Assert.False(right.Revoked);
+            Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single(right.Bookings).Status);
+            Assert.True(await scenario.HasAuditAsync(booking, "recovery.target_session_cancelled", scenario.Owner));
+        }
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     private sealed class Scenario : IAsyncDisposable
     {
         private readonly PostgresFixture postgres = new();
@@ -335,6 +381,14 @@ public sealed class RecoveryEdgeTests
 
         public async Task<RecoveryRightView> ReadRightAsync(Guid id) =>
             Assert.Single(await Store.RecoveryRightsAsync(Owner, Academy, default), right => right.Id == id);
+
+        public async Task<AcademyStore> StoreAfterStartAsync(Guid id)
+        {
+            await using var data = AcademyStore.ForTenant(directory, Academy);
+            var starts = await data.Set<ClassSession>().Where(s => s.Id == id).Select(s => s.StartsAt).SingleAsync();
+            return new AcademyStore(services.GetRequiredService<IDbContextFactory<DirectoryDb>>(),
+                services.GetRequiredService<IServiceScopeFactory>(), new FixedClock(new DateTimeOffset(starts.AddMinutes(10))));
+        }
 
         public async Task StartSessionAsync(Guid id)
         {

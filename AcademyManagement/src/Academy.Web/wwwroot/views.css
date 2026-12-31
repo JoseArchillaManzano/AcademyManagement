@@ -494,3 +494,9 @@ button.danger-action:hover:not(:disabled), button.quiet-action:hover:not(:disabl
     .recovery-options .records-table button { padding: 6px; white-space: normal; }
     .recovery-options .table-pager { padding-inline: 8px; }
 }
+
+/* Confirmación excepcional de clase no celebrada. */
+.historical-check { display: flex; align-items: flex-start; gap: 8px; margin-block: 12px; }
+.historical-check input { flex: 0 0 auto; width: auto; margin: 3px 0 0; }
+
+.historical-class-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }

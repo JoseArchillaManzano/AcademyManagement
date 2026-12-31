@@ -121,6 +121,8 @@
     [Parameter] public Guid AcademyId { get; set; }
     [Parameter] public Guid SessionId { get; set; }
     [SupplyParameterFromQuery] public string? AgendaReturn { get; set; }
+    [SupplyParameterFromQuery] public Guid? FromClosure { get; set; }
+    [SupplyParameterFromQuery] public string? ClosureReturn { get; set; }
     [SupplyParameterFromQuery] public string? Month { get; set; }
     [SupplyParameterFromQuery(Name = "review")] public bool ReviewOnly { get; set; }
     [SupplyParameterFromQuery(Name = "all")] public bool AllQuery { get; set; }
@@ -144,9 +146,12 @@
     private int ChangeCount => view?.Participants.Count(p => p.Active && CurrentStatus(p) != p.Status) ?? 0;
     private bool HasChanges => ChangeCount > 0;
     private bool FromAgenda => view?.IsOwner == true && AgendaReturn?.StartsWith($"/academy/{AcademyId}/agenda?", StringComparison.Ordinal) == true && !AgendaReturn.Contains('#');
-    private string BackText => FromAgenda ? "Volver a la agenda" : FromRecoveries ? "Volver a recuperaciones" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
+    private bool HasClosureOrigin => view?.IsOwner == true && FromClosure.HasValue;
+    private string ClosureBack => FinanceNavigation.Link($"/academy/{AcademyId}/closures/{FromClosure}/impact",
+        new Dictionary<string, string?> { ["returnTo"] = FinanceNavigation.LocalReturn(ClosureReturn, $"/academy/{AcademyId}/closures") });
+    private string BackText => HasClosureOrigin ? "Volver al impacto del cierre" : FromAgenda ? "Volver a la agenda" : FromRecoveries ? "Volver a recuperaciones" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
         ? (ReviewOnly ? "Volver a la revisión" : "Volver a sesiones") : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
-    private string BackLink => FromAgenda ? AgendaReturn! : FromRecoveries
+    private string BackLink => HasClosureOrigin ? ClosureBack : FromAgenda ? AgendaReturn! : FromRecoveries
         ? $"/academy/{AcademyId}/recoveries?state={Uri.EscapeDataString(RecoveryState ?? "")}" : HistoryStudent is Guid student
         ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
         : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}{(ReviewOnly ? "&review=true" : "")}{(ReviewOnly && AllQuery ? "&all=true" : "")}"
@@ -163,10 +168,10 @@
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         view = null;
         search = "";
-        await Run(() => Read(suggestPresent: true));
+        await Run(() => Read(suggestPresent: !FromClosure.HasValue));
     }
 
-    private Task Load() => Run(() => Read(suggestPresent: true));
+    private Task Load() => Run(() => Read(suggestPresent: !FromClosure.HasValue));
 
     private async Task Read(bool suggestPresent = false)
     {
