@@ -14,11 +14,11 @@
 
 <PageTitle>Matrículas</PageTitle>
 <div class="enrollment-notifications"><MudSnackbarProvider /></div>
-<ViewHeading Title="@(context is null ? "Matrículas" : $"Matrículas de {context.Name}")"
+<ViewHeading Title="@(context is not null ? $"Matrículas de {context.Name}" : SelectedGroup is { } selected ? $"Matrículas · {selected.Name}" : "Matrículas")"
              BackHref="@BackHref" BackText="@(context is null ? "Volver a la academia" : "Volver a la ficha")">
-    @if (overview is { Groups.Count: > 0, Students.Count: > 0, Slots.Count: > 0 })
+    @if (CanCreate)
     {
-        <a class="action-link" href="@ContextHref($"{Root}/new")" data-enhance-nav="false"
+        <a class="action-link" href="@NewHref" data-enhance-nav="false"
            @onclick="OpenNew" @onclick:preventDefault>Nueva matrícula</a>
     }
 </ViewHeading>
@@ -33,39 +33,153 @@ else if (overview is { } view && ready)
         <p>Para matricular necesitas un alumno y un grupo con franjas semanales.</p>
     }
     <div class="enrollment-directory">
-        <RecordsTable @ref="directory" TItem="EnrollmentRow" Label="Matrículas" Columns="Columns" Items="@Rows(view)"
-                      EmptyText="Todavía no hay matrículas." SearchText="@(e => $"{e.Student} {e.Group}")"
-                      SearchLabel="Buscar por alumno o grupo" IgnoreSearchDiacritics="true" AllowClearSearch="true"
-                      ShowPaginationOptions="true" SortBy="SortColumns" InitialState="state">
-            <Row Context="entry">
-                <td><strong>@entry.Student</strong></td>
-                <td>
-                    <strong>@entry.Group</strong>
-                    @if (entry.Slots.Count > 0)
-                    {
-                        <details>
-                            <summary>Ver franjas</summary>
-                            @foreach (var slot in entry.Slots) { <div>@EnrollmentText.Slot(slot)</div> }
-                        </details>
-                    }
-                </td>
-                <td>
-                    <div>@EnrollmentText.Dates(entry.From, entry.To)</div>
-                    <span class="status-chip">@Status(entry, view.Today)</span>
-                </td>
-                <td>
-                    @if (!entry.Cancelled && (entry.To == null || entry.To > view.Today))
-                    {
-                        var editHref = ContextHref($"{Root}/{entry.Id}/edit");
-                        <a href="@editHref" aria-label="@($"Editar matrícula de {entry.Student} en {entry.Group}")"
-                           data-enhance-nav="false" @onclick="() => Open(editHref)" @onclick:preventDefault>Editar matrícula</a>
-                    }
-                    @{ var ratesHref = ContextHref($"{Root}/{entry.Id}/rates"); }
-                    <a href="@ratesHref" data-enhance-nav="false" @onclick="() => Open(ratesHref)"
-                       @onclick:preventDefault>Tarifa personalizada</a>
-                </td>
-            </Row>
-        </RecordsTable>
+        @if (context is null)
+        {
+            @if (SelectedGroup is { } detail)
+            {
+                <div class="group-detail-heading">
+                    <button type="button" class="view-back" @onclick="BackToGroups">← Volver a grupos</button>
+                    <div><strong>@detail.Service</strong><span>@LevelText(detail)</span></div>
+                </div>
+                <div class="group-detail-occupancy">
+                    @{ var summary = Summary(detail, view); }
+                    <div><span>Alumnos matriculados a fecha de referencia</span><strong>@summary.Students</strong>
+                        <small>Ocupación habitual, sin recuperaciones.</small>
+                    </div>
+                    <div class="group-slot-list">
+                        @foreach (var slot in summary.Slots)
+                        {
+                            <div class="group-slot">
+                                <span>@EnrollmentText.Day(slot.Slot.Day) @slot.Slot.Start.ToString("HH:mm")–@slot.Slot.End.ToString("HH:mm")</span>
+                                <span class="@(slot.Full ? "occupancy-full" : "occupancy-free")">@slot.Occupied/@slot.Slot.Capacity · @(slot.Full ? "Completa" : $"{slot.Slot.Capacity - slot.Occupied} libres")</span>
+                            </div>
+                        }
+                        @if (summary.Slots.Count == 0) { <span>No hay franjas vigentes en esta fecha.</span> }
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="enrollment-modes" role="group" aria-label="Vista de matrículas">
+                    <button type="button" aria-pressed="@byGroup.ToString().ToLowerInvariant()"
+                            @onclick="() => SwitchMode(true)">Por grupo</button>
+                    <button type="button" aria-pressed="@((!byGroup).ToString().ToLowerInvariant())"
+                            @onclick="() => SwitchMode(false)">Por alumno</button>
+                </div>
+            }
+        }
+        <div class="enrollment-directory-filters">
+            <label>Fecha de referencia
+                <input type="date" @bind="referenceDate" @bind:after="FiltersChanged" />
+            </label>
+            <label>Estado de matrícula
+                <select @bind="statusFilter" @bind:after="FiltersChanged">
+                    <option value="">Todos</option>
+                    <option value="Vigente">Vigentes</option>
+                    <option value="Programada">Programadas</option>
+                    <option value="Finalizada">Finalizadas</option>
+                    <option value="Anulada">Anuladas</option>
+                </select>
+            </label>
+            @if (context is null && SelectedGroup is null)
+            {
+                <label>Servicio educativo
+                    <select @bind="serviceFilter" @bind:after="FiltersChanged">
+                        <option value="">Todos</option>
+                        @foreach (var service in view.DirectoryGroups.Select(x => new GroupOption(x.ServiceId, x.Service)).DistinctBy(x => x.Id).OrderBy(x => x.Name))
+                        { <option value="@service.Id">@service.Name</option> }
+                    </select>
+                </label>
+                <label>Nivel del grupo
+                    <select @bind="levelFilter" @bind:after="FiltersChanged">
+                        <option value="">Todos</option>
+                        @foreach (var level in view.DirectoryGroups.SelectMany(x => x.Levels).DistinctBy(x => x.Id).OrderBy(x => x.Name))
+                        { <option value="@level.Id">@level.Name</option> }
+                        <option value="@Guid.Empty">Sin nivel asociado</option>
+                    </select>
+                </label>
+                @if (!byGroup)
+                {
+                    <label>Grupo
+                        <select @bind="groupFilter" @bind:after="FiltersChanged">
+                            <option value="">Todos</option>
+                            @foreach (var item in view.DirectoryGroups) { <option value="@item.Id">@item.Name</option> }
+                        </select>
+                    </label>
+                }
+            }
+        </div>
+        @if (ShowingGroups)
+        {
+            <p class="occupancy-note">Ocupación del horario habitual a fecha de referencia, sin contar recuperaciones. Las plazas se muestran por franja, no por grupo.</p>
+            <RecordsTable @ref="groupDirectory" TItem="EnrollmentGroupRow" Label="Matrículas por grupo" Columns="GroupColumns"
+                          Items="@GroupRows(view)" EmptyText="No hay grupos para los filtros seleccionados."
+                          SearchLabel="Buscar por grupo" SearchText="@(item => $"{item.Group.Name} {item.Group.Service} {LevelText(item.Group)}")"
+                          IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
+                          SortBy="GroupSortColumns" InitialState="groupState" ResetPageToken="@FilterToken">
+                <Row Context="item">
+                    <td><strong>@item.Group.Name</strong><span class="group-secondary">@item.Group.Service</span>
+                        <span class="group-secondary">@LevelText(item.Group)</span>
+                        @if (!item.Group.IsActive) { <span class="status-chip">Inactivo</span> }
+                    </td>
+                    <td><strong class="group-count">@item.Students</strong><span class="group-secondary">Alumnos distintos vigentes</span></td>
+                    <td>
+                        <div class="group-slot-list">
+                            @foreach (var slot in item.Slots)
+                            {
+                                <div class="group-slot">
+                                    <span>@EnrollmentText.Day(slot.Slot.Day) @slot.Slot.Start.ToString("HH:mm")–@slot.Slot.End.ToString("HH:mm")</span>
+                                    <span class="@(slot.Full ? "occupancy-full" : "occupancy-free")">@slot.Occupied/@slot.Slot.Capacity · @(slot.Full ? "Completa" : $"{slot.Slot.Capacity - slot.Occupied} libres")</span>
+                                    <progress class="@(slot.Full ? "full-meter" : "")" max="@Math.Max(1, slot.Slot.Capacity)" value="@Math.Min(slot.Occupied, Math.Max(1, slot.Slot.Capacity))"
+                                              aria-label="@($"Ocupación {EnrollmentText.Day(slot.Slot.Day)} {slot.Slot.Start:HH:mm}: {slot.Occupied} de {slot.Slot.Capacity}")"></progress>
+                                </div>
+                            }
+                            @if (item.Slots.Count == 0) { <span class="group-secondary">Sin franjas vigentes</span> }
+                        </div>
+                    </td>
+                    <td>
+                        <button type="button" aria-label="@($"Ver matrículas de {item.Group.Name}")" @onclick="() => OpenGroup(item.Group.Id)">Ver matrículas</button>
+                        <span class="group-secondary">@item.FilteredCount matrículas según filtro</span>
+                    </td>
+                </Row>
+            </RecordsTable>
+        }
+        else
+        {
+            <RecordsTable @key="selectedGroupId" @ref="directory" TItem="EnrollmentRow" Label="Matrículas" Columns="Columns" Items="@Rows(view)"
+                          EmptyText="No hay matrículas para los filtros seleccionados." SearchText="@(e => $"{e.Student} {e.Group}")"
+                          SearchLabel="Buscar por alumno o grupo" IgnoreSearchDiacritics="true" AllowClearSearch="true"
+                          ShowPaginationOptions="true" SortBy="SortColumns" InitialState="rowState" ResetPageToken="@FilterToken">
+                <Row Context="entry">
+                    <td><strong>@entry.Student</strong></td>
+                    <td>
+                        <strong>@entry.Group</strong>
+                        @if (entry.Slots.Count > 0)
+                        {
+                            <details>
+                                <summary>Ver franjas</summary>
+                                @foreach (var slot in entry.Slots) { <div>@EnrollmentText.Slot(slot)</div> }
+                            </details>
+                        }
+                    </td>
+                    <td>
+                        <div>@EnrollmentText.Dates(entry.From, entry.To)</div>
+                        <span class="status-chip">@Status(entry, ReferenceDate)</span>
+                    </td>
+                    <td>
+                        @if (!entry.Cancelled && (entry.To == null || entry.To > view.Today))
+                        {
+                            var editHref = ContextHref($"{Root}/{entry.Id}/edit");
+                            <a href="@editHref" aria-label="@($"Editar matrícula de {entry.Student} en {entry.Group}")"
+                               data-enhance-nav="false" @onclick="() => Open(editHref)" @onclick:preventDefault>Editar matrícula</a>
+                        }
+                        @{ var ratesHref = ContextHref($"{Root}/{entry.Id}/rates"); }
+                        <a href="@ratesHref" data-enhance-nav="false" @onclick="() => Open(ratesHref)"
+                           @onclick:preventDefault>Tarifa personalizada</a>
+                    </td>
+                </Row>
+            </RecordsTable>
+        }
     </div>
 }
 else
@@ -75,6 +189,16 @@ else
 }
 
 @code {
+    private sealed record SlotOccupancy(EnrollmentSlot Slot, int Occupied)
+    {
+        public bool Full => Occupied >= Slot.Capacity;
+    }
+    private sealed record EnrollmentGroupRow(EnrollmentGroup Group, int Students, List<SlotOccupancy> Slots, int FilteredCount);
+    public sealed record DirectoryState(bool ByGroup, Guid? SelectedGroupId, Guid? Service, Guid? Level,
+        Guid? Group, string Status, DateOnly ReferenceDate, RecordsTableState? GroupTable, RecordsTableState? RowTable);
+    private static readonly string[] GroupColumns = ["Grupo y nivel", "Alumnos", "Ocupación por franja", "Acciones"];
+    private static readonly IReadOnlyDictionary<int, Func<EnrollmentGroupRow, IComparable>> GroupSortColumns =
+        new Dictionary<int, Func<EnrollmentGroupRow, IComparable>> { [0] = e => e.Group.Name, [1] = e => e.Students };
     private static readonly string[] Columns = ["Alumno", "Grupo y franjas", "Vigencia", "Acciones"];
     private static readonly IReadOnlyDictionary<int, Func<EnrollmentRow, IComparable>> SortColumns =
         new Dictionary<int, Func<EnrollmentRow, IComparable>> { [0] = e => e.Student, [1] = e => e.Group, [2] = e => e.From };
@@ -87,11 +211,23 @@ else
 
     private string Root => $"/academy/{AcademyId}/enrollments";
     private string BackHref => context is { } learner ? $"/academy/{AcademyId}/students/{learner.Id}" : $"/academy/{AcademyId}";
-    private string ContextKey => $"enrollments-directory:{AcademyId}:{actor}:{context?.Id}";
+    private string ContextKey => $"enrollments-directory-v2:{AcademyId}:{actor}:{context?.Id}";
+    private EnrollmentGroup? SelectedGroup => overview?.DirectoryGroups.FirstOrDefault(x => x.Id == selectedGroupId);
+    private DateOnly ReferenceDate => referenceDate ?? overview?.Today ?? DateOnly.MinValue;
+    private bool ShowingGroups => context is null && byGroup && SelectedGroup is null;
+    private bool CanCreate => ready && overview is { Groups.Count: > 0, Students.Count: > 0, Slots.Count: > 0 } view &&
+        (SelectedGroup is not { } item || item.IsActive && view.Slots.Any(s => s.GroupId == item.Id));
+    private string NewHref => SelectedGroup is { } item ? $"{Root}/new?group={item.Id}" : ContextHref($"{Root}/new");
+    private string FilterToken => $"{referenceDate:yyyy-MM-dd}|{statusFilter}|{serviceFilter}|{levelFilter}|{groupFilter}";
     private EnrollmentsView? overview;
     private GroupOption? context;
     private RecordsTable<EnrollmentRow>? directory;
-    private RecordsTableState? state;
+    private RecordsTable<EnrollmentGroupRow>? groupDirectory;
+    private RecordsTableState? groupState, rowState;
+    private bool byGroup = true;
+    private Guid? selectedGroupId, serviceFilter, levelFilter, groupFilter;
+    private DateOnly? referenceDate;
+    private string statusFilter = "";
     private string actor = "";
     private string? error;
     private bool ready, notificationShown;
@@ -100,7 +236,11 @@ else
     {
         overview = null;
         context = null;
-        state = null;
+        groupState = rowState = null;
+        byGroup = StudentContext is null;
+        selectedGroupId = serviceFilter = levelFilter = groupFilter = null;
+        statusFilter = "";
+        referenceDate = null;
         ready = !Resume;
         notificationShown = false;
         error = null;
@@ -118,6 +258,7 @@ else
                 }
             }
             overview = view;
+            referenceDate = view.Today;
         }
         catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
         catch (Npgsql.NpgsqlException) { error = "No se han podido cargar las matrículas. Recarga la página para reintentar."; }
@@ -130,8 +271,19 @@ else
         {
             try
             {
-                var stored = await BrowserStorage.GetAsync<RecordsTableState>(ContextKey);
-                if (stored.Success) state = stored.Value;
+                var stored = await BrowserStorage.GetAsync<DirectoryState>(ContextKey);
+                if (stored.Success && stored.Value is { } saved)
+                {
+                    byGroup = context is null && saved.ByGroup;
+                    selectedGroupId = byGroup && overview.DirectoryGroups.Any(x => x.Id == saved.SelectedGroupId) ? saved.SelectedGroupId : null;
+                    serviceFilter = saved.Service;
+                    levelFilter = saved.Level;
+                    groupFilter = saved.Group;
+                    statusFilter = saved.Status;
+                    referenceDate = saved.ReferenceDate;
+                    groupState = saved.GroupTable;
+                    rowState = saved.RowTable;
+                }
                 await BrowserStorage.DeleteAsync(ContextKey);
             }
             catch (Exception ex) when (ex is JSException or CryptographicException) { }
@@ -153,20 +305,90 @@ else
         if (message is not null) Snackbar.Add(message, Severity.Success);
     }
 
-    private IReadOnlyList<EnrollmentRow> Rows(EnrollmentsView view) =>
-        context is { } learner ? view.Enrollments.Where(row => row.StudentId == learner.Id).ToArray() : view.Enrollments;
+    private static string LevelText(EnrollmentGroup item) => item.Levels.Count == 0
+        ? "Sin nivel asociado" : string.Join(", ", item.Levels.Select(x => x.Name));
+
+    private bool MatchesGroup(EnrollmentGroup item) =>
+        (serviceFilter == null || item.ServiceId == serviceFilter) &&
+        (levelFilter == null || (levelFilter == Guid.Empty ? item.Levels.Count == 0 : item.Levels.Any(x => x.Id == levelFilter)));
+
+    private bool MatchesStatus(EnrollmentRow row) => statusFilter.Length == 0 || Status(row, ReferenceDate) == statusFilter;
+
+    private IReadOnlyList<EnrollmentRow> Rows(EnrollmentsView view)
+    {
+        var groupIds = view.DirectoryGroups.Where(MatchesGroup).Select(x => x.Id).ToHashSet();
+        return view.Enrollments.Where(row => MatchesStatus(row) &&
+            (context is { } learner ? row.StudentId == learner.Id :
+                selectedGroupId is Guid id ? row.GroupId == id :
+                groupIds.Contains(row.GroupId) && (groupFilter == null || row.GroupId == groupFilter)))
+            .OrderBy(x => context is null && !byGroup ? x.Student : x.Group).ThenByDescending(x => x.From).ToArray();
+    }
+
+    private EnrollmentGroupRow Summary(EnrollmentGroup item, EnrollmentsView view)
+    {
+        var rows = view.Enrollments.Where(x => x.GroupId == item.Id).ToArray();
+        var current = rows.Where(x => Status(x, ReferenceDate) == "Vigente").ToArray();
+        var slots = view.DirectorySlots.Where(x => x.GroupId == item.Id && x.From <= ReferenceDate &&
+            (x.To == null || x.To > ReferenceDate)).Select(slot => new SlotOccupancy(slot,
+            current.Where(row => row.Slots.Any(s => s.Id == slot.Id && s.From <= ReferenceDate &&
+                (s.To == null || s.To > ReferenceDate))).Select(row => row.StudentId).Distinct().Count())).ToList();
+        return new(item, current.Select(x => x.StudentId).Distinct().Count(), slots, rows.Count(MatchesStatus));
+    }
+
+    private IReadOnlyList<EnrollmentGroupRow> GroupRows(EnrollmentsView view) =>
+        view.DirectoryGroups.Where(MatchesGroup).Select(x => Summary(x, view))
+            .Where(x => x.FilteredCount > 0 || (x.Group.IsActive && (statusFilter.Length == 0 || statusFilter == "Vigente")))
+            .ToArray();
 
     private string ContextHref(string path) => context is { } learner ? $"{path}?student={learner.Id}" : path;
 
-    private Task OpenNew() => Open(ContextHref($"{Root}/new"));
+    private void FiltersChanged()
+    {
+        referenceDate ??= overview?.Today;
+        if (groupState is { } saved) groupState = saved with { Page = 0 };
+    }
+
+    private void CaptureTableState()
+    {
+        if (ShowingGroups && groupDirectory is { } groups) groupState = groups.State;
+        if (!ShowingGroups && directory is { } rows) rowState = rows.State;
+    }
+
+    private void OpenGroup(Guid id)
+    {
+        CaptureTableState();
+        selectedGroupId = id;
+        rowState = null;
+        groupFilter = null;
+    }
+
+    private void BackToGroups()
+    {
+        selectedGroupId = null;
+        rowState = null;
+    }
+
+    private void SwitchMode(bool groups)
+    {
+        if (groups == byGroup) return;
+        CaptureTableState();
+        byGroup = groups;
+        selectedGroupId = null;
+        groupFilter = null;
+        rowState = null;
+    }
+
+    private Task OpenNew() => Open(NewHref);
 
     private async Task Open(string path)
     {
-        if (directory is { } table)
+        CaptureTableState();
+        try
         {
-            try { await BrowserStorage.SetAsync(ContextKey, table.State); }
-            catch (JSException) { }
+            await BrowserStorage.SetAsync(ContextKey, new DirectoryState(byGroup, selectedGroupId, serviceFilter,
+                levelFilter, groupFilter, statusFilter, ReferenceDate, groupState, rowState));
         }
+        catch (JSException) { }
         Navigation.NavigateTo(path, forceLoad: true);
     }
 

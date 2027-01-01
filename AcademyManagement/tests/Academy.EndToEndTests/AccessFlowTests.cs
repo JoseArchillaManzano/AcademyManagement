@@ -656,14 +656,61 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await Assertions.Expect(plannerGroup).ToHaveValueAsync(selectedGroup);
             await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Listado", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
             await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Matrículas", Exact = true }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Por grupo", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por grupo" }).FillAsync("actualizado");
+            await page.GetByLabel("Fecha de referencia").FillAsync(plannerDate);
+            await page.GetByRole(AriaRole.Button, new() { Name = "Ver matrículas de Grupo actualizado" }).ClickAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Matrículas · Grupo actualizado" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).WaitForAsync();
+            // The test temporarily fills the planned recurring slot and adds a free alternative.
+            await using (var capacityData = AcademyStore.ForTenant(db, north.Id))
+            {
+                var groupId = Guid.Parse(selectedGroup);
+                var day = DateOnly.Parse(plannerDate);
+                var fullSlot = await capacityData.Set<ClassSchedule>().SingleAsync(x => x.ClassGroupId == groupId &&
+                    x.ValidFrom <= day && (x.ValidTo == null || x.ValidTo > day) && x.StartTime == new TimeOnly(17, 0));
+                var originalCapacity = fullSlot.Capacity;
+                fullSlot.Capacity = 1;
+                var alternative = new ClassSchedule
+                {
+                    AcademyId = north.Id, ClassGroupId = groupId, TeacherId = fullSlot.TeacherId,
+                    DayOfWeek = fullSlot.DayOfWeek, StartTime = new(20, 0), EndTime = new(21, 0),
+                    Capacity = 2, ValidFrom = day
+                };
+                capacityData.Add(alternative);
+                await capacityData.SaveChangesAsync();
+                await page.GetByRole(AriaRole.Link, new() { Name = "Nueva matrícula", Exact = true }).ClickAsync();
+                await Assertions.Expect(page.GetByLabel("Grupo", new() { Exact = true })).ToHaveValueAsync(selectedGroup);
+                await page.GetByLabel("Fecha de inicio").FillAsync(plannerDate);
+                var fullChoice = page.Locator(".slot-choice").Filter(new() { HasText = "17:00–18:00" });
+                await fullChoice.GetByText("Completa", new() { Exact = true }).WaitForAsync();
+                await Assertions.Expect(fullChoice.GetByRole(AriaRole.Checkbox)).ToBeDisabledAsync();
+                var freeChoice = page.Locator(".slot-choice").Filter(new() { HasText = "20:00–21:00" });
+                await Assertions.Expect(freeChoice.GetByRole(AriaRole.Checkbox)).ToBeEnabledAsync();
+                await freeChoice.GetByRole(AriaRole.Checkbox).CheckAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = "Descartar", Exact = true }).ClickAsync();
+                await page.GetByRole(AriaRole.Heading, new() { Name = "Matrículas · Grupo actualizado" }).WaitForAsync();
+                await Assertions.Expect(page.GetByLabel("Fecha de referencia")).ToHaveValueAsync(plannerDate);
+                fullSlot.Capacity = originalCapacity;
+                capacityData.Remove(alternative);
+                await capacityData.SaveChangesAsync();
+            }
             await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar nuevas franjas", Exact = true }).ClickAsync();
             await page.GetByText("Las franjas siguen igual.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Heading, new() { Name = "Matrículas · Grupo actualizado" }).WaitForAsync();
+            await Assertions.Expect(page.GetByLabel("Fecha de referencia")).ToHaveValueAsync(plannerDate);
             await page.GetByRole(AriaRole.Link, new() { Name = "Editar matrícula de Luis Prueba en Grupo actualizado" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Cerrar matrícula", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Revisar cierre" }).WaitForAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Confirmar cierre de matrícula" }).ClickAsync();
             await page.GetByText("Matrícula anulada.", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Volver a grupos" }).ClickAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por grupo" })).ToHaveValueAsync("actualizado");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Por alumno", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno o grupo" }).FillAsync("Luis Prueba");
+            await page.GetByRole(AriaRole.Cell, new() { Name = "Luis Prueba", Exact = true }).First.WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la academia" }).ClickAsync();
             await page.Locator(".academy-sidebar").GetByRole(AriaRole.Link, new() { Name = "Agenda de clases" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Festivos y cierres" }).ClickAsync();

@@ -32,6 +32,23 @@ public sealed class RecoveryEdgeTests
         Assert.False(cancelled.Billable);
     }
 
+    [Fact]
+    public async Task EnrollmentAvailabilityIncludesReservedRecoveryAtFullSession()
+    {
+        await using var scenario = await Scenario.CreateAsync(targetCapacity: 1);
+        await scenario.ReserveAdvanceAsync();
+        var view = await scenario.Store.EnrollmentsAsync(scenario.Owner, scenario.Academy, default);
+        var target = Assert.Single(view.DirectoryGroups, x => x.Name == "Grupo de destino");
+        var slot = Assert.Single(view.DirectorySlots, x => x.GroupId == target.Id);
+        var availability = Assert.Single(await scenario.Store.EnrollmentAvailabilityAsync(scenario.Owner,
+            scenario.Academy, target.Id, null, scenario.TargetDay, scenario.TargetDay.AddDays(1), default));
+        Assert.Equal(slot.Id, availability.SlotId);
+        Assert.Equal(1, availability.MinimumFree); // no habitual enrollment
+        Assert.False(availability.Available); // the concrete occurrence is full
+        Assert.Contains("recuperaciones reservadas", availability.Issue!);
+        Assert.Contains(scenario.TargetDay.ToString("dd/MM/yyyy"), availability.Issue!);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -301,12 +318,12 @@ public sealed class RecoveryEdgeTests
         public DateOnly OriginDay { get; private set; }
         public DateOnly TargetDay => OriginDay.AddDays(1);
 
-        public static async Task<Scenario> CreateAsync()
+        public static async Task<Scenario> CreateAsync(int targetCapacity = 3)
         {
             var scenario = new Scenario();
             try
             {
-                await scenario.InitializeAsync();
+                await scenario.InitializeAsync(targetCapacity);
                 return scenario;
             }
             catch
@@ -316,7 +333,7 @@ public sealed class RecoveryEdgeTests
             }
         }
 
-        private async Task InitializeAsync()
+        private async Task InitializeAsync(int targetCapacity)
         {
             await postgres.StartAsync();
             var collection = new ServiceCollection();
@@ -349,7 +366,7 @@ public sealed class RecoveryEdgeTests
             var targetGroup = await Store.AddGroupAsync(Owner, Academy, "Grupo de destino", service, [], [], default);
             var originSlot = await AddSlotAsync(Group, Teacher, OriginDay, 12);
             AlternativeSlot = await AddSlotAsync(Group, Teacher, OriginDay, 14);
-            await AddSlotAsync(targetGroup, receiver, TargetDay, 12);
+            await AddSlotAsync(targetGroup, receiver, TargetDay, 12, targetCapacity);
             await Store.RegisterStudentAsync(Owner, Academy, "Alumno", "Sintético", OriginDay, "", default);
             var student = Assert.Single(await Store.StudentsAsync(Owner, Academy, "Alumno", default));
             await Store.RegisterEnrollmentAsync(Owner, Academy, student.Id, Group, OriginDay, OriginDay.AddDays(2), [originSlot], default);
@@ -362,9 +379,9 @@ public sealed class RecoveryEdgeTests
             Participant = Assert.Single((await Store.SessionAttendanceAsync(Owner, Academy, Origin, default)).Participants).Id;
         }
 
-        public Task<Guid> AddSlotAsync(Guid group, Guid teacher, DateOnly date, int hour) =>
+        public Task<Guid> AddSlotAsync(Guid group, Guid teacher, DateOnly date, int hour, int capacity = 3) =>
             Store.AddScheduleAsync(Owner, Academy,
-                new ScheduleInput(group, teacher, null, date.DayOfWeek, new(hour, 0), new(hour + 1, 0), 3, date, date.AddDays(2)), default);
+                new ScheduleInput(group, teacher, null, date.DayOfWeek, new(hour, 0), new(hour + 1, 0), capacity, date, date.AddDays(2)), default);
 
         public async Task<Guid> NotifyAsync()
         {

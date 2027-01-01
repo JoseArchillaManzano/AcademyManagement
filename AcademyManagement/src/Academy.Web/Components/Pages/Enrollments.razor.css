@@ -6,3 +6,30 @@
 @media (max-width: 650px) {
     .enrollment-directory ::deep .records-table table :is(th, td) { padding-inline: 5px; }
 }
+.enrollment-modes { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+.enrollment-directory-filters { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-divider); border-radius: 9px; padding: 1rem; margin-bottom: .75rem; }
+.enrollment-directory-filters label { flex: 1 1 10rem; max-width: 16rem; min-width: 0; }
+.enrollment-directory-filters :is(input, select) { width: 100%; max-width: none; }
+.occupancy-note { color: var(--mud-palette-text-secondary); font-size: .85rem; margin: .5rem 0 .75rem; }
+.group-secondary { display: block; font-size: .8rem; color: var(--mud-palette-text-secondary); margin-top: .25rem; overflow-wrap: anywhere; }
+.group-count { font-size: 1.2rem; }
+.group-slot-list { display: grid; gap: .65rem; min-width: 0; }
+.group-slot { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .25rem .75rem; font-size: .85rem; }
+.group-slot progress { grid-column: 1 / -1; height: .45rem; width: 100%; accent-color: #3475b6; }
+.group-slot progress.full-meter { accent-color: #b9454a; }
+.occupancy-free, .occupancy-full { border-radius: 6px; padding: .2rem .4rem; font-size: .78rem; font-weight: 600; white-space: normal; }
+.occupancy-free { background: #e4f4eb; color: #166447; }
+.occupancy-full { background: #fce9e9; color: #96202b; }
+.group-detail-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: .75rem; }
+.group-detail-heading div { display: grid; gap: .25rem; }
+.group-detail-heading span { font-size: .85rem; color: var(--mud-palette-text-secondary); }
+.group-detail-occupancy { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 1rem; background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-divider); border-radius: 9px; margin-bottom: .75rem; padding: 1rem; }
+.group-detail-occupancy > div:first-child { display: grid; gap: .25rem; align-content: start; color: var(--mud-palette-text-secondary); }
+.group-detail-occupancy strong { font-size: 1.6rem; color: var(--mud-palette-text-primary); }
+@media (max-width: 700px) {
+    .enrollment-directory-filters label { max-width: none; }
+    .group-detail-occupancy { grid-template-columns: minmax(0, 1fr); }
+    .group-slot { grid-template-columns: minmax(0, 1fr); }
+}
+
+.enrollment-modes button[aria-pressed="true"] { border-color: var(--mud-palette-primary); color: var(--mud-palette-primary); background: #e8f0fc; font-weight: 650; }

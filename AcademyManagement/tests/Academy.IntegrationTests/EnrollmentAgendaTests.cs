@@ -40,6 +40,56 @@ public sealed class EnrollmentAgendaTests
             (await store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, session, default)).Participants.Count;
     }
 
+    [Fact]
+    public async Task AvailabilityReportsFutureFullSlotAndKeepsOtherSlotSelectable()
+    {
+        await using var scenario = await OwnerDashboardTests.Scenario.CreateAsync();
+        var store = scenario.Store;
+        var day = scenario.Today.AddDays(1);
+        var fullFrom = day.AddDays(7);
+        var end = day.AddDays(21);
+        var occupied = new Student(scenario.Academy, "Alumno", "Ocupante", day);
+        var applicant = new Student(scenario.Academy, "Alumno", "Solicitante", day);
+        await using (var db = scenario.Data())
+        {
+            db.AddRange(occupied, applicant);
+            await db.SaveChangesAsync();
+        }
+        var full = await store.AddScheduleAsync(scenario.Owner, scenario.Academy,
+            new(scenario.Group, scenario.Teacher, null, day.DayOfWeek, new(16, 0), new(17, 0), 1, day, end), default);
+        var free = await store.AddScheduleAsync(scenario.Owner, scenario.Academy,
+            new(scenario.Group, scenario.Teacher, null, day.DayOfWeek, new(18, 0), new(19, 0), 2, day, end), default);
+        var enrollment = await store.RegisterEnrollmentAsync(scenario.Owner, scenario.Academy,
+            occupied.Id, scenario.Group, fullFrom, end, [full], default);
+
+        var availability = await Preview(day, end);
+        var filled = Assert.Single(availability, x => x.SlotId == full);
+        Assert.False(filled.Available);
+        Assert.Equal(0, filled.MinimumFree);
+        Assert.Contains(fullFrom.ToString("dd/MM/yyyy"), filled.Issue!);
+        var available = Assert.Single(availability, x => x.SlotId == free);
+        Assert.True(available.Available);
+        Assert.Equal(2, available.MinimumFree);
+        Assert.True(Assert.Single(await Preview(day, fullFrom), x => x.SlotId == full).Available);
+        Assert.False(Assert.Single(await Preview(day, null), x => x.SlotId == full).Available);
+
+        var view = await store.EnrollmentsAsync(scenario.Owner, scenario.Academy, default);
+        Assert.Equal(scenario.Service, Assert.Single(view.DirectoryGroups, x => x.Id == scenario.Group).ServiceId);
+        Assert.Equal(1, Assert.Single(view.DirectorySlots, x => x.Id == full).Capacity);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.EnrollmentAvailabilityAsync(
+            scenario.ForeignOwner, scenario.Academy, scenario.Group, applicant.Id, day, end, default));
+        await Assert.ThrowsAsync<EnrollmentValidationException>(() => store.RegisterEnrollmentAsync(scenario.Owner,
+            scenario.Academy, applicant.Id, scenario.Group, day, end, [full], default));
+        var row = Assert.Single(view.Enrollments, x => x.Id == enrollment);
+        await store.EndEnrollmentAsync(scenario.Owner, scenario.Academy, row.Id, row.Version, fullFrom, default);
+        Assert.True(Assert.Single(await Preview(day, end), x => x.SlotId == full).Available);
+        await store.RegisterEnrollmentAsync(scenario.Owner, scenario.Academy, applicant.Id, scenario.Group,
+            day, end, [free], default);
+
+        Task<List<EnrollmentSlotAvailability>> Preview(DateOnly from, DateOnly? to) =>
+            store.EnrollmentAvailabilityAsync(scenario.Owner, scenario.Academy, scenario.Group, applicant.Id, from, to, default);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

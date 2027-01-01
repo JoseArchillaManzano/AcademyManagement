@@ -152,10 +152,72 @@
                 <fieldset class="enrollment-slots" @attributes="errors.Attributes(nameof(selectedSlots))">
                     <legend>Franjas fijas</legend>
                     @if (GroupSlots.Length == 0) { <p>Este grupo todavía no tiene franjas asociadas.</p> }
+                    @if (editing is null && GroupSlots.Length > 0)
+                    {
+                        @if (from is null || to <= from)
+                        {
+                            <p class="slot-help">Indica una vigencia válida para comprobar las plazas de cada franja.</p>
+                        }
+                        else if (checkingAvailability)
+                        {
+                            <p role="status" class="slot-help">Comprobando disponibilidad…</p>
+                        }
+                        else if (availabilityError is not null)
+                        {
+                            <div role="alert" class="slot-help">
+                                @availabilityError
+                                <button type="button" @onclick="RefreshAvailability">Reintentar</button>
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="slot-help">Plazas habituales mínimas durante toda la vigencia. Se comprueban también las recuperaciones reservadas.</p>
+                        }
+                        @if (selectionNotice is not null)
+                        {
+                            <p role="status" class="slot-warning">@selectionNotice</p>
+                        }
+                    }
                     @foreach (var slot in GroupSlots)
                     {
-                        <label><input type="checkbox" checked="@selectedSlots.Contains(slot.Id)"
-                            @onchange="args => SelectSlot(slot.Id, args)" /> @EnrollmentText.Slot(slot)</label>
+                        var availability = slotAvailability.GetValueOrDefault(slot.Id);
+                        var unavailable = editing is null && !CanSelect(slot.Id);
+                        var descriptionId = $"slot-availability-{slot.Id:N}";
+                        <div class="@(unavailable ? "slot-choice slot-unavailable" : "slot-choice")" @key="slot.Id">
+                            <label>
+                                <input type="checkbox" checked="@selectedSlots.Contains(slot.Id)" disabled="@unavailable"
+                                       aria-describedby="@(editing is null ? descriptionId : null)"
+                                       @onchange="args => SelectSlot(slot.Id, args)" />
+                                <span>
+                                    <strong>@EnrollmentText.Day(slot.Day) @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</strong>
+                                    <small>@EnrollmentText.Dates(slot.From, slot.To)</small>
+                                </span>
+                            </label>
+                            @if (editing is null)
+                            {
+                                <div id="@descriptionId" class="slot-availability">
+                                    @if (availability is not null && !checkingAvailability)
+                                    {
+                                        <span class="@(availability.Available ? "slot-badge slot-available" : "slot-badge slot-blocked")">
+                                            @(availability.Available ? $"{availability.MinimumFree} libres de {availability.Capacity}" :
+                                                availability.MinimumFree == 0 ? "Completa" : "No disponible")
+                                        </span>
+                                        @if (availability.Issue is { } issue)
+                                        {
+                                            <small class="slot-reason">@issue</small>
+                                        }
+                                    }
+                                    else if (!checkingAvailability && availabilityError is null && from is not null && !(to <= from))
+                                    {
+                                        <small>Franja no disponible. Recarga el formulario para revisar los datos.</small>
+                                    }
+                                    else
+                                    {
+                                        <small>Pendiente de comprobación</small>
+                                    }
+                                </div>
+                            }
+                        </div>
                     }
                     <FieldError Errors="errors" Field="@nameof(selectedSlots)" />
                 </fieldset>
@@ -168,7 +230,7 @@
                 <button type="button" @onclick="Cancel">Cancelar</button>
                 @if (editing is null)
                 {
-                    <button type="button" class="primary-action" @onclick="ReviewCreation">Revisar matrícula</button>
+                    <button type="button" class="primary-action" disabled="@checkingAvailability" @onclick="ReviewCreation">Revisar matrícula</button>
                 }
                 else
                 {
@@ -220,6 +282,7 @@ else if (error is null)
     [SupplyParameterFromQuery(Name = "student")] public Guid? StudentContext { get; set; }
     [SupplyParameterFromQuery] public bool FromProfile { get; set; }
     [SupplyParameterFromQuery] public Guid? Schedule { get; set; }
+    [SupplyParameterFromQuery(Name = "group")] public Guid? GroupContext { get; set; }
     [SupplyParameterFromQuery] public string? ScheduleDate { get; set; }
     [SupplyParameterFromQuery] public string? Planner { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
@@ -245,6 +308,10 @@ else if (error is null)
     private bool busy, dirty, confirmDiscard, stale, reviewRequired, ownerReview, focusReview;
     private ElementReference reviewHeading, studentPickerButton;
     private bool studentPickerOpen, focusStudentPicker;
+    private readonly Dictionary<Guid, EnrollmentSlotAvailability> slotAvailability = [];
+    private bool checkingAvailability;
+    private int availabilityRequest;
+    private string? availabilityError, selectionNotice;
     private static readonly DialogOptions StudentPickerOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
 
     protected override async Task OnParametersSetAsync()
@@ -256,6 +323,10 @@ else if (error is null)
     private async Task Load()
     {
         overview = null;
+        ++availabilityRequest;
+        checkingAvailability = false;
+        availabilityError = selectionNotice = null;
+        slotAvailability.Clear();
         studentPickerOpen = focusStudentPicker = false;
         context = selectedStudent = null;
         editing = null;
@@ -294,6 +365,15 @@ else if (error is null)
                 from = entry.From > view.Today ? entry.From : view.Today.AddDays(1);
                 selectedSlots.UnionWith(entry.Slots.Where(slot => slot.From <= from && (slot.To == null || slot.To > from)).Select(slot => slot.Id));
             }
+            if (EnrollmentId is null && !FromPlanner && GroupContext is Guid groupId)
+            {
+                if (!view.Groups.Any(x => x.Id == groupId))
+                {
+                    error = "El grupo no está disponible para nuevas matrículas.";
+                    return;
+                }
+                group = groupId;
+            }
             if (FromPlanner)
             {
                 var slot = view.Slots.FirstOrDefault(row => row.Id == Schedule);
@@ -308,6 +388,7 @@ else if (error is null)
                 selectedSlots.Add(slot.Id);
             }
             overview = view;
+            await RefreshAvailability();
         }
         catch (UnauthorizedAccessException) { error = "Acceso denegado."; }
         catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el formulario. Recarga la página para reintentar."; }
@@ -319,32 +400,71 @@ else if (error is null)
         focusStudentPicker = true;
     }
 
-    private void ChooseStudent(GroupOption student)
+    private async Task ChooseStudent(GroupOption student)
     {
         selectedStudent = student;
         errors.Clear(nameof(selectedStudent));
         dirty = true;
         CloseStudentPicker();
+        await RefreshAvailability();
     }
 
-    private void GroupChanged()
+    private async Task GroupChanged()
     {
         errors.Clear(nameof(group));
         errors.Clear(nameof(selectedSlots));
         selectedSlots.Clear();
         dirty = true;
+        await RefreshAvailability();
     }
 
-    private void DatesChanged()
+    private async Task DatesChanged()
     {
         errors.Clear(nameof(from));
         errors.Clear(nameof(to));
         dirty = true;
+        await RefreshAvailability();
+    }
+
+    private bool CanSelect(Guid id) => editing is not null ||
+        (!checkingAvailability && availabilityError is null && slotAvailability.TryGetValue(id, out var item) && item.Available);
+
+    private async Task RefreshAvailability()
+    {
+        var request = ++availabilityRequest;
+        slotAvailability.Clear();
+        checkingAvailability = false;
+        availabilityError = selectionNotice = null;
+        if (editing is not null || overview is null || group is not Guid groupId || from is not DateOnly date || to <= from)
+            return;
+
+        checkingAvailability = true;
+        try
+        {
+            var results = await Store.EnrollmentAvailabilityAsync(actor, AcademyId, groupId, selectedStudent?.Id, date, to, default);
+            if (request != availabilityRequest) return;
+            foreach (var item in results) slotAvailability[item.SlotId] = item;
+            // Do not keep selections that became invalid when the period or student changed.
+            if (selectedSlots.RemoveWhere(id => !slotAvailability.TryGetValue(id, out var item) || !item.Available) > 0)
+                selectionNotice = "Se han desmarcado las franjas que ya no están disponibles para esta matrícula.";
+        }
+        catch (UnauthorizedAccessException)
+        {
+            if (request == availabilityRequest) availabilityError = "No tienes permiso para consultar la disponibilidad.";
+        }
+        catch (Npgsql.NpgsqlException)
+        {
+            if (request == availabilityRequest) availabilityError = "No se ha podido comprobar la disponibilidad de plazas.";
+        }
+        finally
+        {
+            if (request == availabilityRequest) checkingAvailability = false;
+        }
     }
 
     private void SelectSlot(Guid id, ChangeEventArgs args)
     {
-        if (args.Value is true) selectedSlots.Add(id);
+        if (args.Value is true && CanSelect(id)) selectedSlots.Add(id);
         else selectedSlots.Remove(id);
         errors.Clear(nameof(selectedSlots));
         dirty = true;
@@ -358,6 +478,8 @@ else if (error is null)
         if (from is null) errors.Add(nameof(from), "Indica la fecha de inicio.");
         if (to <= from) errors.Add(nameof(to), "La fecha de fin debe ser posterior al inicio.");
         if (group is not null && selectedSlots.Count == 0) errors.Add(nameof(selectedSlots), "Selecciona al menos una franja.");
+        else if (group is not null && selectedSlots.Any(id => !CanSelect(id)))
+            errors.Add(nameof(selectedSlots), "Comprueba la disponibilidad de las franjas seleccionadas.");
         if (!errors.Any) ShowReview(Review.Create);
     }
 
@@ -460,12 +582,25 @@ else if (error is null)
             overview = null;
             error = "Acceso denegado.";
         }
-        catch (EnrollmentValidationException ex) { error = ex.Message; }
+        catch (EnrollmentValidationException ex)
+        {
+            error = ex.Message;
+            if (editing is null)
+            {
+                review = Review.None;
+                await RefreshAvailability();
+            }
+        }
         catch (Exception ex) when (ex is DbUpdateConcurrencyException ||
             ex is Npgsql.PostgresException { SqlState: "23505" or "40001" } ||
             ex.InnerException is Npgsql.PostgresException { SqlState: "23505" or "40001" })
         {
             if (editing is not null) stale = true;
+            else
+            {
+                review = Review.None;
+                await RefreshAvailability();
+            }
             error = "Los datos han cambiado mientras guardabas. Revisa las matrículas y las plazas.";
         }
         catch (Npgsql.NpgsqlException) { stale = true; error = "No se ha podido confirmar el resultado. Consulta las matrículas antes de volver a guardar."; }

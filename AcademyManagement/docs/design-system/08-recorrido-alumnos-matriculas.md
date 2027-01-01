@@ -19,3 +19,5 @@ Alumnos y Matrículas forman un bloque funcional. Cada incremento tiene una entr
 4. **Horario semanal · plazas y alta contextual · validado por el propietario.** El detalle muestra capacidad, plazas libres y ocupadas y alumnos a la fecha de referencia. La acción exige permiso de matrículas, grupo activo y disponibilidad en una fecha actual o futura. El formulario preselecciona grupo, franja y fecha. El regreso conserva vista, filtros y franja abierta. La consulta de plazas de sesiones concretas sigue en Calendario.
 
 El propietario prueba y valida cada entrega antes de pasar a la siguiente. La ficha detallada del grupo sigue aplazada.
+
+5. **Matrículas · gestión agrupada y disponibilidad (12.6).** Vista por grupo por defecto, con grupos vacíos visibles y aforo habitual por franja a una fecha explícita. Detalle paginado y alta con grupo preseleccionado. Alternativa por alumno y ficha individual. La selección de franjas en nueva matrícula consulta disponibilidad durante toda la vigencia; motivos visibles, opciones no válidas deshabilitadas y revalidación al confirmar. Pendiente de validación.
