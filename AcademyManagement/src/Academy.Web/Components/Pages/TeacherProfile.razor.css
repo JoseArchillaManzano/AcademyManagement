@@ -13,3 +13,9 @@
 .status-chip.teacher-scheduled { color: #204e91; background: #e5efff; }
 .status-chip.teacher-ended { color: #47566a; background: #edf1f7; }
 @media (max-width: 480px) { .teacher-details { grid-template-columns: minmax(0,1fr); } }
+
+.teacher-access-section { border-top: 1px solid var(--mud-palette-divider); margin-top: 1.25rem; padding-top: 1.25rem; }
+.teacher-access-heading { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.teacher-access-heading h2 { margin: 0; }
+.teacher-access-details { grid-template-columns: minmax(0, 1fr); margin: .75rem 0; }
+.teacher-access-section ::deep button { text-transform: none; }

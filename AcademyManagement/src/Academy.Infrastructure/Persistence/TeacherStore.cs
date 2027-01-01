@@ -10,9 +10,9 @@ namespace Academy.Infrastructure.Persistence;
 
 public enum TeacherAccessStatus { None, PendingActivation, Active, Disabled }
 public sealed record TeacherRow(Guid Id, string Name, string? Email, string? Phone, bool IsActive,
-    string? AccountEmail, TeacherAccessStatus Access, uint Version);
+    string? AccountUserName, TeacherAccessStatus Access, uint Version);
 public sealed class TeacherAccountException(string message) : ArgumentException(message);
-public sealed record UnlinkedTeacherAccount(string Email, TeacherAccessStatus Access);
+public sealed record UnlinkedTeacherAccount(string UserId, string UserName, TeacherAccessStatus Access);
 public sealed record TeacherRateRow(decimal Price, DateOnly From, DateOnly? To)
 {
     public TeacherRateStatus StatusOn(DateOnly day) => From > day ? TeacherRateStatus.Scheduled
@@ -37,20 +37,20 @@ public sealed partial class AcademyStore
                           join user in directory.Users on membership.UserId equals user.Id
                           where membership.AcademyId == academy && membership.Role == AcademyRoles.Teacher &&
                                 !linked.Contains(membership.UserId)
-                          orderby user.Email
-                          select new UnlinkedTeacherAccount(user.Email ?? "",
+                          orderby user.UserName
+                          select new UnlinkedTeacherAccount(user.Id, user.UserName ?? "",
                               !membership.IsActive ? TeacherAccessStatus.Disabled :
                               user.PasswordHash != null ? TeacherAccessStatus.Active : TeacherAccessStatus.PendingActivation))
                 .ToListAsync(token);
         }, token);
 
     public Task SaveTeacherAsync(string actor, Guid academy, Guid? id, uint version, string name, string email,
-        string phone, bool active, string accountEmail, CancellationToken token) =>
-        SaveTeacherCoreAsync(actor, academy, id, version, name, email, phone, active, accountEmail, null, token);
+        string phone, bool active, string accountUserName, CancellationToken token) =>
+        SaveTeacherCoreAsync(actor, academy, id, version, name, email, phone, active, accountUserName, null, token);
 
     public Task<Guid> CreateTeacherAsync(string actor, Guid academy, string name, string email, string phone,
-        bool active, string accountEmail, TeacherRateRow? initialRate, CancellationToken token) =>
-        SaveTeacherCoreAsync(actor, academy, null, 0, name, email, phone, active, accountEmail, initialRate, token);
+        bool active, string accountUserName, TeacherRateRow? initialRate, CancellationToken token) =>
+        SaveTeacherCoreAsync(actor, academy, null, 0, name, email, phone, active, accountUserName, initialRate, token);
 
     public async Task<TeacherRow> TeacherAsync(string actor, Guid academy, Guid id, CancellationToken token) =>
         (await ReadTeachersAsync(actor, academy, id, "", token)).SingleOrDefault()
@@ -68,7 +68,7 @@ public sealed partial class AcademyStore
             var accounts = await directory.Users.Where(u => userIds.Contains(u.Id))
                 .Select(u => new
                 {
-                    u.Id, u.Email, Activated = u.PasswordHash != null,
+                    u.Id, u.UserName, Activated = u.PasswordHash != null,
                     Assigned = directory.Memberships.Any(m => m.AcademyId == academy && m.UserId == u.Id
                         && m.Role == AcademyRoles.Teacher && m.IsActive)
                 }).ToDictionaryAsync(u => u.Id, token);
@@ -77,17 +77,17 @@ public sealed partial class AcademyStore
                 var account = t.UserId is { } userId ? accounts.GetValueOrDefault(userId) : null;
                 var status = account is null ? TeacherAccessStatus.None : !account.Assigned ? TeacherAccessStatus.Disabled
                     : account.Activated ? TeacherAccessStatus.Active : TeacherAccessStatus.PendingActivation;
-                return new TeacherRow(t.Id, t.Name, t.Email, t.Phone, t.IsActive, account?.Email, status, t.Version);
+                return new TeacherRow(t.Id, t.Name, t.Email, t.Phone, t.IsActive, account?.UserName, status, t.Version);
             }).ToList();
         }, token);
 
     private async Task<Guid> SaveTeacherCoreAsync(string actor, Guid academy, Guid? id, uint version, string name,
-        string email, string phone, bool active, string accountEmail, TeacherRateRow? initialRate, CancellationToken token)
+        string email, string phone, bool active, string accountUserName, TeacherRateRow? initialRate, CancellationToken token)
     {
         name = name.Trim();
         email = email.Trim();
         phone = phone.Trim();
-        accountEmail = accountEmail.Trim();
+        accountUserName = accountUserName.Trim();
         if (name.Length is < 1 or > 160 || !Academy.Domain.ContactPhone.IsValid(phone) ||
             email.Length > 256 || (email.Length > 0 && !new EmailAddressAttribute().IsValid(email)))
             throw new ArgumentException("Invalid teacher details.");
@@ -113,22 +113,13 @@ public sealed partial class AcademyStore
             db.Add(teacher);
         }
 
-        if (accountEmail.Length > 0)
+        if (accountUserName.Length > 0)
         {
             if (!await HasAccess(directory, actor, academy, AcademyRoles.ManageUsers, token))
                 throw new UnauthorizedAccessException();
 
             var users = identityScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
-            if (teacher.UserId is { } linkedUserId &&
-                !string.Equals((await users.FindByIdAsync(linkedUserId))?.Email, accountEmail, StringComparison.OrdinalIgnoreCase))
-                throw new TeacherAccountException("Esta ficha ya tiene otra cuenta de acceso vinculada.");
-
-            var (user, assigned) = await Provisioning.EnsureTeacherAsync(directory, users, academy, accountEmail, token);
-            if (await db.Set<Teacher>().AnyAsync(t => t.UserId == user.Id && t.Id != teacher.Id, token))
-                throw new TeacherAccountException("Este correo ya está vinculado a otra ficha de la academia.");
-
-            teacher.UserId = user.Id;
-            if (assigned) await Provisioning.AuditTeacherAssignmentAsync(db, actor, user.Id, token);
+            await LinkTeacherAccountAsync(directory, db, users, actor, teacher, accountUserName, token);
         }
         teacher.Name = name;
         teacher.Email = email.Length == 0 ? null : email;
@@ -145,6 +136,97 @@ public sealed partial class AcademyStore
         await db.SaveChangesAsync(token);
         await tx.CommitAsync(token);
         return teacher.Id;
+    }
+
+    public async Task LinkTeacherAccessAsync(string actor, Guid academy, Guid teacherId, uint version,
+        string userName, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(userName)) throw new TeacherAccountException("Introduce el nombre de usuario.");
+        await using var identityScope = scopes.CreateAsyncScope();
+        var directory = identityScope.ServiceProvider.GetRequiredService<DirectoryDb>();
+        var users = identityScope.ServiceProvider.GetRequiredService<UserManager<ApplicationUser>>();
+        await using var tx = await directory.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, token);
+        if (!await HasAccess(directory, actor, academy, AcademyRoles.ManageUsers, token))
+            throw new UnauthorizedAccessException();
+        await using var db = ForTenant(directory, academy, Clock);
+        await db.Database.UseTransactionAsync(tx.GetDbTransaction(), token);
+        var teacher = await db.Set<Teacher>().SingleOrDefaultAsync(t => t.Id == teacherId, token)
+            ?? throw new UnauthorizedAccessException();
+        if (db.Entry(teacher).Property<uint>("Version").CurrentValue != version)
+            throw new DbUpdateConcurrencyException();
+        if (teacher.UserId is not null)
+            throw new TeacherAccountException("Esta ficha ya tiene una cuenta. Retira el acceso anterior antes de asignar otro.");
+        await LinkTeacherAccountAsync(directory, db, users, actor, teacher, userName.Trim(), token);
+        await db.SaveChangesAsync(token);
+        await tx.CommitAsync(token);
+    }
+
+    private static async Task LinkTeacherAccountAsync(DirectoryDb directory, BusinessDb db,
+        UserManager<ApplicationUser> users, string actor, Teacher teacher, string userName, CancellationToken token)
+    {
+        if (teacher.UserId is { } linkedUserId &&
+            !string.Equals((await users.FindByIdAsync(linkedUserId))?.UserName, userName, StringComparison.OrdinalIgnoreCase))
+            throw new TeacherAccountException("Esta ficha ya tiene otra cuenta de acceso vinculada.");
+
+        var (user, assigned) = await Provisioning.EnsureTeacherAsync(directory, users, db.TenantId, userName, token);
+        if (await db.Set<Teacher>().AnyAsync(t => t.UserId == user.Id && t.Id != teacher.Id, token))
+            throw new TeacherAccountException("Este usuario ya está vinculado a otra ficha de la academia.");
+
+        if (teacher.UserId != user.Id)
+        {
+            teacher.UserId = user.Id;
+            await AuditTeacherAsync(db, actor, teacher.Id, "teacher.account_linked", token);
+        }
+        if (assigned) await Provisioning.AuditTeacherAssignmentAsync(db, actor, user.Id, token);
+    }
+
+    public Task<bool> RemoveTeacherAccessAsync(string actor, Guid academy, Guid teacherId, uint version,
+        CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.ManageUsers, true, async (directory, db) =>
+        {
+            var teacher = await db.Set<Teacher>().SingleOrDefaultAsync(t => t.Id == teacherId, token)
+                ?? throw new UnauthorizedAccessException();
+            if (db.Entry(teacher).Property<uint>("Version").CurrentValue != version)
+                throw new DbUpdateConcurrencyException();
+            if (teacher.UserId is not { } userId) return false;
+
+            await RevokeTeacherMembershipAsync(directory, db, actor, userId, token);
+            teacher.UserId = null;
+            await AuditTeacherAsync(db, actor, teacher.Id, "teacher.account_unlinked", token);
+            await db.SaveChangesAsync(token);
+            return true;
+        }, token);
+
+    public Task<bool> RemoveUnlinkedTeacherAccessAsync(string actor, Guid academy, string userId, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.ManageUsers, true, async (directory, db) =>
+        {
+            // The account could have been linked between opening the dialog and confirming.
+            if (await db.Set<Teacher>().AnyAsync(t => t.UserId == userId, token))
+                throw new DbUpdateConcurrencyException();
+            var changed = await RevokeTeacherMembershipAsync(directory, db, actor, userId, token);
+            if (changed) await db.SaveChangesAsync(token);
+            return changed;
+        }, token);
+
+    private static async Task<bool> RevokeTeacherMembershipAsync(DirectoryDb directory, BusinessDb business,
+        string actor, string userId, CancellationToken token)
+    {
+        var membership = await directory.Memberships.SingleOrDefaultAsync(m => m.AcademyId == business.TenantId &&
+            m.UserId == userId && m.Role == AcademyRoles.Teacher, token);
+        if (membership is null) throw new UnauthorizedAccessException();
+        if (!membership.IsActive) return false;
+
+        membership.IsActive = false;
+        await directory.SaveChangesAsync(token);
+        // Keep other active roles/academies and global credentials intact. Revoke existing tickets
+        // only if this was the person's last active membership.
+        if (!await directory.Memberships.AnyAsync(m => m.UserId == userId && m.IsActive && m.Organization.IsActive, token))
+            await directory.AccountSignIns.Where(s => s.UserId == userId).ExecuteDeleteAsync(token);
+
+        var profile = await business.Profiles.Select(p => p.Id).SingleAsync(token);
+        business.Audit.Add(new() { AcademyId = business.TenantId, ProfileId = profile, ActorId = actor,
+            SubjectId = userId, Action = "teacher.access_revoked" });
+        return true;
     }
 
     public Task<List<TeacherRateRow>> TeacherRatesAsync(string actor, Guid academy, Guid teacherId, CancellationToken token) =>

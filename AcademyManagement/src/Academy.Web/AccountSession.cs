@@ -84,7 +84,7 @@ internal static class AccountSession
         var account = await (from session in db.AccountSignIns
                       join user in db.Users on session.UserId equals user.Id
                       where session.Id == key.Id && session.UserId == key.UserId && session.ExpiresAt > now &&
-                          user.SecurityStamp == stamp
+                          user.SecurityStamp == stamp && db.Memberships.Any(m => m.UserId == user.Id && m.IsActive && m.Organization.IsActive)
                       select new { RequiresMfa = requiresMfa && db.Memberships.Any(m => m.UserId == user.Id && m.IsActive &&
                           m.Role == AcademyRoles.Owner && m.Organization.IsActive), user.TwoFactorEnabled }).SingleOrDefaultAsync(cancellation);
         if (account is null) return Access.Invalid;

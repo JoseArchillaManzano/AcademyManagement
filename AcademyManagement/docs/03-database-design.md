@@ -13,7 +13,7 @@ No es una migración ejecutada. Los campos y restricciones siguientes son la esp
 |---|---|---|
 | Academy | Name, Slug, Status, TimeZone, Currency, Address?, Phone?, Email?, LogoRef? | Slug único global |
 | AcademySettings | AcademyId PK, BillingDay, DueDay, AllowTeacherOwnSettlement, RecoveryPolicy | Días 1–28 propuestos; políticas tipadas, no código ejecutable |
-| ApplicationUser | Identity estándar + Name | Identidad global, email normalizado único según configuración |
+| ApplicationUser | Identity estándar + Name | Identidad global; UserName normalizado único, correo opcional (índice único para valores no nulos). Los propietarios conservan el correo de bootstrap. |
 | AccountSignIn | Id, UserId, ExpiresAt | Identificador aleatorio de cada inicio de sesión y vencimiento UTC. FK a la cuenta global e índice por usuario y vencimiento. Cerrar sesión elimina la fila para revocar también los circuitos que la compartían. |
 | OwnerMfaReset | Id, AcademyId, UserId, Operator, VerificationReference, Reason, OccurredAt | Auditoría del CLI. FK a la academia y al usuario. Registra el operador, la referencia de la comprobación y el motivo, sin datos de autenticación. |
 | AcademyMembership | UserId, RoleId, IsActive | Unique academia/usuario/rol; múltiples roles permitidos |

@@ -19,7 +19,7 @@
 <MudDialogProvider />
 <MudSnackbarProvider />
 <ViewHeading Title="@Title" BackHref="@ReturnHref" BackText="@(FromUsers ? "Volver a usuarios" : "Volver al listado")" />
-@if (error is not null && !addingRate)
+@if (error is not null && !addingRate && !accessDialog)
 {
     <MudBlazor.MudAlert Severity="MudBlazor.Severity.Error" role="alert">@error</MudBlazor.MudAlert>
     @if (canRetry) { <button @onclick="Load">Reintentar</button> }
@@ -75,12 +75,12 @@
                     @if (linkAccount == "true")
                     {
                         <div class="validated-field">
-                            <label>Correo de inicio de sesión<input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:after="() => fieldErrors.Clear(nameof(account))" /></label>
+                            <label>Nombre de usuario<input type="text" maxlength="256" autocapitalize="none" spellcheck="false" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:after="() => fieldErrors.Clear(nameof(account))" /></label>
                             <FieldError Errors="fieldErrors" Field="@nameof(account)" />
                         </div>
                     }
                 </fieldset>
-                <p>Usa el correo con el que iniciará sesión. Si necesita activar la cuenta, verás las indicaciones en su ficha.</p>
+                <p>No necesita correo: por ejemplo, maria.garcia. También puedes usar un correo como identificador. El operador facilita el código de activación.</p>
             </section>
             <section class="teacher-create-card teacher-create-actions">
                 <a class="teacher-secondary" href="@ReturnHref" data-enhance-nav="false">Cancelar</a>
@@ -97,14 +97,9 @@
                     <h2>Datos personales</h2>
                     <dl class="teacher-details">
                         <div><dt>Estado</dt><dd><span class="status-chip @(profile.IsActive ? "teacher-current" : "teacher-ended")">@(profile.IsActive ? "Activo" : "Inactivo")</span></dd></div>
-                        <div><dt>Cuenta de acceso</dt><dd><TeacherAccessLabel Status="@profile.Access" /> @profile.AccountEmail</dd></div>
                         <div><dt>Correo de contacto</dt><dd>@(profile.Email ?? "Sin registrar")</dd></div>
                         <div><dt>Teléfono de contacto</dt><dd>@(profile.Phone ?? "Sin registrar")</dd></div>
                     </dl>
-                    @if (profile.Access == TeacherAccessStatus.PendingActivation)
-                    {
-                        <p>Pide al operador un código privado para que el profesor active su cuenta. El código es válido durante una hora.</p>
-                    }
                     <div class="teacher-profile-actions"><button type="button" @onclick="() => editing = true">Editar ficha</button></div>
                 }
                 else
@@ -125,32 +120,37 @@
                         </div>
                         <label>Estado<select @bind="status"><option value="active">Activo</option><option value="inactive">Inactivo</option></select></label>
                     </fieldset>
-                    <fieldset disabled="@busy">
-                        <legend>Cuenta de acceso</legend>
-                        @if (teacher is { } current)
-                        {
-                            <div>
-                                <TeacherAccessLabel Status="@current.Access" />
-                                @if (current.AccountEmail is { } login) { <p>@login</p> }
-                            </div>
-                            @if (current.Access == TeacherAccessStatus.PendingActivation)
-                            {
-                                <p>Pide al operador que prepare un código privado para este correo. El profesor debe usarlo en «Activar o recuperar mi cuenta» para establecer su contraseña. El código es válido durante una hora.</p>
-                            }
-                            @if (current.Access == TeacherAccessStatus.None)
-                            {
-                                <div class="validated-field">
-                                    <label>Correo de inicio de sesión (opcional)
-                                        <input type="email" maxlength="256" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:after="() => fieldErrors.Clear(nameof(account))" />
-                                    </label>
-                                    <FieldError Errors="fieldErrors" Field="@nameof(account)" />
-                                </div>
-                                <p>Indica un correo y guarda la ficha para dar acceso al profesor a esta academia.</p>
-                            }
-                        }
-                    </fieldset>
                     <MudButton Disabled="@busy" OnClick="CancelEdit">Descartar cambios</MudButton>
                     <MudButton Disabled="@busy" Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">Guardar ficha</MudButton>
+                }
+                @if (teacher is { } current)
+                {
+                    <section class="teacher-access-section" aria-labelledby="access-heading">
+                        <div class="teacher-access-heading">
+                            <h2 id="access-heading">Cuenta de acceso</h2>
+                            <TeacherAccessLabel Status="@current.Access" />
+                        </div>
+                        @if (current.AccountUserName is { } login)
+                        {
+                            <dl class="teacher-details teacher-access-details">
+                                <div><dt>Nombre de usuario</dt><dd>@login</dd></div>
+                            </dl>
+                            @if (current.Access == TeacherAccessStatus.PendingActivation)
+                            {
+                                <p>Entrega al profesor el código privado que prepara el operador. Podrá establecer su contraseña en «Activar o recuperar mi cuenta» usando este usuario.</p>
+                            }
+                            else if (current.Access == TeacherAccessStatus.Disabled)
+                            {
+                                <p>La cuenta está vinculada, pero no tiene acceso docente activo.</p>
+                            }
+                            <MudButton @ref="accessButton" Disabled="@(busy || editing || addingRate)" Color="Color.Error" Variant="Variant.Outlined" OnClick="@(() => OpenAccess(true))">Retirar acceso</MudButton>
+                        }
+                        else
+                        {
+                            <p>El profesor puede tener clases y tarifas sin disponer de una cuenta.</p>
+                            <MudButton @ref="accessButton" Disabled="@(busy || editing || addingRate)" Color="Color.Primary" Variant="Variant.Outlined" OnClick="@(() => OpenAccess(false))">Dar acceso</MudButton>
+                        }
+                    </section>
                 }
             </section>
             <section class="teacher-create-card">
@@ -210,6 +210,39 @@
     </DialogActions>
 </MudDialog>
 
+<MudDialog Visible="@accessDialog" Options="RateDialogOptions">
+    <TitleContent>@(removingAccess ? "Retirar acceso docente" : "Dar acceso al profesor")</TitleContent>
+    <DialogContent>
+        @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+        @if (teacher is { } selectedTeacher)
+        {
+            <p><strong>@selectedTeacher.Name</strong></p>
+            @if (removingAccess)
+            {
+                <dl class="teacher-details teacher-access-details">
+                    <div><dt>Usuario que perderá el acceso</dt><dd>@selectedTeacher.AccountUserName</dd></div>
+                </dl>
+                <MudAlert Severity="Severity.Warning">Se desvinculará la cuenta y se retirará su permiso docente en esta academia. Sus clases, tarifas y pagos se conservarán. Los accesos a otras academias o roles no cambian.</MudAlert>
+                <p>Si necesitas darle acceso de nuevo, asigna un usuario distinto. El anterior se conserva como cuenta desactivada en esta academia.</p>
+            }
+            else
+            {
+                <div class="validated-field">
+                    <label>Nombre de usuario<input maxlength="256" autocapitalize="none" spellcheck="false" disabled="@busy" @attributes="fieldErrors.Attributes(nameof(account))" @bind="account" @bind:event="oninput" @bind:after="() => fieldErrors.Clear(nameof(account))" /></label>
+                    <FieldError Errors="fieldErrors" Field="@nameof(account)" />
+                </div>
+                <p>Por ejemplo, maria.garcia. No necesita correo electrónico. Usa entre 3 y 64 caracteres (letras, números, punto, guion o guion bajo), o un correo de inicio de sesión.</p>
+                <p>Si la cuenta aún no tiene contraseña, pide al operador el código privado de activación.</p>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="@busy" OnClick="CloseAccess">Cancelar</MudButton>
+        <MudButton Disabled="@(busy || (!removingAccess && string.IsNullOrWhiteSpace(account)))"
+                   Color="@(removingAccess ? Color.Error : Color.Primary)" Variant="Variant.Filled" OnClick="ConfirmAccess">@(removingAccess ? "Confirmar retirada" : "Asignar cuenta")</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private readonly FieldErrors fieldErrors = new();
     [Parameter] public Guid AcademyId { get; set; }
@@ -224,8 +257,8 @@
     private string ReturnHref => FromUsers ? $"/academy/{AcademyId}/users" : $"{ListHref}?resume=true";
     private string actor = "", name = "", email = "", phone = "", account = "", price = "";
     private string? error;
-    private bool editing, addingRate, focusRateButton;
-    private MudButton? rateButton;
+    private bool editing, addingRate, focusRateButton, accessDialog, removingAccess, focusAccessButton;
+    private MudButton? rateButton, accessButton;
     private static readonly DialogOptions RateDialogOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
     private string status = "active", linkAccount = "false";
     private bool busy, loading, ready, canRetry;
@@ -251,7 +284,9 @@
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         await Load();
-        editing = FromUsers && EditAccess && teacher?.Access == TeacherAccessStatus.None && ready;
+        editing = false;
+        accessDialog = false;
+        if (FromUsers && EditAccess && teacher?.Access == TeacherAccessStatus.None && ready) OpenAccess(false);
     }
 
     private async Task Load()
@@ -300,7 +335,7 @@
         if (teacher is { } current)
         {
             await Store.SaveTeacherAsync(actor, AcademyId, current.Id, current.Version, name, email, phone,
-                status == "active", account, default);
+                status == "active", "", default);
             await ReadTeacher(current.Id);
             editing = false;
             Snackbar.Add("Ficha guardada.", Severity.Success);
@@ -315,11 +350,11 @@
         }
         if (linkAccount == "true" && string.IsNullOrWhiteSpace(account))
         {
-            fieldErrors.Add(nameof(account), "Introduce el correo de inicio de sesión del profesor.");
+            fieldErrors.Add(nameof(account), "Introduce el nombre de usuario del profesor.");
         }
         if (fieldErrors.Any) return;
-        var accountEmail = linkAccount == "true" ? account : "";
-        var id = await Store.CreateTeacherAsync(actor, AcademyId, name, email, phone, status == "active", accountEmail, initialRate, default);
+        var accountUserName = linkAccount == "true" ? account : "";
+        var id = await Store.CreateTeacherAsync(actor, AcademyId, name, email, phone, status == "active", accountUserName, initialRate, default);
         Navigation.NavigateTo($"{ListHref}/{id}{(FromUsers ? "?fromUsers=true" : "")}", forceLoad: true);
     });
 
@@ -368,10 +403,18 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (!focusRateButton || rateButton is null) return;
-        focusRateButton = false;
-        try { await rateButton.FocusAsync(); }
-        catch (JSException) { }
+        if (focusAccessButton && accessButton is not null)
+        {
+            focusAccessButton = false;
+            try { await accessButton.FocusAsync(); }
+            catch (JSException) { }
+        }
+        if (focusRateButton && rateButton is not null)
+        {
+            focusRateButton = false;
+            try { await rateButton.FocusAsync(); }
+            catch (JSException) { }
+        }
     }
 
     private decimal? ValidateRate()
@@ -384,6 +427,47 @@
         return null;
     }
 
+    private void OpenAccess(bool remove)
+    {
+        removingAccess = remove;
+        account = "";
+        fieldErrors.Clear();
+        error = null;
+        accessDialog = true;
+    }
+
+    private void CloseAccess()
+    {
+        accessDialog = false;
+        focusAccessButton = true;
+        account = "";
+        fieldErrors.Clear();
+        error = null;
+    }
+
+    private Task ConfirmAccess() => Run(async () =>
+    {
+        if (teacher is not { } current) return;
+        if (removingAccess)
+        {
+            await Store.RemoveTeacherAccessAsync(actor, AcademyId, current.Id, current.Version, default);
+            Snackbar.Add("Acceso retirado.", Severity.Success);
+        }
+        else
+        {
+            await Store.LinkTeacherAccessAsync(actor, AcademyId, current.Id, current.Version, account, default);
+            Snackbar.Add("Cuenta asignada.", Severity.Success);
+        }
+        CloseAccess();
+        ready = false;
+        try
+        {
+            await ReadTeacher(current.Id);
+            ready = true;
+        }
+        finally { canRetry = !ready; }
+    });
+
     private async Task Run(Func<Task> action)
     {
         if (busy) return;
@@ -391,7 +475,7 @@
         fieldErrors.Clear();
         error = null;
         try { await action(); }
-        catch (UnauthorizedAccessException) { ready = false; error = "Acceso denegado."; }
+        catch (UnauthorizedAccessException) { ready = false; accessDialog = false; error = "Acceso denegado."; }
         catch (TeacherAccountException ex) { fieldErrors.Add(nameof(account), ex.Message); }
         catch (ArgumentException) { error = "Revisa los datos y las fechas de vigencia."; }
         catch (DbUpdateConcurrencyException) { error = "La ficha ha cambiado. Vuelve a abrirla para consultar los datos actuales."; }

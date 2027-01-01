@@ -125,7 +125,7 @@ public class TenantTests
             access.TeacherRatesAsync(ownerB, b.Id, teacher.Id, default));
         await Assert.ThrowsAsync<TeacherAccountException>(() =>
             access.SaveTeacherAsync(ownerA, a.Id, teacher.Id, teacher.Version, teacher.Name, "", "",
-                true, "correo-invalido", default));
+                true, "correo invalido", default));
         var effective = new DateOnly(2026, 9, 1);
         await Assert.ThrowsAsync<ArgumentException>(() =>
             access.CreateTeacherAsync(ownerA, a.Id, "Alta inválida", "", "", true, "alta-invalida@example.invalid",
@@ -698,7 +698,7 @@ public class TenantTests
 
         await provision.AddTeacherAsync(ownerB, b.Id, "a@example.invalid", default);
         var accountWithoutProfile = Assert.Single(await access.UnlinkedTeacherAccountsAsync(ownerB, b.Id, default));
-        Assert.Equal("a@example.invalid", accountWithoutProfile.Email);
+        Assert.Equal("a@example.invalid", accountWithoutProfile.UserName);
         Assert.Equal(TeacherAccessStatus.Active, accountWithoutProfile.Access);
         Assert.Empty(await access.UnlinkedTeacherAccountsAsync(ownerA, a.Id, default));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => access.UnlinkedTeacherAccountsAsync(ownerA, b.Id, default));

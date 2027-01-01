@@ -24,14 +24,17 @@ public static class Accounts
 {
     public static void MapAccountEndpoints(this WebApplication app)
     {
-        app.MapPost("/account/login", async ([FromForm] string email, [FromForm] string password,
-            SignInManager<ApplicationUser> signin, OwnerMfaPolicy mfa) =>
+        app.MapPost("/account/login", async ([FromForm(Name = "email")] string userName, [FromForm] string password,
+            SignInManager<ApplicationUser> signin, OwnerMfaPolicy mfa, DirectoryDb directory, CancellationToken token) =>
         {
-            var name = email.Trim();
+            var name = userName.Trim();
+            var user = await signin.UserManager.FindByNameAsync(name);
+            if (user is null || !await directory.Memberships.AnyAsync(m => m.UserId == user.Id &&
+                m.IsActive && m.Organization.IsActive, token))
+                return Results.LocalRedirect("/login?failed=true");
             if (!mfa.Required)
             {
-                var user = await signin.UserManager.FindByNameAsync(name);
-                if (user is null || !(await signin.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
+                if (!(await signin.CheckPasswordSignInAsync(user, password, lockoutOnFailure: true)).Succeeded)
                     return Results.LocalRedirect("/login?failed=true");
                 if (signin.UserManager.SupportsUserLockout && !(await signin.UserManager.ResetAccessFailedCountAsync(user)).Succeeded)
                     return Results.LocalRedirect("/login?failed=true");
@@ -39,7 +42,7 @@ public static class Accounts
                 return Results.LocalRedirect("/");
             }
 
-            var result = await signin.PasswordSignInAsync(name, password, false, lockoutOnFailure: true);
+            var result = await signin.PasswordSignInAsync(user, password, false, lockoutOnFailure: true);
             return Results.LocalRedirect(result.Succeeded ? "/" : result.RequiresTwoFactor ? OwnerMfa.ChallengePath : "/login?failed=true");
         });
         app.MapPost("/account/logout", async (SignInManager<ApplicationUser> signin, HttpContext context,
@@ -50,26 +53,28 @@ public static class Accounts
             await signin.SignOutAsync();
             return Results.LocalRedirect("/login");
         }).RequireAuthorization();
-        app.MapPost("/account/reset", async ([FromForm] string email, [FromForm] string token, [FromForm] string password,
-            UserManager<ApplicationUser> users) =>
+        app.MapPost("/account/reset", async ([FromForm(Name = "email")] string userName, [FromForm] string token, [FromForm] string password,
+            UserManager<ApplicationUser> users, DirectoryDb directory, CancellationToken cancellation) =>
         {
-            var user = await users.FindByEmailAsync(email.Trim());
-            if (user != null && (await users.ResetPasswordAsync(user, token.Trim(), password)).Succeeded)
+            var user = await users.FindByNameAsync(userName.Trim());
+            if (user != null && await directory.Memberships.AnyAsync(m => m.UserId == user.Id &&
+                m.IsActive && m.Organization.IsActive, cancellation) &&
+                (await users.ResetPasswordAsync(user, token.Trim(), password)).Succeeded)
                 return Results.LocalRedirect("/login");
             return Results.LocalRedirect("/recover?failed=true");
         });
-        app.MapPost("/academies/{academyId:guid}/teachers", async (Guid academyId, [FromForm] string email,
+        app.MapPost("/academies/{academyId:guid}/teachers", async (Guid academyId, [FromForm(Name = "email")] string userName,
             HttpContext http, IAuthorizationService authorization, Provisioning provisioning, CancellationToken token) =>
         {
             if (!(await authorization.AuthorizeAsync(http.User, academyId, AcademyRoles.ManageUsers)).Succeeded)
                 return Results.StatusCode(403);
             try
             {
-                await provisioning.AddTeacherAsync(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!, academyId, email.Trim(), token);
+                await provisioning.AddTeacherAsync(http.User.FindFirstValue(ClaimTypes.NameIdentifier)!, academyId, userName.Trim(), token);
                 return Results.LocalRedirect($"/academy/{academyId}/users?added=true");
             }
             catch (UnauthorizedAccessException) { return Results.StatusCode(403); }
-            catch (ArgumentException) { return Results.LocalRedirect($"/academy/{academyId}/users?invalid=true"); }
+            catch (Exception ex) when (ex is ArgumentException or DbUpdateException or Npgsql.NpgsqlException) { return Results.LocalRedirect($"/academy/{academyId}/users?invalid=true"); }
         }).RequireAuthorization();
     }
 }

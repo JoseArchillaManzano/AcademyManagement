@@ -155,7 +155,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByRole(AriaRole.Heading, new() { Name = "Configuración", Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a inicio" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Centro Norte" }).WaitForAsync();
-            const string invitedEmail = "teacher@example.invalid";
+            const string invitedUserName = "docente.ficticio";
 
             await page.GetByRole(AriaRole.Link, new() { Name = "Catálogos", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Nueva asignatura", Exact = true }).ClickAsync();
@@ -279,7 +279,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await teacherName.PressAsync("Tab");
             await Assertions.Expect(teacherName).Not.ToHaveAttributeAsync("aria-invalid", "true");
             await page.GetByLabel("Usuario de la aplicación").SelectOptionAsync("true");
-            await page.GetByLabel("Correo de inicio de sesión").FillAsync(invitedEmail);
+            await page.GetByLabel("Nombre de usuario").FillAsync(invitedUserName);
             await page.GetByLabel("Tarifa inicial por hora (opcional)").FillAsync("12,50");
             await page.GetByLabel("Válida desde").FillAsync("2026-09-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar profesor" }).ClickAsync();
@@ -288,13 +288,13 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByText("Pendiente de activación", new() { Exact = true }).WaitForAsync();
             var createdTeacherUrl = page.Url;
             await page.GetByRole(AriaRole.Link, new() { Name = "Usuarios", Exact = true }).ClickAsync();
-            var accessRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = invitedEmail });
+            var accessRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = invitedUserName });
             await accessRow.GetByText("Pendiente de activación", new() { Exact = true }).WaitForAsync();
-            await accessRow.GetByRole(AriaRole.Link, new() { Name = "Ver ficha de Docente ficticio" }).ClickAsync();
+            await accessRow.GetByRole(AriaRole.Link, new() { Name = "Gestionar acceso de Docente ficticio" }).ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a usuarios" }).ClickAsync();
             await accessRow.WaitForAsync();
             await page.GotoAsync(createdTeacherUrl);
-            using (var issue = Start("issue-token", invitedEmail))
+            using (var issue = Start("issue-token", invitedUserName))
             {
                 var response = await issue.StandardOutput.ReadToEndAsync();
                 await issue.WaitForExitAsync();
@@ -303,12 +303,12 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await using var invitedContext = await browser.NewContextAsync();
                 var invited = await invitedContext.NewPageAsync();
                 await invited.GotoAsync(url + "/recover");
-                await invited.GetByLabel("Correo electrónico").FillAsync(invitedEmail);
+                await invited.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName);
                 await invited.GetByLabel("Código privado").FillAsync(token);
                 await invited.GetByLabel("Nueva contraseña").FillAsync(password);
                 await invited.GetByRole(AriaRole.Button, new() { Name = "Guardar contraseña" }).ClickAsync();
                 await invited.GetByRole(AriaRole.Heading, new() { Name = "Acceso a la academia" }).WaitForAsync();
-                await invited.GetByLabel("Correo electrónico").FillAsync(invitedEmail);
+                await invited.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName);
                 await invited.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
                 await invited.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
                 await invited.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
@@ -934,7 +934,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             {
                 var teaching = await teachingContext.NewPageAsync();
                 await teaching.GotoAsync(url);
-                await teaching.GetByLabel("Correo electrónico").FillAsync(invitedEmail);
+                await teaching.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName);
                 await teaching.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
                 await teaching.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
                 await teaching.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
@@ -1061,7 +1061,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             {
                 var financeTeacher = await financeTeacherContext.NewPageAsync();
                 await financeTeacher.GotoAsync(url);
-                await financeTeacher.GetByLabel("Correo electrónico").FillAsync(invitedEmail);
+                await financeTeacher.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName);
                 await financeTeacher.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
                 await financeTeacher.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
                 await financeTeacher.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
@@ -1487,6 +1487,52 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             }
 
             await VerifyExpensePeriodsAsync(page, db, north.Id, membership.UserId, url);
+            // The account is independent of the teacher and can be withdrawn after activation.
+            await page.GotoAsync(createdTeacherUrl);
+            await page.GetByText("Acceso activo", new() { Exact = true }).WaitForAsync();
+            await using (var withdrawnContext = await browser.NewContextAsync())
+            {
+                var withdrawnPage = await withdrawnContext.NewPageAsync();
+                await withdrawnPage.GotoAsync(url);
+                await withdrawnPage.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName.ToUpperInvariant());
+                await withdrawnPage.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
+                await withdrawnPage.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
+                await withdrawnPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
+                await withdrawnPage.GetByRole(AriaRole.Heading, new() { Name = "Mi jornada", Exact = true }).WaitForAsync();
+
+                var removeAccess = page.GetByRole(AriaRole.Button, new() { Name = "Retirar acceso", Exact = true });
+                await removeAccess.ClickAsync();
+                var accessDialog = page.GetByRole(AriaRole.Dialog);
+                await accessDialog.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+                await Assertions.Expect(accessDialog).ToBeHiddenAsync();
+                await Assertions.Expect(removeAccess).ToBeFocusedAsync();
+                await removeAccess.ClickAsync();
+                await accessDialog.GetByRole(AriaRole.Button, new() { Name = "Confirmar retirada" }).ClickAsync();
+                await page.GetByRole(AriaRole.Button, new() { Name = "Dar acceso", Exact = true }).WaitForAsync();
+                await page.GetByText("Sin acceso", new() { Exact = true }).WaitForAsync();
+                await page.GetByRole(AriaRole.Cell, new() { Name = "13,25 EUR/h" }).WaitForAsync();
+
+                // The old ticket cannot open another authenticated page.
+                await withdrawnPage.GotoAsync($"{url}/academy/{north.Id}");
+                await withdrawnPage.GetByRole(AriaRole.Heading, new() { Name = "Acceso a la academia" }).WaitForAsync();
+                await withdrawnPage.GetByLabel("Usuario o correo electrónico").FillAsync(invitedUserName);
+                await withdrawnPage.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
+                await withdrawnPage.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
+                await withdrawnPage.GetByText("No se ha podido iniciar sesión.", new() { Exact = false }).WaitForAsync();
+            }
+
+            // Do not allow a revoked login to be silently recycled; assign a fresh alias instead.
+            await page.GetByRole(AriaRole.Button, new() { Name = "Dar acceso", Exact = true }).ClickAsync();
+            var linkDialog = page.GetByRole(AriaRole.Dialog);
+            var userNameInput = linkDialog.GetByLabel("Nombre de usuario");
+            await userNameInput.FillAsync(invitedUserName);
+            await linkDialog.GetByRole(AriaRole.Button, new() { Name = "Asignar cuenta" }).ClickAsync();
+            await Assertions.Expect(userNameInput).ToHaveAttributeAsync("aria-invalid", "true");
+            await userNameInput.FillAsync("docente.nueva-cuenta");
+            await linkDialog.GetByRole(AriaRole.Button, new() { Name = "Asignar cuenta" }).ClickAsync();
+            await Assertions.Expect(linkDialog).ToBeHiddenAsync();
+            await page.GetByText("Pendiente de activación", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Cell, new() { Name = "13,25 EUR/h" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Cambiar de academia" }).ClickAsync();
             await page.SetViewportSizeAsync(390, 844);
             await page.GetByRole(AriaRole.Link, new() { Name = "sur" }).ClickAsync();
@@ -1687,7 +1733,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                     await localPage.GotoAsync(localUrl + "/account/security");
                     await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).WaitForAsync();
                     await localPage.GetByRole(AriaRole.Button, new() { Name = "Salir" }).ClickAsync();
-                    await localPage.GetByLabel("Correo electrónico").FillAsync("other@example.invalid");
+                    await localPage.GetByLabel("Usuario o correo electrónico").FillAsync("other@example.invalid");
                     await localPage.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
                     await localPage.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
                     await localPage.GetByRole(AriaRole.Link, new() { Name = "sur" }).ClickAsync();
@@ -1714,7 +1760,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
 
             async Task SubmitOwnerPassword(IPage tab)
             {
-                await tab.GetByLabel("Correo electrónico").FillAsync(email);
+                await tab.GetByLabel("Usuario o correo electrónico").FillAsync(email);
                 await tab.GetByLabel("Contraseña", new() { Exact = true }).FillAsync(password);
                 await tab.GetByRole(AriaRole.Button, new() { Name = "Entrar" }).ClickAsync();
             }

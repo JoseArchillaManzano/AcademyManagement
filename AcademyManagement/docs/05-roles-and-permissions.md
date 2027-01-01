@@ -30,3 +30,7 @@ Implementar policies/handlers y autorización por recurso. Ocultar menús no sus
 El permiso teaching.read requiere membresía docente activa. En el área docente, el servidor resuelve la ficha activa del usuario en la academia. La agenda filtra por profesor de la sesión materializada. Mis alumnos comprueba la matrícula y su franja docente vigentes en la fecha local. Dos docentes de un mismo grupo ven únicamente sus asignaciones.
 
 Asistencia requiere attendance.manage. El propietario puede consultar y gestionar las sesiones de su academia. El profesor necesita una ficha activa vinculada y solo puede consultar o gestionar sus sesiones asignadas. Su vista de historial filtra por esas sesiones aunque otro profesor imparta clases del mismo grupo.
+
+### Gestión de acceso docente (12.8)
+
+El propietario con `users.manage` asigna y retira cuentas docentes. Nombre de usuario global, independiente del correo de contacto. Retirar acceso desactiva únicamente el rol Teacher de esa academia y, si está vinculado, desvincula la ficha. Conserva la identidad, las demás membresías y el historial de negocio. La siguiente petición/acción revalida la membresía; si no queda ninguna activa, se invalidan los tickets de acceso y no se permiten nuevos inicios de sesión ni activaciones. Una cuenta retirada no se reasigna automáticamente en esa academia. [ADR 010](adr/010-identity-and-tenant-contexts.md)

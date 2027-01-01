@@ -7,7 +7,7 @@
     @if (Failed) { <MudAlert Severity="Severity.Error" role="alert">No se ha podido iniciar sesión. Revisa tus datos o inténtalo más tarde.</MudAlert> }
     <form method="post" action="/account/login">
         <AntiforgeryToken />
-        <label>Correo electrónico<input name="email" type="email" autocomplete="username" required /></label>
+        <label>Usuario o correo electrónico<input name="email" type="text" maxlength="256" autocapitalize="none" spellcheck="false" autocomplete="username" required /></label>
         <label>Contraseña<input name="password" type="password" autocomplete="current-password" required /></label>
         <MudButton FullWidth="true" ButtonType="ButtonType.Submit" Color="Color.Primary" Variant="Variant.Filled">Entrar</MudButton>
     </form>

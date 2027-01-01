@@ -9,28 +9,30 @@
 @inject AcademyStore Store
 
 <PageTitle>Usuarios</PageTitle>
+<MudDialogProvider />
 <ViewHeading Title="Usuarios" BackHref="@($"/academy/{AcademyId}")" BackText="Volver a inicio">
     @if (teachers is not null)
     {
         <a class="action-link" href="@($"/academy/{AcademyId}/teachers/new?fromUsers=true")">Nuevo profesor</a>
     }
 </ViewHeading>
-@if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+@if (error is not null && pendingRemoval is null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
 @if (teachers is { } entries && unlinked is { } accounts)
 {
+    @if (feedback is not null) { <MudAlert Severity="Severity.Success" role="status">@feedback</MudAlert> }
     @if (Added) { <p role="status">Profesor asignado. Puedes vincular su cuenta a una ficha docente.</p> }
-    @if (Invalid) { <MudAlert Severity="Severity.Warning" role="alert">Revisa el correo del profesor.</MudAlert> }
+    @if (Invalid) { <MudAlert Severity="Severity.Warning" role="alert">No se pudo asignar el usuario. Revisa el identificador o elige otro.</MudAlert> }
     <div class="metric-strip">
         <MetricCard Label="Sin cuenta vinculada">@entries.Count(t => t.Access == TeacherAccessStatus.None)</MetricCard>
         <MetricCard Label="Pendientes de activación">@(entries.Count(t => t.Access == TeacherAccessStatus.PendingActivation) + accounts.Count(t => t.Access == TeacherAccessStatus.PendingActivation))</MetricCard>
         <MetricCard Label="Acceso activo">@(entries.Count(t => t.Access == TeacherAccessStatus.Active) + accounts.Count(t => t.Access == TeacherAccessStatus.Active))</MetricCard>
-        <MetricCard Label="Acceso desactivado">@(entries.Count(t => t.Access == TeacherAccessStatus.Disabled) + accounts.Count(t => t.Access == TeacherAccessStatus.Disabled))</MetricCard>
+        <MetricCard Label="Accesos desactivados">@(entries.Count(t => t.Access == TeacherAccessStatus.Disabled) + accounts.Count(t => t.Access == TeacherAccessStatus.Disabled))</MetricCard>
     </div>
     <p>La ficha docente y la cuenta con la que inicia sesión son independientes. Un profesor puede tener clases y tarifas sin tener acceso a la aplicación.</p>
     <section class="users-directory">
-        <h2>Acceso de profesores</h2>
+        <div class="users-heading"><h2>Acceso de profesores</h2><button disabled="@busy" @onclick="Load">Actualizar</button></div>
         <RecordsTable TItem="TeacherRow" Label="Fichas docentes y acceso" Columns="@Columns" Items="@Filtered"
-                      SearchLabel="Buscar por profesor o correo de acceso" SearchText="@(t => $"{t.Name} {t.AccountEmail}")"
+                      SearchLabel="Buscar por profesor o usuario de acceso" SearchText="@(t => $"{t.Name} {t.AccountUserName}")"
                       IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true" ResetPageToken="@filter">
             <FilterContent>
                 <label>Estado del acceso
@@ -45,30 +47,46 @@
             </FilterContent>
             <Row Context="teacher">
                 <td><strong>@teacher.Name</strong><div>@(teacher.IsActive ? "Ficha activa" : "Ficha inactiva")</div></td>
-                <td>@(teacher.AccountEmail ?? "Sin vincular")</td>
+                <td>@(teacher.AccountUserName ?? "Sin vincular")</td>
                 <td><TeacherAccessLabel Status="@teacher.Access" /></td>
                 <td><a href="@($"/academy/{AcademyId}/teachers/{teacher.Id}?fromUsers=true{(teacher.Access == TeacherAccessStatus.None ? "&editAccess=true" : "")}")"
-                       aria-label="@($"{(teacher.Access == TeacherAccessStatus.None ? "Dar acceso a" : "Ver ficha de")} {teacher.Name}")">@(teacher.Access == TeacherAccessStatus.None ? "Dar acceso" : "Ver ficha")</a></td>
+                       aria-label="@($"{(teacher.Access == TeacherAccessStatus.None ? "Dar acceso a" : "Gestionar acceso de")} {teacher.Name}")">@(teacher.Access == TeacherAccessStatus.None ? "Dar acceso" : "Gestionar acceso")</a></td>
             </Row>
         </RecordsTable>
     </section>
-    @if (accounts.Count > 0)
+    @if (accounts.Any(a => a.Access != TeacherAccessStatus.Disabled))
     {
         <section class="users-directory">
-            <h2>Cuentas docentes sin ficha (@accounts.Count)</h2>
-            <p>Estas cuentas tienen una asignación de acceso pero aún no están vinculadas a una ficha. Para vincularlas, utiliza el mismo correo de inicio de sesión desde la ficha del profesor.</p>
-            <RecordsTable TItem="UnlinkedTeacherAccount" Label="Cuentas docentes sin ficha" Columns="@AccountColumns" Items="accounts"
-                          SearchLabel="Buscar por correo" SearchText="@(a => a.Email)" AllowClearSearch="true" ShowPaginationOptions="true">
-                <Row Context="account"><td>@account.Email</td><td><TeacherAccessLabel Status="@account.Access" /></td></Row>
+            <h2>Cuentas docentes sin ficha</h2>
+            <p>Para vincularlas, utiliza el mismo usuario desde la ficha del profesor. Si no corresponde a ningún docente, retira su acceso.</p>
+            <RecordsTable TItem="UnlinkedTeacherAccount" Label="Cuentas docentes sin ficha" Columns="@AccountColumns"
+                          Items="@(accounts.Where(a => a.Access != TeacherAccessStatus.Disabled).ToList())"
+                          SearchLabel="Buscar por usuario" SearchText="@(a => a.UserName)" AllowClearSearch="true" ShowPaginationOptions="true">
+                <Row Context="account">
+                    <td>@account.UserName</td><td><TeacherAccessLabel Status="@account.Access" /></td>
+                    <td><button type="button" disabled="@busy" aria-label="@($"Retirar acceso de {account.UserName}")" @onclick="() => OpenRemoval(account)">Retirar acceso</button></td>
+                </Row>
             </RecordsTable>
         </section>
     }
+    @if (accounts.Any(a => a.Access == TeacherAccessStatus.Disabled))
+    {
+        <details class="users-legacy">
+            <summary>Cuentas desactivadas sin ficha (@accounts.Count(a => a.Access == TeacherAccessStatus.Disabled))</summary>
+            <p>Se conservan para trazabilidad. No pueden volver a asignarse automáticamente en esta academia.</p>
+            <RecordsTable TItem="UnlinkedTeacherAccount" Label="Cuentas desactivadas sin ficha" Columns="@InactiveColumns"
+                          Items="@(accounts.Where(a => a.Access == TeacherAccessStatus.Disabled).ToList())"
+                          SearchLabel="Buscar por usuario" SearchText="@(a => a.UserName)" AllowClearSearch="true" ShowPaginationOptions="true">
+                <Row Context="account"><td>@account.UserName</td><td><TeacherAccessLabel Status="@account.Access" /></td></Row>
+            </RecordsTable>
+        </details>
+    }
     <details class="users-legacy">
         <summary>Asignar una cuenta sin ficha docente</summary>
-        <p>Usa esta opción solo si aún no quieres crear la ficha. Para vincular cuenta, horario y tarifas, es preferible hacerlo desde Profesores.</p>
+        <p>Es preferible asignar el acceso desde la ficha. El usuario puede ser un nombre como maria.garcia, sin correo electrónico.</p>
         <form method="post" action="@($"/academies/{AcademyId}/teachers")">
             <AntiforgeryToken />
-            <label>Correo del profesor<input type="email" name="email" maxlength="256" required /></label>
+            <label>Nombre de usuario<input type="text" autocapitalize="none" spellcheck="false" name="email" maxlength="256" required /></label>
             <div class="form-actions"><button class="primary-action" type="submit">Asignar acceso docente</button></div>
         </form>
     </details>
@@ -76,13 +94,33 @@
 else if (busy) { <p role="status">Cargando usuarios…</p> }
 else if (canRetry) { <button @onclick="Load">Reintentar</button> }
 
+<MudDialog Visible="@(pendingRemoval is not null)" Options="RemovalOptions">
+    <TitleContent>Retirar acceso docente</TitleContent>
+    <DialogContent>
+        @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
+        @if (pendingRemoval is { } account)
+        {
+            <p><strong>@account.UserName</strong></p>
+            <MudAlert Severity="Severity.Warning">La cuenta perderá el acceso docente a esta academia. Sus otros roles y academias no cambian. No se elimina la identidad y no se podrá volver a asignar automáticamente.</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton Disabled="@busy" OnClick="CloseRemoval">Cancelar</MudButton>
+        <MudButton Disabled="@busy" Color="Color.Error" Variant="Variant.Filled" OnClick="ConfirmRemoval">Confirmar retirada</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery] public bool Added { get; set; }
     [SupplyParameterFromQuery] public bool Invalid { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly string[] Columns = ["Profesor", "Correo de acceso", "Estado del acceso", "Acciones"];
-    private static readonly string[] AccountColumns = ["Correo de acceso", "Estado del acceso"];
+    private static readonly string[] Columns = ["Profesor", "Usuario de acceso", "Estado del acceso", "Acciones"];
+    private static readonly string[] AccountColumns = ["Usuario de acceso", "Estado del acceso", "Acciones"];
+    private static readonly string[] InactiveColumns = ["Usuario de acceso", "Estado del acceso"];
+    private static readonly DialogOptions RemovalOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Small, BackdropClick = false, CloseOnEscapeKey = false };
+    private UnlinkedTeacherAccount? pendingRemoval;
+    private string? feedback;
     private List<TeacherRow>? teachers;
     private List<UnlinkedTeacherAccount>? unlinked;
     private string? error;
@@ -94,6 +132,8 @@ else if (canRetry) { <button @onclick="Load">Reintentar</button> }
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         filter = "";
+        pendingRemoval = null;
+        feedback = null;
         await Load();
     }
     private async Task Load()
@@ -117,6 +157,39 @@ else if (canRetry) { <button @onclick="Load">Reintentar</button> }
         catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el listado de usuarios."; canRetry = true; }
         finally { busy = false; }
     }
+    private void OpenRemoval(UnlinkedTeacherAccount account)
+    {
+        error = feedback = null;
+        pendingRemoval = account;
+    }
+
+    private void CloseRemoval()
+    {
+        pendingRemoval = null;
+        error = null;
+    }
+
+    private async Task ConfirmRemoval()
+    {
+        if (busy || pendingRemoval is not { } account) return;
+        busy = true;
+        error = null;
+        var completed = false;
+        try
+        {
+            await Store.RemoveUnlinkedTeacherAccessAsync(actor, AcademyId, account.UserId, default);
+            pendingRemoval = null;
+            feedback = "Acceso retirado.";
+            completed = true;
+        }
+        catch (UnauthorizedAccessException) { pendingRemoval = null; teachers = null; unlinked = null; error = "Acceso denegado."; }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { error = "La cuenta ha cambiado. Cierra el diálogo y actualiza el listado antes de volver a intentarlo."; }
+        catch (Exception ex) when (ex is Npgsql.NpgsqlException or Microsoft.EntityFrameworkCore.DbUpdateException)
+        { error = "No se pudo completar la retirada. Revisa el listado antes de reintentar."; }
+        finally { busy = false; }
+        if (completed) await Load();
+    }
+
     private static string StatusText(TeacherAccessStatus status) => status switch
     {
         TeacherAccessStatus.None => "Sin acceso",

@@ -19,7 +19,7 @@ builder.Services.AddSingleton(ownerMfa);
 var connection = builder.Configuration.GetConnectionString("Academy")
     ?? throw new InvalidOperationException("Configure ConnectionStrings:Academy.");
 builder.Services.AddDbContextFactory<DirectoryDb>(o => o.UseNpgsql(connection));
-builder.Services.AddIdentityCore<ApplicationUser>(o => o.User.RequireUniqueEmail = true)
+builder.Services.AddIdentityCore<ApplicationUser>(o => o.User.RequireUniqueEmail = false)
     .AddEntityFrameworkStores<DirectoryDb>().AddSignInManager().AddDefaultTokenProviders();
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
 builder.Services.ConfigureApplicationCookie(o => AccountSession.Configure(o, builder.Environment.IsDevelopment()));
@@ -79,7 +79,10 @@ if (maintenanceCommand)
     else if (args[0] == "issue-token" && args.Length == 2)
     {
         var users = services.GetRequiredService<UserManager<ApplicationUser>>();
-        var user = await users.FindByEmailAsync(args[1]) ?? throw new InvalidOperationException("Unknown account.");
+        var user = await users.FindByNameAsync(args[1].Trim()) ?? throw new InvalidOperationException("Unknown account.");
+        if (!await services.GetRequiredService<DirectoryDb>().Memberships.AnyAsync(m =>
+            m.UserId == user.Id && m.IsActive && m.Organization.IsActive))
+            throw new InvalidOperationException("Account has no active academy membership.");
         Console.WriteLine(await users.GeneratePasswordResetTokenAsync(user));
     }
     else if (args[0] == "reset-owner-mfa")

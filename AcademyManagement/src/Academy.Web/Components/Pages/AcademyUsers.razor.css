@@ -10,3 +10,7 @@
 @media (max-width: 600px) {
     .users-directory ::deep .records-filters label { flex-basis: 100%; max-width: none; }
 }
+
+.users-legacy + .users-legacy { margin-top: 1rem; }
+.users-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .75rem; }
+.users-heading h2 { margin: 0; }
