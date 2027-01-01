@@ -45,7 +45,15 @@
         <tbody>
             @foreach (var item in filtered.Skip(Page * pageSize).Take(pageSize))
             {
-                <tr>@Row(item)</tr>
+                @if (OnRowSelect.HasDelegate)
+                {
+                    <tr class="@(IsSelected?.Invoke(item) == true ? "records-selectable-row records-selected-row" : "records-selectable-row")"
+                        @onclick="() => OnRowSelect.InvokeAsync(item)">@Row(item)</tr>
+                }
+                else
+                {
+                    <tr>@Row(item)</tr>
+                }
                 @if (ExpandedContent is not null && IsExpanded?.Invoke(item) == true)
                 {
                     <tr class="records-expanded-row"><td colspan="@Columns.Length">@ExpandedContent(item)</td></tr>
@@ -88,6 +96,9 @@
     [Parameter, EditorRequired] public string[] Columns { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<TItem> Items { get; set; } = [];
     [Parameter, EditorRequired] public RenderFragment<TItem> Row { get; set; } = null!;
+    // Selection callers provide a native focusable control within the row for keyboard access.
+    [Parameter] public EventCallback<TItem> OnRowSelect { get; set; }
+    [Parameter] public Func<TItem, bool>? IsSelected { get; set; }
     [Parameter] public RenderFragment<TItem>? ExpandedContent { get; set; }
     [Parameter] public Func<TItem, bool>? IsExpanded { get; set; }
     [Parameter] public Action? ResetExpansion { get; set; }

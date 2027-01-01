@@ -63,7 +63,7 @@ public sealed partial class AcademyStore
                 active = change.Action switch
                 {
                     "recovery.credit_revoked_after_attendance_change" or "recovery.advance_notice_reverted" or
-                        "recovery.advance_notice_invalidated" or "recovery.advance_notice_attendance_corrected" => false,
+                        "recovery.advance_notice_invalidated" or "recovery.advance_notice_attendance_corrected" or "recovery.credit_withdrawn" => false,
                     "recovery.credit_granted_manually" or "recovery.credit_granted_automatically" or
                         "recovery.credit_restored_manually" or "recovery.credit_restored_automatically" or "recovery.advance_notice" => true,
                     _ => active
@@ -95,7 +95,7 @@ public sealed partial class AcademyStore
             state = change.Action switch
             {
                 "recovery.reserved" or "recovery.attendance_reset" => RecoveryBookingStatus.Reserved,
-                "recovery.cancelled" or "recovery.cancelled_after_origin_correction" or "recovery.reprogrammed" => RecoveryBookingStatus.Cancelled,
+                "recovery.cancelled" or "recovery.cancelled_after_origin_correction" or "recovery.cancelled_after_withdrawal" or "recovery.reprogrammed" => RecoveryBookingStatus.Cancelled,
                 "recovery.completed" => RecoveryBookingStatus.Completed,
                 "recovery.missed" => RecoveryBookingStatus.NeedsReview,
                 "recovery.origin_correction_reviewed" when state == RecoveryBookingStatus.Reserved => RecoveryBookingStatus.NeedsReview,

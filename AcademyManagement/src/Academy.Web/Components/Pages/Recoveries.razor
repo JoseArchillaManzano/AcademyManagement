@@ -26,14 +26,66 @@
         <MetricCard Label="Recuperaciones asistidas">@entries.Count(r => State(r) == RecoveryState.Completed)</MetricCard>
     </div>
     <p>Una recuperación disponible permite reservar otra clase compatible. Se consume al confirmar la asistencia a esa clase.</p>
+    @if (StudentDetail is { } detail)
+    {
+        <div class="recovery-detail-heading">
+            <button type="button" class="quiet-action" disabled="@busy" @onclick="BackToStudents">← Volver a alumnos</button>
+            <div><h2>@detail.Student</h2><p>@detail.Groups</p></div>
+        </div>
+    }
+    else
+    {
+        <div class="recovery-modes" role="group" aria-label="Vista de recuperaciones">
+            <button type="button" aria-pressed="@(byStudent ? "true" : "false")" disabled="@busy" @onclick="() => ShowMode(true)">Por alumno</button>
+            <button type="button" aria-pressed="@(!byStudent ? "true" : "false")" disabled="@busy" @onclick="() => ShowMode(false)">Por sesión</button>
+        </div>
+    }
+    @if (ShowingStudents)
+    {
+        <p class="recovery-count-note">Los contadores muestran todas las recuperaciones de cada alumno. El filtro determina qué alumnos y recuperaciones aparecen en el detalle.</p>
+        <div class="recovery-group-directory">
+            <RecordsTable @ref="studentDirectory" TItem="RecoveryStudentRow" Label="Recuperaciones por alumno" Columns="@StudentColumns"
+                          Items="@StudentRows" SearchLabel="Buscar por alumno o grupo" SearchText="@(r => $"{r.Student} {r.Groups}")"
+                          IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
+                          InitialState="studentTableState" ResetPageToken="@filter.ToString()" EmptyText="No hay alumnos con recuperaciones para este estado.">
+                <FilterContent>
+                    <label>Estado de la recuperación
+                        <select @bind="filter" @bind:after="FilterChanged" disabled="@busy">
+                            <option value="@RecoveryState.All">Todos</option>
+                            @foreach (var value in Enum.GetValues<RecoveryState>().Where(s => s != RecoveryState.All))
+                            { <option value="@value">@StateLabel(value)</option> }
+                        </select>
+                    </label>
+                </FilterContent>
+                <Row Context="student">
+                    <td><strong>@student.Student</strong><div class="recovery-group-names">@student.Groups</div>
+                        <div class="recovery-group-mobile">
+                            <span>@student.Available disponibles</span><span>@student.Reserved reservadas</span>
+                            <span>@student.Review en revisión</span><span>@student.Closed en historial</span>
+                        </div>
+                    </td>
+                    <td><span class="recovery-count">@student.Available</span></td>
+                    <td><span class="recovery-count">@student.Reserved</span></td>
+                    <td><span class="recovery-count @(student.Review > 0 ? "recovery-review-count" : "")">@student.Review</span></td>
+                    <td><span class="recovery-count">@student.Closed</span></td>
+                    <td>
+                        <button disabled="@busy" aria-label="@($"Gestionar recuperaciones de {student.Student}")" @onclick="() => OpenStudent(student.Id)">Gestionar</button>
+                        <div class="recovery-group-names">@student.MatchingCount recuperaciones según filtro</div>
+                    </td>
+                </Row>
+            </RecordsTable>
+        </div>
+    }
+    else
+    {
     <div class="recovery-directory">
-    <RecordsTable @key="AcademyId" TItem="RecoveryRightView" Label="Derechos de recuperación" Columns="@Columns" Items="@Filtered"
+    <RecordsTable @key="selectedStudentId" TItem="RecoveryRightView" Label="Derechos de recuperación" Columns="@Columns" Items="@Filtered"
                   SearchLabel="Buscar por alumno o grupo" SearchText="@(r => $"{r.Student} {r.Group}")"
                   IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
                   ResetPageToken="@filter.ToString()" EmptyText="@(entries.Count == 0 ? "No hay derechos de recuperación." : "No hay derechos con estos filtros.")">
         <FilterContent>
             <label>Estado de la recuperación
-                <select @bind="filter" disabled="@busy">
+                <select @bind="filter" @bind:after="FilterChanged" disabled="@busy">
                     <option value="@RecoveryState.All">Todos</option>
                     @foreach (var value in Enum.GetValues<RecoveryState>().Where(s => s != RecoveryState.All))
                     {
@@ -53,7 +105,7 @@
                     @if (right.AdvanceNotice) { <span class="status-chip">Aviso previo</span> }
                     <div><a href="@OriginLink(right)" data-enhance-nav="false">Ver sesión original</a></div>
                     @if (held is not null) { <div>Reserva: @When(held.Start) · @held.Group</div> }
-                    @if (right.Bookings.Count > 0) { <button class="quiet-action" disabled="@busy" @onclick="() => OpenHistory(right.Id)">Historial de reservas (@right.Bookings.Count)</button> }
+                    @if (right.Bookings.Count > 0 || right.WithdrawnAt is not null) { <button class="quiet-action" disabled="@busy" @onclick="() => OpenHistory(right.Id)">@HistoryLabel(right)</button> }
                 </div>
             </td>
             <td>@When(right.OriginStart)<div>@right.Minutes min @if (right.AdvanceNotice) { <span class="status-chip">Aviso previo</span> }</div>
@@ -63,9 +115,9 @@
             <td>
                 @if (held is not null) { <div>@When(held.Start) · @held.Group</div> }
                 else { <span>—</span> }
-                @if (right.Bookings.Count > 0)
+                @if (right.Bookings.Count > 0 || right.WithdrawnAt is not null)
                 {
-                    <button class="quiet-action" disabled="@busy" @onclick="() => OpenHistory(right.Id)">Historial de reservas (@right.Bookings.Count)</button>
+                    <button class="quiet-action" disabled="@busy" @onclick="() => OpenHistory(right.Id)">@HistoryLabel(right)</button>
                 }
             </td>
             <td>
@@ -84,15 +136,24 @@
                         <button disabled="@busy" @onclick="() => BeginChange(right.Id, held.Id, RecoveryAction.Reopen)">Rehabilitar derecho</button>
                         <button class="danger-action" disabled="@busy" @onclick="() => BeginChange(right.Id, held.Id, RecoveryAction.Deny)">Denegar derecho</button>
                     }
+                    @if (right.CanWithdraw)
+                    {
+                        <button class="danger-action" disabled="@busy" @onclick="() => BeginChange(right.Id, held?.Id ?? Guid.Empty, RecoveryAction.Withdraw)">Anular recuperación</button>
+                    }
+                    else if (right.WithdrawalBlockedReason is { } blocked)
+                    {
+                        <small class="recovery-group-names">@blocked</small>
+                    }
                 </div>
             </td>
         </Row>
     </RecordsTable>
     </div>
+    }
 }
 else if (!busy && error is null) { <p>No se han podido consultar las recuperaciones.</p> }
 
-<MudDialog Visible="@DialogOpen" Options="Options">
+<MudDialog Visible="@DialogOpen" Options="Options" Class="recovery-dialog">
     <TitleContent>@DialogTitle</TitleContent>
     <DialogContent>
         @if (Selected is { } selected)
@@ -105,6 +166,16 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
             @if (error is not null) { <MudAlert Severity="Severity.Error" role="alert">@error</MudAlert> }
             @if (showHistory)
             {
+                @if (selected.WithdrawnAt is { } withdrawn)
+                {
+                    <div class="recovery-withdrawal-detail">
+                        <strong>Recuperación anulada el @When(withdrawn)</strong>
+                        <p>@selected.WithdrawalReason</p>
+                    </div>
+                }
+                @if (selected.Bookings.Count == 0) { <p>No se registraron reservas para esta recuperación.</p> }
+                else
+                {
                 <RecordsTable TItem="RecoveryReservationView" Label="Historial de reservas" Items="selected.Bookings"
                               Columns="@HistoryColumns" ShowPaginationOptions="true">
                     <Row Context="booking">
@@ -113,6 +184,7 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
                         <td>@(booking.DenialReason ?? "—")</td>
                     </Row>
                 </RecordsTable>
+                }
             }
             else if (options is not null)
             {
@@ -138,16 +210,18 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
                     <h3>Sesiones disponibles (@options.Count)</h3>
                     <div class="recovery-options">
                         <RecordsTable @key="editing" TItem="RecoveryOption" Label="Sesiones compatibles"
-                                      Columns="@OptionColumns" Items="options" SearchLabel="Buscar por fecha, grupo o profesor"
+                                      Columns="@OptionColumns" Items="options" OnRowSelect="SelectOption" IsSelected="@(o => target == o.Id)" SearchLabel="Buscar por fecha, grupo o profesor"
                                       SearchText="@(o => $"{When(o.Start)} {o.Group} {o.Teacher}")"
                                       IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true">
                             <Row Context="option">
                                 <td><strong>@When(option.Start)</strong><div>@option.Group</div><div class="option-teacher-mobile">@option.Teacher</div></td>
                                 <td>@option.Teacher</td>
                                 <td>@option.Seats</td>
-                                <td><button class="@(target == option.Id ? "primary-action" : "")" disabled="@busy"
-                                            aria-pressed="@(target == option.Id ? "true" : "false")"
-                                            @onclick="() => target = option.Id">@(target == option.Id ? "Elegida" : "Elegir")</button></td>
+                                <td class="recovery-radio-cell">
+                                    <input type="radio" name="recovery-target" checked="@(target == option.Id)" disabled="@busy"
+                                           aria-label="@($"Seleccionar sesión {When(option.Start)} · {option.Group}")"
+                                           @onclick:stopPropagation="true" @onchange="() => SelectOption(option)" />
+                                </td>
                             </Row>
                         </RecordsTable>
                     </div>
@@ -166,7 +240,19 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
                 {
                     <p>Reserva: @When(reservation.Start) · @reservation.Group</p>
                 }
-                @if (pending.Action == RecoveryAction.Deny)
+                @if (pending.Action == RecoveryAction.Withdraw)
+                {
+                    <div class="recovery-withdrawal-detail">
+                        <strong>Se perderá definitivamente esta recuperación.</strong>
+                        <p>La asistencia original, la cuota y el historial se conservan. No se volverá a conceder automáticamente.</p>
+                        @if (Held(selected) is { Status: RecoveryBookingStatus.Reserved })
+                        { <p>También se cancelará la reserva futura indicada y se liberará su plaza.</p> }
+                    </div>
+                    <label>Motivo de la anulación (obligatorio)
+                        <textarea maxlength="500" @bind="denialReason" @bind:event="oninput" disabled="@busy"></textarea>
+                    </label>
+                }
+                else if (pending.Action == RecoveryAction.Deny)
                 {
                     <p>El derecho quedará denegado definitivamente. La reserva y su historial se conservarán.</p>
                     <label>Motivo de la denegación (obligatorio)
@@ -189,8 +275,8 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
             else if (change is { } pending)
             {
                 <button class="@(pending.Action == RecoveryAction.Reopen ? "primary-action" : "danger-confirm")"
-                        disabled="@(busy || pending.Action == RecoveryAction.Deny && string.IsNullOrWhiteSpace(denialReason))"
-                        @onclick="ApplyChange">@(pending.Action == RecoveryAction.Deny ? "Confirmar denegación" : pending.Action == RecoveryAction.Cancel ? "Confirmar cancelación" : "Confirmar rehabilitación")</button>
+                        disabled="@(busy || (pending.Action is RecoveryAction.Deny or RecoveryAction.Withdraw) && string.IsNullOrWhiteSpace(denialReason))"
+                        @onclick="ApplyChange">@(pending.Action == RecoveryAction.Withdraw ? "Confirmar anulación" : pending.Action == RecoveryAction.Deny ? "Confirmar denegación" : pending.Action == RecoveryAction.Cancel ? "Confirmar cancelación" : "Confirmar rehabilitación")</button>
             }
             <button class="quiet-action" disabled="@busy" @onclick="CloseDialog">@(showHistory ? "Cerrar" : "Volver")</button>
         </div>
@@ -200,17 +286,22 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
 @code {
     [Parameter] public Guid AcademyId { get; set; }
     [SupplyParameterFromQuery(Name = "state")] public string? StateQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "mode")] public string? ModeQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "student")] public Guid? StudentQuery { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
-    private static readonly DialogOptions Options = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly DialogOptions BookingOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Large, BackdropClick = false, CloseOnEscapeKey = false };
+    private static readonly DialogOptions DetailOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
+    private DialogOptions Options => options is not null ? BookingOptions : DetailOptions;
     private static readonly string[] Columns = ["Alumno y grupo", "Sesión original", "Estado", "Reserva e historial", "Acciones"];
-    private static readonly string[] OptionColumns = ["Fecha y grupo", "Profesor", "Plazas", "Elegir"];
+    private static readonly string[] StudentColumns = ["Alumno y grupos", "Disponibles", "Reservadas", "En revisión", "Historial", "Acciones"];
+    private static readonly string[] OptionColumns = ["Fecha y grupo", "Profesor", "Plazas libres", "Selección"];
     private static readonly string[] HistoryColumns = ["Sesión", "Estado", "Motivo"];
     private List<RecoveryRightView>? rights;
     private List<RecoveryOption>? options;
     private Guid editing, target, operation;
     private Guid? replacing;
-    private enum RecoveryAction { Cancel, Reopen, Deny }
-    private enum RecoveryState { All, Available, Reserved, Review, Completed, Denied, Revoked, NoMinutes }
+    private enum RecoveryAction { Cancel, Reopen, Deny, Withdraw }
+    private enum RecoveryState { All, Available, Reserved, Review, Completed, Denied, Revoked, NoMinutes, Withdrawn }
     private RecoveryState filter;
     private (Guid Credit, Guid Booking, RecoveryAction Action)? change;
     private bool showHistory;
@@ -218,23 +309,79 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
     private string actor = "";
     private string? error, message;
     private bool busy;
-    private List<RecoveryRightView> Filtered => rights?.Where(r => filter == RecoveryState.All || State(r) == filter).ToList() ?? [];
+    private sealed record RecoveryStudentRow(Guid Id, string Student, string Groups, int Available, int Reserved, int Review, int Closed, int MatchingCount);
+    private RecordsTable<RecoveryStudentRow>? studentDirectory;
+    private RecordsTableState? studentTableState;
+    private bool byStudent = true;
+    private Guid? selectedStudentId;
+    private bool ShowingStudents => byStudent && selectedStudentId is null;
+    private bool MatchesFilter(RecoveryRightView right) => filter == RecoveryState.All || State(right) == filter;
+    private List<RecoveryRightView> Filtered => rights?.Where(r => MatchesFilter(r) &&
+        (selectedStudentId is null || r.StudentId == selectedStudentId)).ToList() ?? [];
+    private List<RecoveryStudentRow> StudentRows => rights?.GroupBy(r => r.StudentId)
+        .Select(Summarize).Where(row => row.MatchingCount > 0)
+        .OrderByDescending(row => row.Review).ThenByDescending(row => row.Available).ThenBy(row => row.Student).ThenBy(row => row.Id).ToList() ?? [];
+    private RecoveryStudentRow? StudentDetail => selectedStudentId is Guid id && rights is { } rows &&
+        rows.Any(r => r.StudentId == id) ? Summarize(rows.Where(r => r.StudentId == id)) : null;
+    private RecoveryStudentRow Summarize(IEnumerable<RecoveryRightView> rows)
+    {
+        var list = rows.ToArray();
+        var matching = list.Where(MatchesFilter).ToArray();
+        return new(list[0].StudentId, list[0].Student, string.Join(" · ", (matching.Length == 0 ? list : matching).Select(r => r.Group).Distinct().Order()),
+            list.Count(r => State(r) == RecoveryState.Available), list.Count(r => State(r) == RecoveryState.Reserved),
+            list.Count(r => State(r) == RecoveryState.Review),
+            list.Count(r => State(r) is not (RecoveryState.Available or RecoveryState.Reserved or RecoveryState.Review)),
+            matching.Length);
+    }
+    private void OpenStudent(Guid id)
+    {
+        if (busy) return;
+        studentTableState = studentDirectory?.State;
+        selectedStudentId = id;
+    }
+    private void BackToStudents()
+    {
+        selectedStudentId = null;
+    }
+    private void FilterChanged()
+    {
+        if (studentTableState is { } state) studentTableState = state with { Page = 0 };
+    }
+    private void ShowMode(bool students)
+    {
+        if (busy || students == byStudent) return;
+        if (ShowingStudents) studentTableState = studentDirectory?.State;
+        byStudent = students;
+        selectedStudentId = null;
+    }
+    private void SelectOption(RecoveryOption option)
+    {
+        if (!busy && options?.Any(o => o.Id == option.Id) == true) target = option.Id;
+    }
+    private static string HistoryLabel(RecoveryRightView right) => right.WithdrawnAt is not null ? "Ver anulación e historial" : $"Historial de reservas ({right.Bookings.Count})";
     private RecoveryRightView? Selected => rights?.SingleOrDefault(r => r.Id == editing);
     private bool DialogOpen => Selected is not null && (options is not null || change is not null || showHistory);
     private string DialogTitle => showHistory ? "Historial de reservas" : options is not null ? replacing is null ? "Reservar recuperación" : "Reprogramar recuperación"
-        : change?.Action switch { RecoveryAction.Cancel => "Cancelar reserva", RecoveryAction.Reopen => "Rehabilitar derecho", RecoveryAction.Deny => "Denegar derecho", _ => "Recuperación" };
+        : change?.Action switch { RecoveryAction.Cancel => "Cancelar reserva", RecoveryAction.Reopen => "Rehabilitar derecho", RecoveryAction.Deny => "Denegar derecho", RecoveryAction.Withdraw => "Anular recuperación", _ => "Recuperación" };
 
     protected override async Task OnParametersSetAsync()
     {
         actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
         rights = null;
+        byStudent = ModeQuery != "session";
+        selectedStudentId = byStudent ? StudentQuery : null;
+        studentTableState = null;
         filter = Enum.TryParse<RecoveryState>(StateQuery, out var state) && Enum.IsDefined(state) ? state : RecoveryState.All;
         Clear();
         await Run(Read);
     }
 
-    private string OriginLink(RecoveryRightView right) => $"/academy/{AcademyId}/sessions/{right.OriginSessionId}/attendance?fromRecoveries=true&recoveryState={filter}";
-    private async Task Read() => rights = await Store.RecoveryRightsAsync(actor, AcademyId, default);
+    private string OriginLink(RecoveryRightView right) => $"/academy/{AcademyId}/sessions/{right.OriginSessionId}/attendance?fromRecoveries=true&recoveryState={filter}&recoveryMode={(byStudent ? "student" : "session")}{(selectedStudentId is Guid id ? $"&recoveryStudent={id}" : "")}";
+    private async Task Read()
+    {
+        rights = await Store.RecoveryRightsAsync(actor, AcademyId, default);
+        if (selectedStudentId is Guid id && !rights.Any(r => r.StudentId == id)) selectedStudentId = null;
+    }
     private Task Refresh() => Run(async () => { Clear(); await Read(); });
 
     private Task LoadOptions(Guid credit, Guid? booking) => Run(async () =>
@@ -286,6 +433,11 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
                 await Store.DenyRecoveryAsync(actor, AcademyId, pending.Credit, pending.Booking, denialReason, default);
                 message = "Derecho denegado definitivamente.";
                 break;
+            case RecoveryAction.Withdraw:
+                var withdrawn = await Store.WithdrawRecoveryAsync(actor, AcademyId, pending.Credit,
+                    pending.Booking == Guid.Empty ? null : pending.Booking, denialReason, default);
+                message = withdrawn ? "Recuperación anulada." : "La recuperación ya estaba anulada.";
+                break;
             case RecoveryAction.Cancel:
                 await Store.CancelRecoveryAsync(actor, AcademyId, pending.Credit, pending.Booking, default);
                 message = "Reserva cancelada.";
@@ -320,7 +472,7 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
     }
 
     private static RecoveryReservationView? Held(RecoveryRightView right) => right.Bookings.FirstOrDefault(b => RecoveryBookingRules.HoldsRight(b.Status));
-    private static RecoveryState State(RecoveryRightView right) => right.Revoked ? RecoveryState.Revoked : Held(right)?.Status switch
+    private static RecoveryState State(RecoveryRightView right) => right.WithdrawnAt != null ? RecoveryState.Withdrawn : right.Revoked ? RecoveryState.Revoked : Held(right)?.Status switch
     {
         RecoveryBookingStatus.Reserved => RecoveryState.Reserved,
         RecoveryBookingStatus.Completed => RecoveryState.Completed,
@@ -332,7 +484,7 @@ else if (!busy && error is null) { <p>No se han podido consultar las recuperacio
     {
         RecoveryState.Available => "Disponible", RecoveryState.Reserved => "Reservada", RecoveryState.Review => "Pendiente de revisión",
         RecoveryState.Completed => "Asistida", RecoveryState.Denied => "Denegada", RecoveryState.Revoked => "Revocada",
-        RecoveryState.NoMinutes => "Sin minutos disponibles", _ => "Todos"
+        RecoveryState.Withdrawn => "Anulada", RecoveryState.NoMinutes => "Sin minutos disponibles", _ => "Todos"
     };
     private static string When(DateTime date) => date.ToString("dd/MM/yyyy HH:mm");
     private static string Label(RecoveryBookingStatus status) => status switch

@@ -15,7 +15,7 @@ public sealed record AttendanceParticipantView(Guid Id, Guid StudentId, string S
 }
 public sealed record SessionAttendanceView(string Group, string Teacher, DateTime StartsAt, DateTime EndsAt,
     ClassSessionStatus Status, bool CanEdit, bool IsOwner, List<AttendanceParticipantView> Participants,
-    IReadOnlyDictionary<Guid, bool> ActiveRecoveryCredits, bool CanGiveNotice);
+    IReadOnlyDictionary<Guid, bool> ActiveRecoveryCredits, bool CanGiveNotice, IReadOnlySet<Guid> WithdrawnRecoveryCredits);
 public sealed record StudentAttendanceEntry(Guid SessionId, string Group, DateTime StartsAt,
     AttendanceParticipantView Attendance);
 public sealed record StudentAttendanceView(string Student, List<StudentAttendanceEntry> Sessions, DateOnly Today);
@@ -34,12 +34,14 @@ public sealed partial class AcademyStore
                 .OrderBy(p => p.LastName).ThenBy(p => p.FirstName).ThenBy(p => p.Id).ToListAsync(token);
             var history = await LoadAttendanceHistoryAsync(directory, db, participants.Select(p => p.Id), zone, token);
             var participantIds = participants.Select(p => p.Id).ToArray();
-            var credits = await db.Set<RecoveryCredit>().Where(x => participantIds.Contains(x.OriginParticipantId))
-                .ToDictionaryAsync(x => x.OriginParticipantId, x => !x.IsRevoked, token);
+            var creditRows = await db.Set<RecoveryCredit>().Where(x => participantIds.Contains(x.OriginParticipantId))
+                .Select(x => new { x.OriginParticipantId, x.IsRevoked, x.WithdrawnAt }).ToListAsync(token);
+            var credits = creditRows.ToDictionary(x => x.OriginParticipantId, x => !x.IsRevoked);
+            var withdrawn = creditRows.Where(x => x.WithdrawnAt != null).Select(x => x.OriginParticipantId).ToHashSet();
             return new SessionAttendanceView(session.Group, session.Teacher,
                 TimeZoneInfo.ConvertTimeFromUtc(session.StartsAt, zone), TimeZoneInfo.ConvertTimeFromUtc(session.EndsAt, zone),
                 session.Status, CanEditAttendance(session.Status, session.StartsAt, db.Clock.GetUtcNow().UtcDateTime), scope.IsOwner,
-                participants.Select(p => ToAttendanceParticipant(p, history)).ToList(), credits, session.Status == ClassSessionStatus.Scheduled && session.StartsAt > db.Clock.GetUtcNow().UtcDateTime);
+                participants.Select(p => ToAttendanceParticipant(p, history)).ToList(), credits, session.Status == ClassSessionStatus.Scheduled && session.StartsAt > db.Clock.GetUtcNow().UtcDateTime, withdrawn);
         }, token);
 
     public Task<int> SaveAttendanceAsync(string actor, Guid academy, Guid sessionId,

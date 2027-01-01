@@ -907,6 +907,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.SetViewportSizeAsync(1440, 900);
             await page.GetByRole(AriaRole.Link, new() { Name = "Recuperaciones", Exact = true }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Recuperaciones", Exact = true }).WaitForAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Por alumno", Exact = true })).ToHaveAttributeAsync("aria-pressed", "true");
             var recoveryRow = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "Luis Prueba" });
             await recoveryRow.WaitForAsync();
             var recoverySearch = page.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por alumno o grupo" });
@@ -917,6 +918,18 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByLabel("Estado de la recuperación").SelectOptionAsync("Available");
             await recoveryRow.WaitForAsync();
             await page.GetByLabel("Estado de la recuperación").SelectOptionAsync("All");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Gestionar recuperaciones de Luis Prueba" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Anular recuperación", Exact = true }).ClickAsync();
+            var withdrawalReview = page.GetByRole(AriaRole.Dialog);
+            await Assertions.Expect(withdrawalReview.GetByRole(AriaRole.Button, new() { Name = "Confirmar anulación" })).ToBeDisabledAsync();
+            await withdrawalReview.GetByLabel("Motivo de la anulación (obligatorio)").FillAsync("Prueba sin guardar");
+            await Assertions.Expect(withdrawalReview.GetByRole(AriaRole.Button, new() { Name = "Confirmar anulación" })).ToBeEnabledAsync();
+            await withdrawalReview.GetByRole(AriaRole.Button, new() { Name = "Volver", Exact = true }).ClickAsync();
+            await withdrawalReview.WaitForAsync(new() { State = WaitForSelectorState.Hidden });
+            await page.GetByRole(AriaRole.Button, new() { Name = "Volver a alumnos" }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Por sesión", Exact = true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Buscar sesiones" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Por alumno", Exact = true }).ClickAsync();
             await using (var teachingContext = await browser.NewContextAsync(new() { ViewportSize = new() { Width = 390, Height = 844 } }))
             {
                 var teaching = await teachingContext.NewPageAsync();
@@ -928,6 +941,8 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await teaching.GetByRole(AriaRole.Heading, new() { Name = "Mi jornada", Exact = true }).WaitForAsync();
                 var teachingNav = teaching.GetByRole(AriaRole.Navigation, new() { Name = "Accesos del profesor" });
                 await teachingNav.GetByRole(AriaRole.Link, new() { Name = "Recuperaciones" }).ClickAsync();
+                await teaching.GetByRole(AriaRole.Button, new() { Name = "Gestionar recuperaciones de Luis Prueba" }).ClickAsync();
+                await Assertions.Expect(teaching.GetByRole(AriaRole.Button, new() { Name = "Anular recuperación" })).ToHaveCountAsync(0);
                 await teaching.GetByRole(AriaRole.Link, new() { Name = "Ver sesión original" }).ClickAsync();
 
                 var teachingRoster = teaching.GetByRole(AriaRole.Group, new() { Name = "Asistencia de Luis Prueba" });
@@ -953,8 +968,11 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 var compatible = teaching.GetByRole(AriaRole.Dialog);
                 await compatible.GetByText("¿Qué sesiones aparecen y por qué?", new() { Exact = true }).ClickAsync();
                 await compatible.GetByText("Mismo servicio educativo y duración", new() { Exact = false }).WaitForAsync();
-                await compatible.GetByRole(AriaRole.Button, new() { Name = "Elegir", Exact = true }).First.ClickAsync();
+                var firstChoice = compatible.Locator(".records-selectable-row").First;
+                await firstChoice.GetByRole(AriaRole.Cell).First.ClickAsync();
+                await Assertions.Expect(firstChoice.GetByRole(AriaRole.Radio)).ToBeCheckedAsync();
                 await compatible.GetByText("Sesión elegida", new() { Exact = true }).WaitForAsync();
+                await Assertions.Expect(compatible.GetByRole(AriaRole.Radio).First).ToBeCheckedAsync();
                 foreach (var width in new[] { 1440, 768, 390 })
                 {
                     await teaching.SetViewportSizeAsync(width, 900);
@@ -969,6 +987,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                 await teaching.GetByText("Reserva cancelada.", new() { Exact = true }).WaitForAsync();
             }
             await page.ReloadAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Gestionar recuperaciones de Luis Prueba" }).ClickAsync();
             await page.GetByRole(AriaRole.Button, new() { Name = "Historial de reservas (1)", Exact = true }).ClickAsync();
             var recoveryHistory = page.GetByRole(AriaRole.Dialog);
             await recoveryHistory.GetByText("Cancelada", new() { Exact = true }).WaitForAsync();

@@ -15,6 +15,8 @@ public sealed class RecoveryCredit
     public DateTimeOffset GrantedAt { get; set; }
     public bool ManuallyGranted { get; set; }
     public bool IsRevoked { get; set; }
+    public DateTimeOffset? WithdrawnAt { get; set; }
+    public string? WithdrawalReason { get; set; }
 
     public static bool IsAbsence(AttendanceStatus status) => status is AttendanceStatus.Excused or AttendanceStatus.Absent;
 

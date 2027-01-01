@@ -210,6 +210,14 @@ public sealed class OwnerDashboardTests
             var late = AddRight("Confirmación posterior");
             var revoked = AddRight("Revocado", revoked: true);
             var denied = AddRight("Denegado");
+            var withdrawn = AddRight("Anulado", revoked: true);
+            var withdrawnReserved = AddRight("Reserva anulada", revoked: true);
+            foreach (var right in new[] { withdrawn, withdrawnReserved })
+            {
+                right.Credit.WithdrawnAt = Utc(next.AddDays(3));
+                right.Credit.WithdrawalReason = "No procede";
+                Log(right.Credit.Id, "recovery.credit_withdrawn", right.Credit.WithdrawnAt.Value);
+            }
             var atNewLocalMonth = new DateTimeOffset(next.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)).AddMinutes(-30);
             AddRight("Concesión del mes siguiente", grantedAt: atNewLocalMonth);
 
@@ -228,6 +236,8 @@ public sealed class OwnerDashboardTests
             var rejected = Book(denied, destination, month.AddDays(3), RecoveryBookingStatus.DeniedAfterReview);
             Log(rejected.Id, "recovery.missed", Utc(month.AddDays(8)));
             Log(rejected.Id, "recovery.denied_after_review", Utc(month.AddDays(9)));
+            var withdrawnBooking = Book(withdrawnReserved, destination, month.AddDays(3), RecoveryBookingStatus.Cancelled);
+            Log(withdrawnBooking.Id, "recovery.cancelled_after_withdrawal", Utc(next.AddDays(3)));
             await data.SaveChangesAsync();
 
             (Student Student, RecoveryCredit Credit) AddRight(string name, bool revoked = false, DateTimeOffset? grantedAt = null)
@@ -263,11 +273,11 @@ public sealed class OwnerDashboardTests
             });
         }
 
-        Assert.Equal(new DashboardRecoveries(1, 2, 1, 1), (await scenario.ReadAsync(month)).Recoveries);
+        Assert.Equal(new DashboardRecoveries(2, 3, 1, 1), (await scenario.ReadAsync(month)).Recoveries);
         Assert.Equal(new DashboardRecoveries(3, 0, 0, 2), (await scenario.ReadAsync(next)).Recoveries);
         Assert.Equal(new DashboardRecoveries(3, 0, 0, 0), (await scenario.ReadAsync(scenario.Today)).Recoveries);
         var stats = await scenario.Store.AcademyStatisticsAsync(scenario.Owner, scenario.Academy, month, next, default);
-        Assert.Equal(new[] { new DashboardRecoveries(1, 2, 1, 1), new DashboardRecoveries(3, 0, 0, 2) },
+        Assert.Equal(new[] { new DashboardRecoveries(2, 3, 1, 1), new DashboardRecoveries(3, 0, 0, 2) },
             stats.Months.Select(m => m.Recoveries));
     }
 

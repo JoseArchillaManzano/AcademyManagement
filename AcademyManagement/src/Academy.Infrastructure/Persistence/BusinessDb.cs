@@ -291,7 +291,13 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
         recovery.HasAlternateKey(x => new { x.AcademyId, x.Id });
         recovery.HasOne(x => x.Origin).WithMany().HasForeignKey(x => new { x.AcademyId, x.OriginParticipantId })
             .HasPrincipalKey(x => new { x.AcademyId, x.Id }).OnDelete(DeleteBehavior.Restrict);
-        recovery.ToTable(t => t.HasCheckConstraint("CK_RecoveryCredit_Minutes", "\"Minutes\" >= 0"));
+        recovery.Property(x => x.WithdrawalReason).HasMaxLength(500);
+        recovery.ToTable(t =>
+        {
+            t.HasCheckConstraint("CK_RecoveryCredit_Minutes", "\"Minutes\" >= 0");
+            t.HasCheckConstraint("CK_RecoveryCredit_Withdrawal",
+                "(\"WithdrawnAt\" IS NULL AND \"WithdrawalReason\" IS NULL) OR (\"WithdrawnAt\" IS NOT NULL AND \"WithdrawalReason\" IS NOT NULL AND \"IsRevoked\" AND length(btrim(\"WithdrawalReason\")) > 0)");
+        });
         var booking = builder.Entity<RecoveryBooking>();
         booking.Property(x => x.DenialReason).HasMaxLength(500);
         booking.HasQueryFilter(x => x.AcademyId == TenantId);
@@ -490,6 +496,12 @@ public sealed partial class BusinessDb(DbContextOptions<BusinessDb> options, Gui
                 (entry.State != EntityState.Added && !Equals(entry.Property("AcademyId").OriginalValue, TenantId)) ||
                 (entry.Entity is AuditEntry or ChargeAdjustment or PaymentAllocation or PaymentReversal or AttendanceMark or TeacherSessionPayDecision or TeacherSettlementAdjustment or TeacherSettlementEvent or TeacherPaymentReversal or ExpenseChange or ExpensePaymentReversal or RecurringExpenseVersion or FinancialPeriodEvent && entry.State != EntityState.Added))
                 throw new UnauthorizedAccessException("Invalid tenant write.");
+
+            if (entry.Entity is RecoveryCredit credit && entry.State != EntityState.Added &&
+                entry.Property(nameof(RecoveryCredit.WithdrawnAt)).OriginalValue is DateTimeOffset withdrawn &&
+                (entry.State != EntityState.Modified || !credit.IsRevoked || credit.WithdrawnAt != withdrawn ||
+                 !Equals(entry.Property(nameof(RecoveryCredit.WithdrawalReason)).OriginalValue, credit.WithdrawalReason)))
+                throw new InvalidOperationException("A withdrawn recovery cannot be restored or changed.");
 
             if (entry.Entity is Expense expense && entry.State != EntityState.Added && !IsValidExpenseChange(entry, expense))
                 throw new InvalidOperationException("The expense requires an audited change.");

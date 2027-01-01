@@ -49,6 +49,132 @@ public sealed class RecoveryEdgeTests
         Assert.Contains(scenario.TargetDay.ToString("dd/MM/yyyy"), availability.Issue!);
     }
 
+    [Fact]
+    public async Task OwnerWithdrawalOfAvailableRecoveryIsPermanentAndAudited()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var store = scenario.Store;
+        await scenario.StartSessionAsync(scenario.Origin);
+        await store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin,
+            [new(scenario.Participant, 0, AttendanceStatus.Excused)], default);
+        var right = Assert.Single(await store.RecoveryRightsAsync(scenario.Owner, scenario.Academy, default));
+        Assert.True(right.CanWithdraw);
+        Assert.False(Assert.Single(await store.RecoveryRightsAsync(scenario.OriginActor, scenario.Academy, default)).CanWithdraw);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.WithdrawRecoveryAsync(
+            scenario.OriginActor, scenario.Academy, right.Id, null, "No procede", default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => store.WithdrawRecoveryAsync(
+            scenario.Owner, Guid.NewGuid(), right.Id, null, "No procede", default));
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.WithdrawRecoveryAsync(
+            scenario.Owner, scenario.Academy, right.Id, null, "  ", default));
+
+        Assert.True(await store.WithdrawRecoveryAsync(scenario.Owner, scenario.Academy, right.Id, null, "No procede", default));
+        Assert.False(await store.WithdrawRecoveryAsync(scenario.Owner, scenario.Academy, right.Id, null, "No procede", default));
+        var withdrawn = await scenario.ReadRightAsync(right.Id);
+        Assert.True(withdrawn.Revoked);
+        Assert.NotNull(withdrawn.WithdrawnAt);
+        Assert.Equal("No procede", withdrawn.WithdrawalReason);
+        Assert.False(withdrawn.CanWithdraw);
+        Assert.Empty(withdrawn.Bookings);
+        Assert.True(await scenario.HasAuditAsync(right.Id, "recovery.credit_withdrawn", scenario.Owner));
+        var attendance = await store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin, default);
+        Assert.Contains(scenario.Participant, attendance.WithdrawnRecoveryCredits);
+        Assert.Equal(AttendanceStatus.Excused, Assert.Single(attendance.Participants).Status);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.RecoveryOptionsAsync(
+            scenario.Owner, scenario.Academy, right.Id, null, default));
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.ReserveRecoveryAsync(
+            scenario.Owner, scenario.Academy, right.Id, scenario.Target, Guid.NewGuid(), null, default));
+
+        // A later attendance correction must not silently restore a withdrawn credit.
+        await store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin,
+            [new(scenario.Participant, 1, AttendanceStatus.Present)], default);
+        await store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin,
+            [new(scenario.Participant, 2, AttendanceStatus.Excused)], default);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.GrantRecoveryCreditAsync(
+            scenario.Owner, scenario.Academy, scenario.Origin, scenario.Participant, 3, default));
+        Assert.Equal(withdrawn.WithdrawnAt, (await scenario.ReadRightAsync(right.Id)).WithdrawnAt);
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    [Fact]
+    public async Task WithdrawingFutureReservationIsAtomicAndRequiresCurrentBooking()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        var store = scenario.Store;
+        Assert.False((await scenario.ReadRightAsync(credit)).CanWithdraw);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.WithdrawRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, booking, "Fin de vigencia", default));
+        await scenario.StartSessionAsync(scenario.Origin);
+        Assert.True((await scenario.ReadRightAsync(credit)).CanWithdraw);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => store.WithdrawRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, null, "Fin de vigencia", default));
+
+        var changes = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => store.WithdrawRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, booking, "Fin de vigencia", default)));
+        Assert.Single(changes, result => result);
+        var withdrawn = await scenario.ReadRightAsync(credit);
+        Assert.NotNull(withdrawn.WithdrawnAt);
+        Assert.Equal(RecoveryBookingStatus.Cancelled, Assert.Single(withdrawn.Bookings).Status);
+        Assert.Empty((await store.SessionAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Target, default)).Participants);
+        Assert.True(await scenario.HasAuditAsync(credit, "recovery.credit_withdrawn", scenario.Owner));
+        Assert.True(await scenario.HasAuditAsync(booking, "recovery.cancelled_after_withdrawal", scenario.Owner));
+        Assert.True(withdrawn.Released); // historical notice is not rewritten
+        await scenario.AssertNoEconomicMovementsAsync();
+    }
+
+    [Fact]
+    public async Task ReservingAndWithdrawingTheSameAvailableCreditCannotBothSucceed()
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        await scenario.StartSessionAsync(scenario.Origin);
+        var store = scenario.Store;
+        await store.SaveAttendanceAsync(scenario.Owner, scenario.Academy, scenario.Origin,
+            [new(scenario.Participant, 0, AttendanceStatus.Excused)], default);
+        var right = Assert.Single(await store.RecoveryRightsAsync(scenario.Owner, scenario.Academy, default));
+        var results = await Task.WhenAll(Try(async () =>
+        {
+            await store.ReserveRecoveryAsync(scenario.Owner, scenario.Academy, right.Id, scenario.Target, Guid.NewGuid(), null, default);
+        }), Try(async () =>
+        {
+            await store.WithdrawRecoveryAsync(scenario.Owner, scenario.Academy, right.Id, null, "No procede", default);
+        }));
+        Assert.Single(results, result => result);
+        var final = await scenario.ReadRightAsync(right.Id);
+        if (final.WithdrawnAt is not null)
+        {
+            Assert.True(final.Revoked);
+            Assert.Empty(final.Bookings);
+        }
+        else
+        {
+            Assert.False(final.Revoked);
+            Assert.Equal(RecoveryBookingStatus.Reserved, Assert.Single(final.Bookings).Status);
+        }
+
+        static async Task<bool> Try(Func<Task> action)
+        {
+            try { await action(); return true; }
+            catch (Exception ex) when (ex is RecoveryBookingException or DbUpdateConcurrencyException) { return false; }
+        }
+    }
+
+    [Theory]
+    [InlineData(AttendanceStatus.Unrecorded)]
+    [InlineData(AttendanceStatus.Present)]
+    [InlineData(AttendanceStatus.Absent)]
+    public async Task StartedRecoveryCannotBeWithdrawnThroughOrdinaryFlow(AttendanceStatus status)
+    {
+        await using var scenario = await Scenario.CreateAsync();
+        var (credit, booking) = await scenario.ReserveAdvanceAsync();
+        await scenario.StartSessionAsync(scenario.Origin);
+        if (status == AttendanceStatus.Unrecorded) await scenario.StartSessionAsync(scenario.Target);
+        else await scenario.RecordRecoveryAsync(status);
+        Assert.False((await scenario.ReadRightAsync(credit)).CanWithdraw);
+        await Assert.ThrowsAsync<RecoveryBookingException>(() => scenario.Store.WithdrawRecoveryAsync(
+            scenario.Owner, scenario.Academy, credit, booking, "No procede", default));
+        Assert.Null((await scenario.ReadRightAsync(credit)).WithdrawnAt);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

@@ -45,6 +45,8 @@ public sealed partial class AcademyStore
             if ((mark?.Revision ?? 0) != expectedRevision) throw new DbUpdateConcurrencyException();
             if (mark is null || !RecoveryCredit.IsAbsence(mark.Status)) throw new RecoveryAbsenceRequiredException();
             var credit = await db.Set<RecoveryCredit>().SingleOrDefaultAsync(x => x.OriginParticipantId == participantId, token);
+            if (credit?.WithdrawnAt is not null)
+                throw new RecoveryBookingException("La recuperación fue anulada definitivamente por el propietario.");
             if (credit is { IsRevoked: false }) return false;
 
             var profile = await db.Profiles.Select(p => p.Id).SingleAsync(token);
@@ -58,6 +60,7 @@ public sealed partial class AcademyStore
         AttendanceMark mark, RecoveryCredit? credit, string actor, DateTimeOffset now, ClassSession session,
         Guid? enrollmentId, bool ownerReview, CancellationToken token)
     {
+        if (credit?.WithdrawnAt is not null) return;
         var automatic = RecoveryCredit.GrantsAutomatically(policy, mark.Status);
         if (credit is { IsRevoked: false })
         {

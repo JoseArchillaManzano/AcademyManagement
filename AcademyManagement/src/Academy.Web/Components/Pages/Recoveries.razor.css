@@ -23,3 +23,25 @@
 @media (max-width: 700px) {
     .recovery-directory ::deep .records-filters label { flex-basis: 100%; max-width: none; }
 }
+
+.recovery-modes { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem .5rem; }
+.recovery-modes button[aria-pressed="true"] { border-color: var(--mud-palette-primary); color: var(--mud-palette-primary); background: #e8f0fc; font-weight: 650; }
+.recovery-count-note, .recovery-group-names { color: var(--mud-palette-text-secondary); font-size: .85rem; overflow-wrap: anywhere; }
+.recovery-group-names { margin-top: .3rem; }
+.recovery-count { display: inline-block; font-weight: 650; font-variant-numeric: tabular-nums; min-width: 1.5rem; }
+.recovery-review-count { padding: .2rem .55rem; background: #fff1d6; color: #825709; border-radius: 6px; }
+.recovery-detail-heading { display: flex; flex-wrap: wrap; gap: .75rem; align-items: center; margin-block: 1rem; }
+.recovery-detail-heading h2, .recovery-detail-heading p { margin: 0; }
+.recovery-detail-heading p { font-size: .85rem; color: var(--mud-palette-text-secondary); }
+.recovery-group-mobile { display: none; }
+.recovery-group-directory ::deep .records-table td { min-width: 0; vertical-align: middle; }
+.recovery-group-directory ::deep .records-filters label { flex: 1 1 15rem; min-width: 0; max-width: 22rem; }
+@media (max-width: 700px) {
+    .recovery-group-directory ::deep .records-table :is(th,td):nth-child(2),
+    .recovery-group-directory ::deep .records-table :is(th,td):nth-child(3),
+    .recovery-group-directory ::deep .records-table :is(th,td):nth-child(4),
+    .recovery-group-directory ::deep .records-table :is(th,td):nth-child(5) { display: none; }
+    .recovery-group-directory ::deep .records-table .empty-records { display: table-cell !important; }
+    .recovery-group-directory ::deep .records-filters label { flex-basis: 100%; max-width: none; }
+    .recovery-group-mobile { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 7rem), 1fr)); gap: .25rem .5rem; margin-top: .5rem; font-size: .8rem; }
+}

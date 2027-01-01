@@ -682,6 +682,13 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.Property<int?>("OriginRevision")
                         .HasColumnType("integer");
 
+                    b.Property<string>("WithdrawalReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTimeOffset?>("WithdrawnAt")
+                        .HasColumnType("timestamp with time zone");
+
                     b.HasKey("Id");
 
                     b.HasIndex("GrantedBy");
@@ -694,6 +701,8 @@ namespace Academy.Infrastructure.Persistence.Migrations.Business
                     b.ToTable("RecoveryCredit", t =>
                         {
                             t.HasCheckConstraint("CK_RecoveryCredit_Minutes", "\"Minutes\" >= 0");
+
+                            t.HasCheckConstraint("CK_RecoveryCredit_Withdrawal", "(\"WithdrawnAt\" IS NULL AND \"WithdrawalReason\" IS NULL) OR (\"WithdrawnAt\" IS NOT NULL AND \"WithdrawalReason\" IS NOT NULL AND \"IsRevoked\" AND length(btrim(\"WithdrawalReason\")) > 0)");
                         });
                 });
 

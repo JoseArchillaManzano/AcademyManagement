@@ -75,17 +75,18 @@
                 {
                     <span class="status-chip">@AttendanceText.Label(participant.Status)</span>
                 }
+                @{ var withdrawn = sheet.WithdrawnRecoveryCredits.Contains(participant.Id); }
                 @if (sheet.ActiveRecoveryCredits.TryGetValue(participant.Id, out var granted))
                 {
-                    <p class="status-chip">@(granted ? "Derecho de recuperación concedido" : "Derecho de recuperación revocado")</p>
+                    <p class="status-chip">@(withdrawn ? "Recuperación anulada" : granted ? "Derecho de recuperación concedido" : "Derecho de recuperación revocado")</p>
                 }
-                @if (sheet.CanEdit && participant.Active && !participant.IsRecovery && !granted && RecoveryCredit.IsAbsence(participant.Status))
+                @if (sheet.CanEdit && participant.Active && !participant.IsRecovery && !granted && !withdrawn && RecoveryCredit.IsAbsence(participant.Status))
                 {
                     <button disabled="@(busy || needsReload || HasChanges)" @onclick="() => GrantRecovery(participant)">
                         Conceder derecho de recuperación
                     </button>
                 }
-                @if (participant.Active && !participant.IsRecovery && sheet.CanGiveNotice)
+                @if (participant.Active && !participant.IsRecovery && sheet.CanGiveNotice && !withdrawn)
                 {
                     <button disabled="@(busy || needsReload || HasChanges)" @onclick="() => pendingTransfer = participant.Id">
                         @(participant.ReleasedForRecovery ? "Revertir traslado" : "Registrar aviso previo")
@@ -133,6 +134,8 @@
     [SupplyParameterFromQuery] public bool FromProfile { get; set; }
     [SupplyParameterFromQuery] public bool FromRecoveries { get; set; }
     [SupplyParameterFromQuery] public string? RecoveryState { get; set; }
+    [SupplyParameterFromQuery] public Guid? RecoveryStudent { get; set; }
+    [SupplyParameterFromQuery] public string? RecoveryMode { get; set; }
     [CascadingParameter] private Task<AuthenticationState> Authentication { get; set; } = null!;
     private SessionAttendanceView? view;
     private readonly Dictionary<Guid, AttendanceStatus> edited = [];
@@ -152,7 +155,7 @@
     private string BackText => HasClosureOrigin ? "Volver al impacto del cierre" : FromAgenda ? "Volver a la agenda" : FromRecoveries ? "Volver a recuperaciones" : HistoryStudent.HasValue ? "Volver al historial" : view?.IsOwner == true
         ? (ReviewOnly ? "Volver a la revisión" : "Volver a sesiones") : Weekly ? "Volver a mi horario" : "Volver a mi jornada";
     private string BackLink => HasClosureOrigin ? ClosureBack : FromAgenda ? AgendaReturn! : FromRecoveries
-        ? $"/academy/{AcademyId}/recoveries?state={Uri.EscapeDataString(RecoveryState ?? "")}" : HistoryStudent is Guid student
+        ? $"/academy/{AcademyId}/recoveries?state={Uri.EscapeDataString(RecoveryState ?? "")}&mode={Uri.EscapeDataString(RecoveryMode ?? "")}{(RecoveryStudent is Guid studentId ? $"&student={studentId}" : "")}" : HistoryStudent is Guid student
         ? $"/academy/{AcademyId}/students/{student}/attendance?fromProfile={FromProfile}&month={DateParameter(HistoryMonth)}"
         : view?.IsOwner == true ? $"/academy/{AcademyId}/sessions?month={DateParameter(Month)}{(ReviewOnly ? "&review=true" : "")}{(ReviewOnly && AllQuery ? "&all=true" : "")}"
         : $"/academy/{AcademyId}/teaching/{(Weekly ? "week" : "day")}?date={DateParameter(AgendaDate)}";

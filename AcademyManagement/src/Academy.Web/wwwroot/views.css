@@ -500,3 +500,23 @@ button.danger-action:hover:not(:disabled), button.quiet-action:hover:not(:disabl
 .historical-check input { flex: 0 0 auto; width: auto; margin: 3px 0 0; }
 
 .historical-class-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+
+/* Recuperaciones: ocupar el diálogo completo y mantener el paginador fuera del scroll de filas. */
+.recovery-options { justify-items: stretch; width: 100%; }
+.recovery-options .records-panel { width: 100%; min-width: 0; margin: 0; }
+.recovery-options .mud-table-container { max-height: min(38vh, 23rem); overflow: auto; }
+.recovery-options .records-selectable-row { cursor: pointer; }
+.recovery-options .records-selectable-row:hover { background: #f1f5fb; }
+.recovery-options .records-selected-row, .recovery-options .records-selected-row:hover { background: #e5efff; }
+.recovery-options .records-selected-row td:first-child { box-shadow: inset 3px 0 var(--mud-palette-primary); }
+.recovery-options .recovery-radio-cell { width: 5rem; min-width: 0; text-align: center; }
+.recovery-options .recovery-radio-cell input[type="radio"] { width: 1.15rem; height: 1.15rem; accent-color: var(--mud-palette-primary); cursor: pointer; }
+.recovery-options .recovery-radio-cell input[type="radio"]:focus-visible { outline: 2px solid var(--mud-palette-primary); outline-offset: 3px; }
+.recovery-withdrawal-detail { padding: 1rem; border: 1px solid #e6b7b7; background: #fff5f5; color: #84252a; border-radius: 8px; margin-block: .75rem; overflow-wrap: anywhere; }
+.recovery-withdrawal-detail p { margin: .4rem 0 0; }
+.recovery-dialog .mud-dialog-content { overflow-y: auto; min-height: 0; }
+.recovery-dialog .form-actions { margin-top: 0; }
+@media (max-width: 600px) {
+    .recovery-options .records-table :is(td, th) { min-width: 0; padding-inline: 8px; }
+    .recovery-options .recovery-radio-cell { width: auto; }
+}

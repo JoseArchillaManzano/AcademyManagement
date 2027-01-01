@@ -6,8 +6,9 @@ namespace Academy.Infrastructure.Persistence;
 
 public sealed record RecoveryOption(Guid Id, string Group, string Teacher, DateTime Start, int Seats);
 public sealed record RecoveryReservationView(Guid Id, string Group, DateTime Start, RecoveryBookingStatus Status, bool CanCancel, string? DenialReason);
-public sealed record RecoveryRightView(Guid Id, Guid OriginSessionId, string Student, string Group, DateTime OriginStart, int Minutes,
-    bool Revoked, bool AdvanceNotice, bool Released, List<RecoveryReservationView> Bookings);
+public sealed record RecoveryRightView(Guid Id, Guid OriginSessionId, Guid StudentId, string Student, string Group, DateTime OriginStart, int Minutes,
+    bool Revoked, bool AdvanceNotice, bool Released, List<RecoveryReservationView> Bookings,
+    bool CanWithdraw, DateTime? WithdrawnAt, string? WithdrawalReason, string? WithdrawalBlockedReason);
 
 public sealed partial class AcademyStore
 {
@@ -16,21 +17,32 @@ public sealed partial class AcademyStore
         {
             var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
             var zone = await SessionTimeZoneAsync(db, token);
+            var now = db.Clock.GetUtcNow().UtcDateTime;
             var rights = await ScopedCredits(db, scope).OrderByDescending(x => x.Origin.Session.StartsAt)
                 .Select(x => new
                 {
                     x.Id, OriginSessionId = x.Origin.ClassSessionId, x.Origin.StudentId, Group = x.Origin.Session.Group.Name, OriginStart = x.Origin.Session.StartsAt,
-                    x.Minutes, x.IsRevoked, x.AdvanceNotice, x.Origin.ReleasedForRecovery,
+                    x.Minutes, x.IsRevoked, x.AdvanceNotice, x.Origin.ReleasedForRecovery, x.WithdrawnAt, x.WithdrawalReason,
                     Bookings = db.Set<RecoveryBooking>().Where(b => b.CreditId == x.Id).OrderByDescending(b => b.BookedAt)
                         .Select(b => new { b.Id, Group = b.Target.Session.Group.Name, Start = b.Target.Session.StartsAt, b.Status, b.DenialReason }).ToList()
                 }).ToListAsync(token);
             var ids = rights.Select(x => x.StudentId).Distinct().ToArray();
             var students = await db.Set<Academy.Domain.Students.Student>().Where(x => ids.Contains(x.Id))
                 .ToDictionaryAsync(x => x.Id, x => x.FirstName + " " + x.LastName, token);
-            return rights.Select(x => new RecoveryRightView(x.Id, x.OriginSessionId, students[x.StudentId], x.Group,
-                TimeZoneInfo.ConvertTimeFromUtc(x.OriginStart, zone), x.Minutes, x.IsRevoked, x.AdvanceNotice,
-                x.ReleasedForRecovery, x.Bookings.Select(b => new RecoveryReservationView(b.Id, b.Group,
-                    TimeZoneInfo.ConvertTimeFromUtc(b.Start, zone), b.Status, b.Start > db.Clock.GetUtcNow().UtcDateTime, b.DenialReason)).ToList())).ToList();
+            return rights.Select(x =>
+            {
+                var held = x.Bookings.FirstOrDefault(b => RecoveryBookingRules.HoldsRight(b.Status));
+                var eligible = scope.IsOwner && !x.IsRevoked && x.Minutes > 0 &&
+                    (held is null || held.Status == RecoveryBookingStatus.Reserved && held.Start > now);
+                var futureOrigin = x.AdvanceNotice && x.OriginStart > now;
+                var canWithdraw = eligible && !futureOrigin;
+                return new RecoveryRightView(x.Id, x.OriginSessionId, x.StudentId, students[x.StudentId], x.Group,
+                    TimeZoneInfo.ConvertTimeFromUtc(x.OriginStart, zone), x.Minutes, x.IsRevoked, x.AdvanceNotice,
+                    x.ReleasedForRecovery, x.Bookings.Select(b => new RecoveryReservationView(b.Id, b.Group,
+                        TimeZoneInfo.ConvertTimeFromUtc(b.Start, zone), b.Status, b.Start > now, b.DenialReason)).ToList(),
+                    canWithdraw, x.WithdrawnAt is { } withdrawn ? TimeZoneInfo.ConvertTime(withdrawn, zone).DateTime : null, x.WithdrawalReason,
+                    eligible && futureOrigin ? "La sesión de origen aún no ha comenzado. Revisa el aviso previo." : null);
+            }).ToList();
         }, token);
 
     public Task<List<RecoveryOption>> RecoveryOptionsAsync(string actor, Guid academy, Guid creditId, Guid? replacing,
@@ -133,6 +145,39 @@ public sealed partial class AcademyStore
             booking.Status = RecoveryBookingStatus.DeniedAfterReview;
             booking.DenialReason = reason;
             await AddGroupAuditAsync(db, actor, booking.Id, "recovery.denied_after_review", token);
+            await db.SaveChangesAsync(token);
+            return true;
+        }, token);
+
+    public Task<bool> WithdrawRecoveryAsync(string actor, Guid academy, Guid creditId, Guid? expectedBookingId,
+        string reason, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, AcademyRoles.Manage, true, async (directory, db) =>
+        {
+            reason = reason.Trim();
+            if (reason.Length is < 1 or > 500)
+                throw new RecoveryBookingException("Introduce un motivo de entre 1 y 500 caracteres.");
+            var scope = await GetAttendanceScopeAsync(directory, db, actor, token);
+            if (!scope.IsOwner) throw new UnauthorizedAccessException();
+            var credit = await GetScopedCredit(db, scope, creditId, token);
+            if (credit.WithdrawnAt is not null && credit.WithdrawalReason == reason) return false;
+            if (credit.IsRevoked || credit.Minutes <= 0)
+                throw new RecoveryBookingException("Solo se pueden anular recuperaciones disponibles o con reserva futura.");
+
+            var now = db.Clock.GetUtcNow();
+            if (credit.AdvanceNotice && credit.Origin.Session.StartsAt > now.UtcDateTime)
+                throw new RecoveryBookingException("La sesión de origen aún no ha comenzado. Revisa el aviso previo desde la sesión original.");
+            var held = await HeldBooking(db, credit.Id, token);
+            if (held?.Id != expectedBookingId)
+                throw new RecoveryBookingException("La reserva ha cambiado. Actualiza la lista y revisa de nuevo la anulación.");
+            if (held is not null && (held.Status != RecoveryBookingStatus.Reserved || held.Target.Session.StartsAt <= now.UtcDateTime))
+                throw new RecoveryBookingException("La recuperación ya comenzó o requiere revisión. Utiliza el procedimiento de asistencia o revisión.");
+            if (held is not null)
+                await CancelRecovery(db, held, actor, "recovery.cancelled_after_withdrawal", token);
+
+            credit.IsRevoked = true;
+            credit.WithdrawnAt = now;
+            credit.WithdrawalReason = reason;
+            await AddGroupAuditAsync(db, actor, credit.Id, "recovery.credit_withdrawn", token);
             await db.SaveChangesAsync(token);
             return true;
         }, token);

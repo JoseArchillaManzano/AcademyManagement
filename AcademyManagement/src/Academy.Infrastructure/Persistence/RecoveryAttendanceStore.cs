@@ -24,6 +24,8 @@ public sealed partial class AcademyStore
             if (session.StartsAt <= now.UtcDateTime || session.Status != ClassSessionStatus.Scheduled || !session.IsBillable || minutes <= 0)
                 throw new RecoveryBookingException("El aviso previo requiere una sesión futura con duración válida.");
             var credit = await db.Set<RecoveryCredit>().SingleOrDefaultAsync(x => x.OriginParticipantId == participantId, token);
+            if (credit?.WithdrawnAt is not null)
+                throw new RecoveryBookingException("La recuperación fue anulada definitivamente por el propietario.");
             if (credit is { IsRevoked: false })
                 throw new RecoveryBookingException("Ya existe un derecho activo para esta sesión.");
 
