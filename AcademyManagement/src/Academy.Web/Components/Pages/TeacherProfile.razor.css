@@ -1,0 +1,15 @@
+.teacher-create-card { min-width: 0; }
+.teacher-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin: 1rem 0; }
+.teacher-details dt, .teacher-rate-summary > span { color: var(--mud-palette-text-secondary); font-size: .85rem; }
+.teacher-details dd { margin: .25rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
+.teacher-profile-actions { display: flex; gap: .5rem; border-top: 1px solid var(--mud-palette-divider); padding-top: .75rem; }
+.teacher-rates-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem; }
+.teacher-rates-heading ::deep button { text-transform: none; }
+.teacher-rate-summary { display: grid; gap: .25rem; padding: .75rem 1rem; margin-top: .75rem; border-radius: 8px; background: var(--mud-palette-background); }
+.teacher-rate-summary strong { font-size: 1.25rem; }
+.teacher-rate-summary p { margin: 0; }
+.teacher-rate-warning { color: #875000; }
+.status-chip.teacher-current { color: #16603d; background: #e5f5ec; }
+.status-chip.teacher-scheduled { color: #204e91; background: #e5efff; }
+.status-chip.teacher-ended { color: #47566a; background: #edf1f7; }
+@media (max-width: 480px) { .teacher-details { grid-template-columns: minmax(0,1fr); } }

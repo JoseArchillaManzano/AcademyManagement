@@ -152,6 +152,16 @@ public class TenantTests
         Assert.Equal(2, rates.Count);
         Assert.Equal(10.25m, rates[1].Price);
         Assert.Equal(effective.AddMonths(1), rates[1].To);
+        var rateHistory = await access.TeacherRateHistoryAsync(ownerA, a.Id, teacher.Id, default);
+        Assert.Equal(rates, rateHistory.Rates);
+        Assert.Equal(TeacherRateStatus.Scheduled, rates[1].StatusOn(effective.AddDays(-1)));
+        Assert.Equal(TeacherRateStatus.Current, rates[1].StatusOn(effective));
+        Assert.Equal(TeacherRateStatus.Current, rates[1].StatusOn(effective.AddMonths(1).AddDays(-1)));
+        Assert.Equal(TeacherRateStatus.Ended, rates[1].StatusOn(effective.AddMonths(1)));
+        Assert.Equal(TeacherRateStatus.Scheduled, rates[0].StatusOn(effective));
+        Assert.Equal(TeacherRateStatus.Current, rates[0].StatusOn(effective.AddMonths(1)));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            access.TeacherRateHistoryAsync(ownerB, b.Id, teacher.Id, default));
         await access.AddSubjectAsync(ownerA, a.Id, "Matemáticas", default);
         await Assert.ThrowsAsync<DbUpdateException>(() =>
             access.AddSubjectAsync(ownerA, a.Id, " matemáticas ", default));

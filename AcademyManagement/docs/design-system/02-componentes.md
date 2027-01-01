@@ -25,3 +25,5 @@ Usar MudBlazor directamente cuando resuelva la interacción. Extraer un componen
 ### Selección de periodos económicos (entrega 09)
 
 Reutilizar `StatisticsMonthPicker` para mes/año, con acción explícita de consulta y accesibilidad mediante etiquetas independientes. Conservar fechas completas en Caja y movimientos que dependen del día efectivo. Usar `RecordsTable` con opciones de 10, 20 y 50 filas en cuotas y liquidaciones, manteniendo los filtros y el recuento.
+
+**Listados académicos (12.5).** La barra de `RecordsTable` con filtros usa margen interior de 12 × 16 px, controles alineados y salto de línea en móvil; conserva las variantes de página con cuadrículas o filtros especializados. En selección de una entidad de un conjunto creciente, se reutiliza `RecordsTable` en diálogo con búsqueda, recuento, paginación, acción explícita por fila y retorno de foco. No presentar un subconjunto truncado como si fuera el conjunto completo.

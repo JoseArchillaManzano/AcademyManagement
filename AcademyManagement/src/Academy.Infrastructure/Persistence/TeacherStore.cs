@@ -13,7 +13,13 @@ public sealed record TeacherRow(Guid Id, string Name, string? Email, string? Pho
     string? AccountEmail, TeacherAccessStatus Access, uint Version);
 public sealed class TeacherAccountException(string message) : ArgumentException(message);
 public sealed record UnlinkedTeacherAccount(string Email, TeacherAccessStatus Access);
-public sealed record TeacherRateRow(decimal Price, DateOnly From, DateOnly? To);
+public sealed record TeacherRateRow(decimal Price, DateOnly From, DateOnly? To)
+{
+    public TeacherRateStatus StatusOn(DateOnly day) => From > day ? TeacherRateStatus.Scheduled
+        : To <= day ? TeacherRateStatus.Ended : TeacherRateStatus.Current;
+}
+public enum TeacherRateStatus { Current, Scheduled, Ended }
+public sealed record TeacherRateHistory(List<TeacherRateRow> Rates, DateOnly Today, string Currency);
 
 public sealed partial class AcademyStore
 {
@@ -145,9 +151,21 @@ public sealed partial class AcademyStore
         WithTenantAccessAsync(actor, academy, ManageTeachers, false, async db =>
         {
             if (!await db.Set<Teacher>().AnyAsync(t => t.Id == teacherId, token)) throw new UnauthorizedAccessException();
-            return await db.Set<TeacherRate>().Where(r => r.TeacherId == teacherId).OrderByDescending(r => r.ValidFrom)
-                .Select(r => new TeacherRateRow(r.PricePerHour, r.ValidFrom, r.ValidTo)).ToListAsync(token);
+            return await ReadTeacherRatesAsync(db, teacherId, token);
         }, token);
+
+    public Task<TeacherRateHistory> TeacherRateHistoryAsync(string actor, Guid academy, Guid teacherId, CancellationToken token) =>
+        WithTenantAccessAsync(actor, academy, ManageTeachers, false, async db =>
+        {
+            if (!await db.Set<Teacher>().AnyAsync(t => t.Id == teacherId, token)) throw new UnauthorizedAccessException();
+            var rates = await ReadTeacherRatesAsync(db, teacherId, token);
+            return new TeacherRateHistory(rates, DateOnly.FromDateTime(await AcademyLocalTimeAsync(db, token)),
+                await BillingCurrencyAsync(db, token));
+        }, token);
+
+    private static Task<List<TeacherRateRow>> ReadTeacherRatesAsync(BusinessDb db, Guid teacherId, CancellationToken token) =>
+        db.Set<TeacherRate>().Where(r => r.TeacherId == teacherId).OrderByDescending(r => r.ValidFrom)
+            .Select(r => new TeacherRateRow(r.PricePerHour, r.ValidFrom, r.ValidTo)).ToListAsync(token);
 
     public Task<bool> AddTeacherRateAsync(string actor, Guid academy, Guid teacherId, decimal price,
         DateOnly from, DateOnly? to, CancellationToken token) =>

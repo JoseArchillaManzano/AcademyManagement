@@ -34,3 +34,10 @@
 @media (max-width: 430px) {
     .schedule-editor { grid-template-columns: minmax(0, 1fr); }
 }
+.schedule-dialog-detail[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: .75rem; overflow: hidden; }
+.schedule-dialog-detail h2 { margin: 0; }
+.schedule-detail-body { min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.schedule-detail-body section { margin: .5rem 0 0; }
+.schedule-detail-body h3 { margin-top: 0; }
+.schedule-students { max-height: min(15rem, 32dvh); overflow-y: auto; overscroll-behavior: contain; }
+.schedule-dialog-detail > .schedule-actions { padding-top: .75rem; border-top: 1px solid var(--mud-palette-divider); }

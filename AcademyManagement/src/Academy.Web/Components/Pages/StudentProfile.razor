@@ -106,7 +106,9 @@
                     @foreach (var name in row.Guardians) { <li>@name</li> }
                 </ul>
             }
-            <button type="button" disabled="@busy" @onclick="FindGuardians">Buscar tutores existentes</button>
+            <div class="student-profile-actions">
+                <button type="button" disabled="@busy" @onclick="FindGuardians">Buscar tutores existentes</button>
+            </div>
             @if (availableGuardians is { Count: 0 })
             {
                 <p>No hay otros tutores disponibles.</p>

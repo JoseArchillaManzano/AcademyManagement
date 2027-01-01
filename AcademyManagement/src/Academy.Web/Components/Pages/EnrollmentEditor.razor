@@ -6,12 +6,12 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.EntityFrameworkCore
 @using MudBlazor
-@using System.Globalization
 @using System.Security.Claims
 @inject AcademyStore Store
 @inject NavigationManager Navigation
 
 <PageTitle>@Title</PageTitle>
+<MudDialogProvider />
 <MudPopoverProvider />
 <ViewHeading Title="@Title">
     <a class="view-back" href="@ReturnPath" data-enhance-nav="false" @onclick="Cancel" @onclick:preventDefault>
@@ -53,18 +53,23 @@
     }
     else if (review != Review.None)
     {
-        <section>
+        <section class="enrollment-confirmation">
             <h2 @ref="reviewHeading" tabindex="-1">@(review == Review.Create ? "Revisar matrícula" : "Revisar cierre")</h2>
             @if (review == Review.Create)
             {
-                <p><strong>@selectedStudent?.Name · @view.Groups.FirstOrDefault(g => g.Id == group)?.Name</strong></p>
-                <p>@EnrollmentText.Dates(from!.Value, to)</p>
-                <ul>
-                    @foreach (var slot in GroupSlots.Where(slot => selectedSlots.Contains(slot.Id)))
-                    {
-                        <li>@EnrollmentText.Slot(slot)</li>
-                    }
-                </ul>
+                <dl class="enrollment-review-details">
+                    <div><dt>Alumno</dt><dd>@selectedStudent?.Name</dd></div>
+                    <div><dt>Grupo</dt><dd>@view.Groups.FirstOrDefault(g => g.Id == group)?.Name</dd></div>
+                    <div><dt>Vigencia de la matrícula</dt><dd>@EnrollmentText.Dates(from!.Value, to)</dd></div>
+                </dl>
+                <h3>Franjas seleccionadas</h3>
+                <RecordsTable TItem="EnrollmentSlot" Label="Franjas seleccionadas" Columns="@(new[] { "Horario", "Vigencia de la franja" })"
+                              Items="@(GroupSlots.Where(slot => selectedSlots.Contains(slot.Id)).ToList())">
+                    <Row Context="slot">
+                        <td>@EnrollmentText.Day(slot.Day) @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</td>
+                        <td>@EnrollmentText.Dates(slot.From, slot.To)</td>
+                    </Row>
+                </RecordsTable>
             }
             else
             {
@@ -101,13 +106,13 @@
                 else
                 {
                     <div class="validated-field">
-                        <MudAutocomplete T="GroupOption" Label="Alumno" Variant="Variant.Outlined" Dense="true"
-                                         Value="selectedStudent" ValueChanged="ChooseStudent" SearchFunc="SearchStudents"
-                                         ToStringFunc="StudentName" Clearable="true" ResetValueOnEmptyText="true"
-                                         MaxItems="20" Error="@(errors.Get(nameof(selectedStudent)) is not null)"
-                                         ErrorText="@errors.Get(nameof(selectedStudent))">
-                            <NoItemsTemplate><MudText Class="pa-2">No hay alumnos que coincidan.</MudText></NoItemsTemplate>
-                        </MudAutocomplete>
+                        <div class="enrollment-student-label" id="enrollment-student-label">Alumno</div>
+                        <div class="enrollment-student-choice" role="group" aria-labelledby="enrollment-student-label">
+                            <strong>@(selectedStudent?.Name ?? "Ningún alumno seleccionado")</strong>
+                            <button type="button" @ref="studentPickerButton" @attributes="errors.Attributes(nameof(selectedStudent))"
+                                    @onclick="() => studentPickerOpen = true">@(selectedStudent is null ? "Seleccionar alumno" : "Cambiar alumno")</button>
+                        </div>
+                        <FieldError Errors="errors" Field="@nameof(selectedStudent)" />
                     </div>
                 }
                 <div class="validated-field">
@@ -182,9 +187,31 @@ else if (error is null)
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
 
+<MudDialog Visible="@studentPickerOpen" Options="StudentPickerOptions">
+    <TitleContent>Seleccionar alumno</TitleContent>
+    <DialogContent>
+        @if (studentPickerOpen && overview is { } choices)
+        {
+            <div class="enrollment-student-picker">
+                <RecordsTable TItem="GroupOption" Label="Alumnos disponibles" Columns="@(new[] { "Alumno", "Acción" })"
+                              Items="choices.Students" SearchLabel="Buscar por nombre o apellidos" SearchText="@(student => student.Name)"
+                              IgnoreSearchDiacritics="true" AllowClearSearch="true" ShowPaginationOptions="true"
+                              EmptyText="No hay alumnos disponibles.">
+                    <Row Context="student">
+                        <td>@student.Name</td>
+                        <td><button type="button" aria-label="@($"Seleccionar {student.Name}")" @onclick="() => ChooseStudent(student)">Seleccionar</button></td>
+                    </Row>
+                </RecordsTable>
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CloseStudentPicker">Cancelar</MudButton>
+    </DialogActions>
+</MudDialog>
+
 @code {
     private enum Review { None, Create, End }
-    private static readonly CompareInfo Spanish = CultureInfo.GetCultureInfo("es-ES").CompareInfo;
     private readonly FieldErrors errors = new();
     private readonly HashSet<Guid> selectedSlots = [];
 
@@ -216,7 +243,9 @@ else if (error is null)
     private string? error;
     private Review review;
     private bool busy, dirty, confirmDiscard, stale, reviewRequired, ownerReview, focusReview;
-    private ElementReference reviewHeading;
+    private ElementReference reviewHeading, studentPickerButton;
+    private bool studentPickerOpen, focusStudentPicker;
+    private static readonly DialogOptions StudentPickerOptions = new() { FullWidth = true, MaxWidth = MaxWidth.Medium, BackdropClick = false, CloseOnEscapeKey = false };
 
     protected override async Task OnParametersSetAsync()
     {
@@ -227,6 +256,7 @@ else if (error is null)
     private async Task Load()
     {
         overview = null;
+        studentPickerOpen = focusStudentPicker = false;
         context = selectedStudent = null;
         editing = null;
         group = null;
@@ -283,22 +313,18 @@ else if (error is null)
         catch (Npgsql.NpgsqlException) { error = "No se ha podido cargar el formulario. Recarga la página para reintentar."; }
     }
 
-    private Task<IEnumerable<GroupOption>> SearchStudents(string text, CancellationToken token)
+    private void CloseStudentPicker()
     {
-        token.ThrowIfCancellationRequested();
-        var term = text?.Trim() ?? "";
-        var students = overview?.Students.Where(student => Spanish.IndexOf(student.Name, term,
-            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
-        return Task.FromResult(students ?? []);
+        studentPickerOpen = false;
+        focusStudentPicker = true;
     }
 
-    private static string StudentName(GroupOption? student) => student?.Name ?? "";
-
-    private void ChooseStudent(GroupOption? student)
+    private void ChooseStudent(GroupOption student)
     {
         selectedStudent = student;
         errors.Clear(nameof(selectedStudent));
         dirty = true;
+        CloseStudentPicker();
     }
 
     private void GroupChanged()
@@ -350,6 +376,12 @@ else if (error is null)
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        if (focusStudentPicker)
+        {
+            focusStudentPicker = false;
+            try { await studentPickerButton.FocusAsync(); }
+            catch (JSException) { }
+        }
         if (!focusReview || review == Review.None) return;
         focusReview = false;
         try { await reviewHeading.FocusAsync(); }

@@ -1,0 +1,4 @@
+.attendance-period-caption { color: var(--mud-palette-text-secondary); margin: .25rem 0 .75rem; }
+.attendance-tools { justify-content: flex-start; }
+.attendance-tools ::deep .statistics-month-picker { flex: 0 1 17rem; min-width: min(100%, 14rem); }
+@media (max-width: 700px) { .attendance-tools ::deep .statistics-month-picker { flex-basis: 100%; max-width: none; } }

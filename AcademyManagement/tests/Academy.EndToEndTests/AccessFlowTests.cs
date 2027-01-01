@@ -284,7 +284,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await page.GetByLabel("Válida desde").FillAsync("2026-09-01");
             await page.GetByRole(AriaRole.Button, new() { Name = "Guardar profesor" }).ClickAsync();
             await page.GetByRole(AriaRole.Heading, new() { Name = "Ficha del profesor" }).WaitForAsync();
-            await page.GetByRole(AriaRole.Cell, new() { Name = "12,5 por hora" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Cell, new() { Name = "12,50 EUR/h" }).WaitForAsync();
             await page.GetByText("Pendiente de activación", new() { Exact = true }).WaitForAsync();
             var createdTeacherUrl = page.Url;
             await page.GetByRole(AriaRole.Link, new() { Name = "Usuarios", Exact = true }).ClickAsync();
@@ -348,7 +348,7 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await teacherRow.GetByRole(AriaRole.Cell, new() { Name = "Activo", Exact = true }).WaitForAsync();
             await teacherRow.GetByRole(AriaRole.Cell, new() { Name = "Acceso activo", Exact = true }).WaitForAsync();
             await teacherRow.GetByRole(AriaRole.Link, new() { Name = "Docente ficticio" }).ClickAsync();
-            await page.GetByRole(AriaRole.Cell, new() { Name = "13,25 por hora" }).WaitForAsync();
+            await page.GetByRole(AriaRole.Cell, new() { Name = "13,25 EUR/h" }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al listado" }).ClickAsync();
             await using (var teachersData = AcademyStore.ForTenant(db, north.Id))
             {
@@ -602,13 +602,40 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             var enrollHere = slotDialog.GetByRole(AriaRole.Link, new() { Name = "Matricular en esta franja" });
             await enrollHere.ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al horario semanal" }).ClickAsync();
+            await using var pickerData = AcademyStore.ForTenant(db, north.Id);
+            var pickerStudents = Enumerable.Range(1, 21).Select(index => new Academy.Domain.Students.Student(north.Id,
+                index == 1 ? "Álvaro" : "Estudiante", $"Sintético {index:00}", new DateOnly(2026, 9, 1))).ToArray();
+            pickerData.AddRange(pickerStudents);
+            await pickerData.SaveChangesAsync();
             await enrollHere.ClickAsync();
-            var learner = page.GetByLabel("Alumno", new() { Exact = true });
-            await learner.FillAsync("LUIS PRU");
-            await page.GetByRole(AriaRole.Option, new() { Name = "Luis Prueba", Exact = true }).ClickAsync();
-            await Assertions.Expect(learner).ToHaveValueAsync("Luis Prueba");
-            var learnerOutline = page.Locator(".enrollment-fields .mud-input-outlined-border");
-            Assert.Equal("rgba(0, 0, 0, 0)", await learnerOutline.EvaluateAsync<string>("outline => getComputedStyle(outline).backgroundColor"));
+            var openLearnerPicker = page.GetByRole(AriaRole.Button, new() { Name = "Seleccionar alumno", Exact = true });
+            await openLearnerPicker.ClickAsync();
+            var learnerPicker = page.GetByRole(AriaRole.Dialog);
+            await learnerPicker.GetByText("1–10 de 23 resultados", new() { Exact = true }).WaitForAsync();
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Siguiente", Exact = true }).ClickAsync();
+            await learnerPicker.GetByText("21–23 de 23 resultados", new() { Exact = true }).WaitForAsync();
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Seleccionar Estudiante Sintético 21", Exact = true }).ClickAsync();
+            await Assertions.Expect(learnerPicker).ToBeHiddenAsync();
+            var changeLearnerPicker = page.GetByRole(AriaRole.Button, new() { Name = "Cambiar alumno", Exact = true });
+            await Assertions.Expect(page.Locator(".enrollment-student-choice")).ToContainTextAsync("Estudiante Sintético 21");
+            await Assertions.Expect(changeLearnerPicker).ToBeFocusedAsync();
+            await changeLearnerPicker.ClickAsync();
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Cancelar", Exact = true }).ClickAsync();
+            await Assertions.Expect(learnerPicker).ToBeHiddenAsync();
+            await Assertions.Expect(changeLearnerPicker).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator(".enrollment-student-choice")).ToContainTextAsync("Estudiante Sintético 21");
+            await changeLearnerPicker.ClickAsync();
+            var learnerSearch = learnerPicker.GetByRole(AriaRole.Searchbox, new() { Name = "Buscar por nombre o apellidos" });
+            await learnerSearch.FillAsync("ALVARO SINT");
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Seleccionar Álvaro Sintético 01", Exact = true }).WaitForAsync();
+            await learnerSearch.FillAsync("LUIS PRU");
+            await learnerPicker.GetByRole(AriaRole.Button, new() { Name = "Seleccionar Luis Prueba", Exact = true }).ClickAsync();
+            await Assertions.Expect(learnerPicker).ToBeHiddenAsync();
+            await Assertions.Expect(page.GetByRole(AriaRole.Button, new() { Name = "Cambiar alumno" })).ToBeFocusedAsync();
+            await Assertions.Expect(page.Locator(".enrollment-student-choice")).ToContainTextAsync("Luis Prueba");
+            pickerData.RemoveRange(pickerStudents);
+            await pickerData.SaveChangesAsync();
             Assert.Equal("Grupo actualizado", await page.GetByLabel("Grupo", new() { Exact = true }).Locator("option:checked").InnerTextAsync());
             await Assertions.Expect(page.GetByLabel("Fecha de inicio")).ToHaveValueAsync(plannerDate);
             await Assertions.Expect(page.GetByLabel("lunes 17:00–18:00", new() { Exact = false })).ToBeCheckedAsync();
@@ -803,13 +830,22 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
             await Assertions.Expect(page.GetByLabel("Fecha del mes")).ToHaveValueAsync("2026-09-01");
             var sessionsPage = page.Url;
             await page.GotoAsync(studentAttendancePage);
-            await page.GetByLabel("Fecha del mes de asistencia").FillAsync("2026-09-01");
+            var attendanceYear = page.GetByLabel("Mes de asistencia (año)");
+            var attendanceMonth = page.GetByLabel("Mes de asistencia (mes)");
+            await attendanceYear.SelectOptionAsync("2026");
+            await attendanceMonth.SelectOptionAsync("9");
+            await page.GetByRole(AriaRole.Button, new() { Name = "Consultar mes", Exact = true }).ClickAsync();
+            await page.GetByText("Periodo consultado: septiembre 2026", new() { Exact = true }).WaitForAsync();
             var attendedSession = page.GetByRole(AriaRole.Row).Filter(new() { HasText = "07/09/2026" });
             var historySession = attendedSession.GetByRole(AriaRole.Link, new() { Name = "Ver sesión" });
             await Assertions.Expect(historySession).ToHaveAttributeAsync("href", new System.Text.RegularExpressions.Regex("historyMonth=2026-09-01"));
             await historySession.ClickAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver al historial" }).ClickAsync();
-            await Assertions.Expect(page.GetByLabel("Fecha del mes de asistencia")).ToHaveValueAsync("2026-09-01");
+            await Assertions.Expect(attendanceYear).ToHaveValueAsync("2026");
+            await Assertions.Expect(attendanceMonth).ToHaveValueAsync("9");
+            await page.GetByText("Periodo consultado: septiembre 2026", new() { Exact = true }).WaitForAsync();
+            await page.GetByRole(AriaRole.Button, new() { Name = "Mostrar todos los meses" }).ClickAsync();
+            await page.GetByText("Periodo consultado: todos los meses", new() { Exact = true }).WaitForAsync();
             await page.GetByRole(AriaRole.Link, new() { Name = "Volver a la ficha" }).WaitForAsync();
             await page.GotoAsync(sessionsPage);
             await page.GetByRole(AriaRole.Button, new() { Name = "Actualizar sesiones futuras" }).ClickAsync();
@@ -1515,9 +1551,16 @@ public class AccessFlowTests(Xunit.Abstractions.ITestOutputHelper output)
                     await SubmitOwnerPassword(localPage);
                     await localPage.GetByRole(AriaRole.Link, new() { Name = "norte" }).ClickAsync();
                     await localPage.GetByRole(AriaRole.Heading, new() { Name = "Devengo y deuda · EUR" }).WaitForAsync();
-                    var cancellationDate = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(7);
+                    var fixtureStart = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(7);
+                    DateOnly cancellationDate;
                     await using (var data = AcademyStore.ForTenant(db, north.Id))
                     {
+                        var fixtureEnd = fixtureStart.AddDays(30);
+                        var occupiedDates = (await data.Set<ClassSession>()
+                            .Where(x => x.OriginDate >= fixtureStart && x.OriginDate < fixtureEnd)
+                            .Select(x => x.OriginDate).ToListAsync()).ToHashSet();
+                        cancellationDate = Enumerable.Range(0, 30).Select(fixtureStart.AddDays)
+                            .First(date => !occupiedDates.Contains(date));
                         var template = await data.Set<ClassSession>().FirstAsync();
                         var starts = DateTime.SpecifyKind(cancellationDate.ToDateTime(new TimeOnly(12, 0)), DateTimeKind.Utc);
                         data.Add(new ClassSession

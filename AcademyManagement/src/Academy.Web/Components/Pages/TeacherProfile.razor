@@ -95,17 +95,17 @@
                 @if (!editing && teacher is { } profile)
                 {
                     <h2>Datos personales</h2>
-                    <dl>
-                        <dt>Estado</dt><dd>@(profile.IsActive ? "Activo" : "Inactivo")</dd>
-                        <dt>Correo de contacto</dt><dd>@(profile.Email ?? "—")</dd>
-                        <dt>Teléfono de contacto</dt><dd>@(profile.Phone ?? "—")</dd>
-                        <dt>Cuenta de acceso</dt><dd><TeacherAccessLabel Status="@profile.Access" /> @profile.AccountEmail</dd>
+                    <dl class="teacher-details">
+                        <div><dt>Estado</dt><dd><span class="status-chip @(profile.IsActive ? "teacher-current" : "teacher-ended")">@(profile.IsActive ? "Activo" : "Inactivo")</span></dd></div>
+                        <div><dt>Cuenta de acceso</dt><dd><TeacherAccessLabel Status="@profile.Access" /> @profile.AccountEmail</dd></div>
+                        <div><dt>Correo de contacto</dt><dd>@(profile.Email ?? "Sin registrar")</dd></div>
+                        <div><dt>Teléfono de contacto</dt><dd>@(profile.Phone ?? "Sin registrar")</dd></div>
                     </dl>
                     @if (profile.Access == TeacherAccessStatus.PendingActivation)
                     {
                         <p>Pide al operador un código privado para que el profesor active su cuenta. El código es válido durante una hora.</p>
                     }
-                    <MudButton Color="Color.Primary" OnClick="() => editing = true">Editar ficha</MudButton>
+                    <div class="teacher-profile-actions"><button type="button" @onclick="() => editing = true">Editar ficha</button></div>
                 }
                 else
                 {
@@ -154,13 +154,28 @@
                 }
             </section>
             <section class="teacher-create-card">
-                <h2>Tarifas por hora</h2>
-                <MudButton @ref="rateButton" Disabled="@busy" Color="Color.Primary" OnClick="OpenRate">Añadir tarifa</MudButton>
-                <RecordsTable TItem="TeacherRateRow" Label="Historial de tarifas" Columns="@(new[] { "Vigencia", "Precio" })"
-                              Items="rates" ShowPaginationOptions="true" EmptyText="Este profesor todavía no tiene tarifas.">
+                <div class="teacher-rates-heading">
+                    <h2>Tarifas por hora</h2>
+                    <MudButton @ref="rateButton" Disabled="@busy" Color="Color.Default" Variant="Variant.Outlined" OnClick="OpenRate">Añadir tarifa</MudButton>
+                </div>
+                <div class="teacher-rate-summary">
+                    <span>Tarifa vigente · @rateHistory.Today.ToString("dd/MM/yyyy")</span>
+                    @if (CurrentRates.Count == 1)
+                    {
+                        <strong>@RateAmount(CurrentRates[0])</strong>
+                    }
+                    else
+                    {
+                        <strong class="teacher-rate-warning">@(CurrentRates.Count == 0 ? "Sin tarifa vigente" : "Tarifas solapadas")</strong>
+                        @if (CurrentRates.Count == 0) { <p>Revisa las fechas de vigencia antes de calcular pagos.</p> }
+                    }
+                </div>
+                <RecordsTable TItem="TeacherRateRow" Label="Historial de tarifas" Columns="@(new[] { "Vigencia (fin excl.)", "Precio", "Estado" })"
+                              Items="rateHistory.Rates" ShowPaginationOptions="true" EmptyText="Este profesor todavía no tiene tarifas.">
                     <Row Context="rate">
                         <td>@rate.From.ToString("dd/MM/yyyy") – @(rate.To?.ToString("dd/MM/yyyy") ?? "sin fin")</td>
-                        <td>@rate.Price.ToString("0.####", Spanish) por hora</td>
+                        <td>@RateAmount(rate)</td>
+                        <td><span class="status-chip @RateClass(rate.StatusOn(rateHistory.Today))">@RateLabel(rate.StatusOn(rateHistory.Today))</span></td>
                     </Row>
                 </RecordsTable>
             </section>
@@ -216,7 +231,21 @@
     private bool busy, loading, ready, canRetry;
     private DateOnly? from, to;
     private TeacherRow? teacher;
-    private List<TeacherRateRow> rates = [];
+    private TeacherRateHistory rateHistory = new([], default, "");
+    private List<TeacherRateRow> CurrentRates => rateHistory.Rates.Where(rate => rate.StatusOn(rateHistory.Today) == TeacherRateStatus.Current).ToList();
+    private string RateAmount(TeacherRateRow rate) => $"{rate.Price.ToString("0.00##", Spanish)} {rateHistory.Currency}/h";
+    private static string RateLabel(TeacherRateStatus status) => status switch
+    {
+        TeacherRateStatus.Current => "Vigente",
+        TeacherRateStatus.Scheduled => "Programada",
+        _ => "Finalizada"
+    };
+    private static string RateClass(TeacherRateStatus status) => status switch
+    {
+        TeacherRateStatus.Current => "teacher-current",
+        TeacherRateStatus.Scheduled => "teacher-scheduled",
+        _ => "teacher-ended"
+    };
 
     protected override async Task OnParametersSetAsync()
     {
@@ -237,7 +266,7 @@
                 if (TeacherId is Guid id)
                 {
                     await ReadTeacher(id);
-                    rates = await Store.TeacherRatesAsync(actor, AcademyId, id, default);
+                    rateHistory = await Store.TeacherRateHistoryAsync(actor, AcademyId, id, default);
                 }
                 else if (!await Store.IsAllowedAsync(actor, AcademyId, "teachers.manage", default))
                 {
@@ -300,7 +329,7 @@
         var amount = ValidateRate();
         if (fieldErrors.Any || from is not DateOnly start || amount is not decimal value) return;
         var added = await Store.AddTeacherRateAsync(actor, AcademyId, teacher.Id, value, start, to, default);
-        rates = await Store.TeacherRatesAsync(actor, AcademyId, teacher.Id, default);
+        rateHistory = await Store.TeacherRateHistoryAsync(actor, AcademyId, teacher.Id, default);
         price = "";
         from = to = null;
         CloseRate();

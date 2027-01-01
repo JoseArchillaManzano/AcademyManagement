@@ -123,12 +123,13 @@ else if (message.Length == 0)
     <MudBlazor.MudProgressLinear Indeterminate="true" Color="MudBlazor.Color.Primary" />
 }
 
-<dialog @ref="dialog" class="schedule-dialog" aria-labelledby="schedule-dialog-title">
+<dialog @ref="dialog" class="schedule-dialog @(detail is not null && !editing ? "schedule-dialog-detail" : "")" aria-labelledby="schedule-dialog-title">
     @if (overview is { } editorView)
     {
         <h2 id="schedule-dialog-title" tabindex="-1">@(editing ? "Cambiar franja semanal" : detail?.Group ?? "Nueva franja semanal")</h2>
         @if (detail is { } slot && !editing)
         {
+            <div class="schedule-detail-body">
             <dl class="schedule-detail">
                 <dt>Horario</dt><dd>@DayName(slot.Day), @slot.Start.ToString("HH:mm")–@slot.End.ToString("HH:mm")</dd>
                 <dt>Profesor</dt><dd>@slot.Teacher</dd>
@@ -150,7 +151,7 @@ else if (message.Length == 0)
                     @if (seats.Students.Count == 0) { <p>No hay alumnos matriculados en esta franja.</p> }
                     else
                     {
-                        <ul aria-label="Alumnos matriculados">
+                        <ul class="schedule-students" tabindex="0" aria-label="Alumnos matriculados">
                             @foreach (var student in seats.Students) { <li>@student.Name</li> }
                         </ul>
                     }
@@ -158,6 +159,7 @@ else if (message.Length == 0)
                 }
                 else { <p>La franja no está vigente en la fecha de referencia.</p> }
             </section>
+            </div>
             <div class="schedule-actions">
                 @if (occupancy?.CanEnroll == true)
                 {

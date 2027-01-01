@@ -18,7 +18,7 @@ public sealed record SessionAttendanceView(string Group, string Teacher, DateTim
     IReadOnlyDictionary<Guid, bool> ActiveRecoveryCredits, bool CanGiveNotice);
 public sealed record StudentAttendanceEntry(Guid SessionId, string Group, DateTime StartsAt,
     AttendanceParticipantView Attendance);
-public sealed record StudentAttendanceView(string Student, List<StudentAttendanceEntry> Sessions);
+public sealed record StudentAttendanceView(string Student, List<StudentAttendanceEntry> Sessions, DateOnly Today);
 
 public sealed partial class AcademyStore
 {
@@ -146,7 +146,8 @@ public sealed partial class AcademyStore
             var history = await LoadAttendanceHistoryAsync(directory, db, entries.Select(x => x.Participant.Id), zone, token);
             return new StudentAttendanceView(student, entries.Select(x =>
                 new StudentAttendanceEntry(x.Id, x.Name, TimeZoneInfo.ConvertTimeFromUtc(x.StartsAt, zone),
-                    ToAttendanceParticipant(x.Participant, history))).ToList());
+                    ToAttendanceParticipant(x.Participant, history))).ToList(),
+                DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, zone)));
         }, token);
 
     private sealed record AttendanceScope(bool IsOwner, Guid? TeacherId)

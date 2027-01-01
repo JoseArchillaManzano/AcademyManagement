@@ -4,6 +4,7 @@
 @using Academy.Infrastructure.Persistence
 @using Microsoft.AspNetCore.Components.Authorization
 @using System.Security.Claims
+@using System.Globalization
 @inject AcademyStore Store
 
 <PageTitle>Historial de asistencia</PageTitle>
@@ -12,9 +13,11 @@
 {
     <h2>@history.Student</h2>
     <div class="attendance-tools">
-        <label>Fecha del mes de asistencia<input type="date" @bind="month" /></label>
-        @if (month.HasValue) { <button type="button" @onclick="() => month = null">Mostrar todos los meses</button> }
+        <StatisticsMonthPicker Label="Mes de asistencia" @bind-Value="selection" Max="@(history.Today > selection ? history.Today : selection)" />
+        <button type="button" class="primary-action" @onclick="() => month = selection">Consultar mes</button>
+        <button type="button" disabled="@(!month.HasValue)" @onclick="() => month = null">Mostrar todos los meses</button>
     </div>
+    <p class="attendance-period-caption" aria-live="polite">@(month is { } period ? $"Periodo consultado: {period.ToString("MMMM yyyy", Spanish)}" : "Periodo consultado: todos los meses")</p>
     <RecordsTable TItem="StudentAttendanceEntry" Label="Asistencia por sesión" Columns="@Columns" Items="@VisibleSessions" ShowPaginationOptions="true"
                   ResetPageToken="@MonthParameter" EmptyText="No hay sesiones iniciadas en el periodo seleccionado.">
         <Row Context="entry">
@@ -47,7 +50,9 @@ else
     private string? error;
     private bool canRetry;
 
+    private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-ES");
     private DateOnly? month;
+    private DateOnly selection;
     private string MonthParameter => month?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "";
     private IReadOnlyList<StudentAttendanceEntry> VisibleSessions => view is not { } history ? []
         : month is not { } selected ? history.Sessions
@@ -55,7 +60,7 @@ else
 
     protected override Task OnParametersSetAsync()
     {
-        month = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var selected) ? selected : null;
+        month = DateOnly.TryParseExact(MonthQuery, "yyyy-MM-dd", out var selected) ? new DateOnly(selected.Year, selected.Month, 1) : null;
         return Load();
     }
 
@@ -65,7 +70,11 @@ else
         error = null;
         canRetry = false;
         var actor = (await Authentication).User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "";
-        try { view = await Store.StudentAttendanceAsync(actor, AcademyId, StudentId, default); }
+        try
+        {
+            view = await Store.StudentAttendanceAsync(actor, AcademyId, StudentId, default);
+            selection = month ?? new DateOnly(view.Today.Year, view.Today.Month, 1);
+        }
         catch (UnauthorizedAccessException) { error = "Historial no disponible."; }
         catch (Npgsql.NpgsqlException) { canRetry = true; error = "No se ha podido cargar el historial."; }
     }

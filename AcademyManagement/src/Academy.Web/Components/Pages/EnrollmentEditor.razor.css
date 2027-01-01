@@ -15,3 +15,16 @@
 @media (max-width: 700px) {
     .enrollment-fields { grid-template-columns: minmax(0, 1fr); }
 }
+.enrollment-confirmation { display: grid; gap: .85rem; }
+.enrollment-confirmation h2, .enrollment-confirmation h3, .enrollment-confirmation p { margin: 0; }
+.enrollment-confirmation ::deep .records-panel { margin: 0; }
+.enrollment-review-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin: 0; }
+.enrollment-review-details dt { color: var(--mud-palette-text-secondary); font-size: .85rem; }
+.enrollment-review-details dd { margin: .25rem 0 0; font-weight: 650; overflow-wrap: anywhere; }
+.enrollment-confirmation .enrollment-actions { padding-top: .75rem; border-top: 1px solid var(--mud-palette-divider); justify-content: flex-end; }
+.enrollment-student-choice { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; justify-content: space-between; padding: .5rem .75rem; min-width: 0; border: 1px solid var(--mud-palette-divider); border-radius: 7px; }
+.enrollment-student-choice strong { overflow-wrap: anywhere; }
+.enrollment-student-label { font-weight: 600; margin-bottom: .35rem; }
+.enrollment-student-picker { min-width: 0; }
+.enrollment-student-picker ::deep .records-panel { margin: 0; }
+.enrollment-student-picker ::deep .mud-table-container { max-height: min(45vh, 24rem); overflow: auto; }

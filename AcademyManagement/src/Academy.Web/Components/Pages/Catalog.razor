@@ -79,6 +79,7 @@
                                 @if (kind == 2) { <td>@CategoryLabel(entry.Category)</td> }
                                 <td><span class="status-chip @(entry.Active ? "catalog-active" : "catalog-inactive")">@(entry.Active ? "Activo" : "Inactivo")</span></td>
                                 <td>
+                                  <div class="catalog-row-actions">
                                     <button type="button" disabled="@busy" aria-label="@($"Editar {EntityLabels[kind]} {entry.Name}")"
                                             @onclick="() => Open(kind, entry)">Editar</button>
                                     @if (kind == 1)
@@ -86,6 +87,7 @@
                                         <a class="catalog-action" href="@($"/academy/{AcademyId}/catalog/services/{entry.Id}/rates")"
                                            aria-label="@($"Ver tarifas de {entry.Name}")">Ver tarifas</a>
                                     }
+                                  </div>
                                 </td>
                             </Row>
                         </RecordsTable>

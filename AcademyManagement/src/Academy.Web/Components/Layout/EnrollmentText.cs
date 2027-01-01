@@ -10,6 +10,8 @@ internal static class EnrollmentText
     internal static string Dates(DateOnly start, DateOnly? end) =>
         $"{start:dd/MM/yyyy} – {end?.ToString("dd/MM/yyyy") ?? "sin fecha de fin"}";
 
+    internal static string Day(DayOfWeek day) => Spanish.DateTimeFormat.GetDayName(day);
+
     internal static string Slot(EnrollmentSlot slot) =>
-        $"{Spanish.DateTimeFormat.GetDayName(slot.Day)} {slot.Start:HH:mm}–{slot.End:HH:mm} · {Dates(slot.From, slot.To)}";
+        $"{Day(slot.Day)} {slot.Start:HH:mm}–{slot.End:HH:mm} · {Dates(slot.From, slot.To)}";
 }
